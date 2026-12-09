@@ -16,7 +16,7 @@ read "n?> "
 case $n in
   0) KEYS="$(cat "$F")" ;;
   1) KEYS="course=akasaka,car=razo_silvia_01,scene_pos=3830:3.8,scene_f=1.0,scene_focus=1.4,scene_lights=1,tod=13,scene_contrast=0.04:0.22,scene_saturation=1.2,scene_cam=1.05:-0.3:3.2:-4.5:2.7:55:-6" ;;
-  2) KEYS="course=seattle,car=corvette_cr5_00,scene_f=0,scene_pos=500:9:-140,scene_lights=1,tod=18,scene_cam=-4.5:0.9:-7:140:-4:55:0" ;;
+  2) KEYS="course=seattle,car=corvette_cr5_00,scene_pos=500.97:13.31:-69.85,scene_f=5.6,scene_focus=9,scene_lights=1,tod=18,scene_contrast=0.04:0.22,scene_saturation=1.2,scene_cam=4.24:-0.92:-9.72:-153.95:4.58:15:-0.01" ;;
   *) read "c?Course id (e.g. seattle, akasaka, laguna): "; read "k?Car id (e.g. corvette_cr5_00): "; read "t?Hour of day (e.g. 13): "
      KEYS="course=$c,car=$k,scene_lights=1,tod=${t:-13},scene_f=0" ;;
 esac

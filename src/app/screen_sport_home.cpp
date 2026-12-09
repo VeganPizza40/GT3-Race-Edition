@@ -43,6 +43,7 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -599,7 +600,7 @@ public:
         last_tick_ = now;
         const bool backspace = std::exchange(backspace_, false);
         if (intro_) return update_intro(app, dt);
-        music(app);
+        music(app, dt);
 
         const MenuInput& m = app.menu();
         // Select (Tab) or Backspace: the game closes, as the power button does, on the menu itself only (no panel
@@ -1150,11 +1151,63 @@ private:
         }
         place_cursor(false);
     }
-    void music(App& app) {
-        if (music_tried_ || !app.vfs()) return;
-        music_tried_ = true;
-        if (!app.audio().music_playing()) app.audio().play_sequence(*app.vfs(), std::string("dealer01"), bgm::kMenuVolume);
+    // The menu's music: a mix of GT3's menu pieces, shuffled, each played whole (its intro and its loop, again until
+    // a minute or more has gone: it changes where the loop ends), then the next.
+    struct Piece {
+        const char* name; // music.inf id
+        int sequence;     // music.seq index (its title in the comment)
+        float length, loop_at; // the first pass's end, the loop's start (s; gt3tool seq)
+    };
+    static constexpr Piece kMix[] = {
+        {"mini01", 0, 137.01f, 16.06f},   // main-01
+        {"tune01", 1, 71.47f, 0.88f},     // tune-01
+        {"license01", 2, 53.39f, 13.38f}, // lisence
+        {"dealer01", 3, 160.91f, 15.45f}, // dealer-01
+        {"option01", 5, 43.69f, 0.05f},   // option
+        {"gtmenu01", 7, 54.17f, 0.83f},   // mapmenu
+        {"home01", 8, 109.75f, 12.53f},   // home2
+    };
+    static float piece_time(const Piece& p) {
+        float t = p.length;
+        while (t < 60) t += p.length - p.loop_at;
+        return t;
     }
+    void next_piece(App& app) {
+        constexpr size_t n = std::size(kMix);
+        if (mix_order_.empty()) {
+            for (size_t i = 0; i < n; ++i) mix_order_.push_back(i);
+            mix_i_ = n; // (shuffled below)
+        }
+        if (++mix_i_ >= n) { // a new round: shuffled, not starting with the piece just played
+            const size_t last = mix_order_.back();
+            std::shuffle(mix_order_.begin(), mix_order_.end(), mix_rng_);
+            if (mix_order_.front() == last) std::swap(mix_order_.front(), mix_order_.back());
+            mix_i_ = 0;
+        }
+        mix_t_ = 0;
+        app.audio().play_sequence(*app.vfs(), std::string(kMix[mix_order_[mix_i_]].name), bgm::kMenuVolume);
+    }
+    bool mix_playing(App& app) const {
+        if (mix_order_.empty() || mix_i_ >= mix_order_.size()) return false;
+        AudioEngine& a = app.audio();
+        const int seq = a.replaced_sequence() >= 0 ? a.replaced_sequence() : a.sequencer().current();
+        return a.sequence_playing() && seq == kMix[mix_order_[mix_i_]].sequence;
+    }
+    void music(App& app, double dt = 0) {
+        if (!app.vfs()) return;
+        if (!music_tried_) { // (the menu shown again: its piece goes on if it still plays)
+            music_tried_ = true;
+            if (!mix_playing(app)) next_piece(app);
+            return;
+        }
+        if (mix_order_.empty() || mix_i_ >= mix_order_.size()) return;
+        mix_t_ += dt;
+        if (mix_t_ >= piece_time(kMix[mix_order_[mix_i_]])) next_piece(app);
+    }
+    std::vector<size_t> mix_order_;
+    size_t mix_i_ = 0;
+    double mix_t_ = 0;
+    std::mt19937 mix_rng_{std::random_device{}()};
     std::string course_name(const std::string& label) const {
         if (db_ok_)
             for (const data::Course& c : db_.courses())

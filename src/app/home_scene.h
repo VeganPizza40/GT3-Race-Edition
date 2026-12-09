@@ -34,13 +34,16 @@ public:
     HomeScene& operator=(const HomeScene&) = delete;
 
     void update(App& app, double dt, Mode mode, float aspect);
-    // Covering (0, 0, w, h) in the window's shape, cropped; false while there is nothing to show yet.
-    bool draw(App& app, Ui& ui);
+    // Covering (0, 0, w, h) in the window's shape, cropped; false while there is nothing to show yet. `alpha`: the
+    // recording's weight over what is drawn already (a crossfade; the live scene is drawn whole).
+    bool draw(App& app, Ui& ui, float alpha = 1);
     bool recording() const { return state_ == State::Recording; }
+    bool playing() const { return state_ == State::Playing; }
     // Another screen covers the menu: the live scene unloaded (loaded again when the menu updates next).
     void release(App& app);
 
 private:
+    friend class HomeScenes;
     enum class State { Idle, Starting, Recording, Playing, Live };
     struct Loop {
         int w = 0, h = 0;                  // the picture
@@ -93,6 +96,26 @@ private:
     SDL_Texture* cell_tex_ = nullptr;
     int cell_shown_ = -1;
     bool held_scale_ = false;
+};
+
+// The home menu's scenes in turn: each shown kHold seconds, the next crossfading in over the last kFade of them.
+// Recorded: the scenes not recorded yet are recorded first, one at a time (one race loaded at once), the menu showing
+// each as it records. Live: the scene in view runs live and the turns stop (another course would take a moment to
+// load); back on Recorded they go on.
+class HomeScenes {
+public:
+    static constexpr double kHold = 12.0, kFade = 1.5;
+    // (name, keys) per scene (HomeScene's). (GT3R_HOME_SCENE: tests, one scene of those keys.)
+    explicit HomeScenes(const std::vector<std::pair<std::string, std::string>>& scenes);
+    void update(App& app, double dt, HomeScene::Mode mode, float aspect);
+    bool draw(App& app, Ui& ui);
+    void release(App& app);
+
+private:
+    std::vector<std::unique_ptr<HomeScene>> scenes_;
+    size_t current_ = 0;
+    int busy_ = -1;     // the scene recording (or loading to), else -1
+    double shown_ = 0;  // seconds the current scene has been shown
 };
 
 } // namespace gt3r

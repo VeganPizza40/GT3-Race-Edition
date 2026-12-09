@@ -272,7 +272,7 @@ bool HomeScene::load(App& app, float aspect) {
     return true;
 }
 
-bool HomeScene::draw(App& app, Ui& ui) {
+bool HomeScene::draw(App& app, Ui& ui, float alpha) {
     if (state_ == State::Live || state_ == State::Starting || state_ == State::Recording) {
         if (!host_ || !host_->ready()) return false;
         host_->render(app, ui);
@@ -291,6 +291,9 @@ bool HomeScene::draw(App& app, Ui& ui) {
         }
         cell_shown_ = -1;
     }
+    const u8 a = u8(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+    SDL_SetTextureAlphaMod(base_tex_, a);
+    if (cell_tex_) SDL_SetTextureAlphaMod(cell_tex_, a);
     const float W = ui.width(), H = ui.height();
     const float k = std::max(W / float(loop_.w), H / float(loop_.h));
     const SDL_FRect d{(W - float(loop_.w) * k) / 2, (H - float(loop_.h) * k) / 2, float(loop_.w) * k, float(loop_.h) * k};
@@ -305,6 +308,65 @@ bool HomeScene::draw(App& app, Ui& ui) {
         SDL_RenderTexture(r, cell_tex_, nullptr, &c);
     }
     return true;
+}
+
+HomeScenes::HomeScenes(const std::vector<std::pair<std::string, std::string>>& scenes) {
+    for (const auto& [name, keys] : scenes) {
+        scenes_.push_back(std::make_unique<HomeScene>(name, keys));
+        if (SDL_getenv("GT3R_HOME_SCENE")) break; // (tests: the one scene)
+    }
+}
+
+void HomeScenes::release(App& app) {
+    for (auto& s : scenes_) s->release(app);
+}
+
+void HomeScenes::update(App& app, double dt, HomeScene::Mode mode, float aspect) {
+    if (scenes_.empty()) return;
+    if (mode == HomeScene::Mode::Live) { // the scene in view, live; the rest without a race loaded
+        for (size_t i = 0; i < scenes_.size(); ++i)
+            if (i != current_) scenes_[i]->release(app);
+        scenes_[current_]->update(app, dt, mode, aspect);
+        busy_ = -1;
+        return;
+    }
+    // Recorded: each in order until one is not playing (loading, recording): the rest wait for it.
+    busy_ = -1;
+    for (size_t i = 0; i < scenes_.size(); ++i) {
+        scenes_[i]->update(app, dt, mode, aspect);
+        if (!scenes_[i]->playing()) {
+            busy_ = int(i);
+            break;
+        }
+    }
+    if (busy_ >= 0) {
+        if (scenes_[size_t(busy_)]->recording()) current_ = size_t(busy_), shown_ = 0; // (shown as it records)
+        return;
+    }
+    if (scenes_.size() < 2) return;
+    shown_ += dt;
+    if (shown_ >= kHold) {
+        current_ = (current_ + 1) % scenes_.size();
+        shown_ -= kHold;
+    }
+}
+
+bool HomeScenes::draw(App& app, Ui& ui) {
+    if (scenes_.empty()) return false;
+    if (busy_ >= 0 && scenes_[size_t(busy_)]->draw(app, ui)) return true; // loading or recording: it, once it shows
+    HomeScene& cur = *scenes_[current_];
+    if (busy_ >= 0 && !cur.playing()) { // loading another: the last that plays meanwhile
+        for (auto& s : scenes_)
+            if (s->playing()) return s->draw(app, ui);
+        return false;
+    }
+    const bool shown = cur.draw(app, ui);
+    if (busy_ < 0 && scenes_.size() > 1 && cur.playing() && shown_ > kHold - kFade) {
+        const float t = float((shown_ - (kHold - kFade)) / kFade);
+        const float e = t * t * (3 - 2 * t); // (smoothstep)
+        scenes_[(current_ + 1) % scenes_.size()]->draw(app, ui, e);
+    }
+    return shown;
 }
 
 } // namespace gt3r

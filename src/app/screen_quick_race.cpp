@@ -40,6 +40,7 @@
 // disc's levels 0..2 normal .. ace).
 
 #include "race/time_of_day.h"
+#include "base/edition.h"
 #include "race/tire_strategy.h"
 #include "app/app.h"
 #include "app/gt_mode_titles.h"
@@ -489,7 +490,10 @@ private:
             rows_.push_back({-1, -1, 0});
             for (size_t k = 0; k < saved_.size(); ++k) rows_.push_back({-1, -1, int(k) + 1});
         }
+        // Race Edition (base/edition.h): the custom races only; the game's own events (GT Mode's leagues,
+        // licences, arcade) stay loaded (a custom race starts from one) but are not listed.
         for (const Category& c : categories_) {
+            if (has_custom_ && !edition::kGameEvents) break;
             rows_.push_back({&c - categories_.data(), -1, -1});
             for (int e : c.events) rows_.push_back({&c - categories_.data(), e, -1});
         }
@@ -821,7 +825,8 @@ private:
     }
 
     void render_events(App& app, Ui& ui) {
-        ui.header("QUICK RACE", concept_ ? "Any event, any car - practice: nothing goes into the game's save"
+        if (!edition::kGameEvents && has_custom_) ui.header("QUICK RACE", "Your races: any car, any course");
+        else ui.header("QUICK RACE", concept_ ? "Any event, any car - practice: nothing goes into the game's save"
                                          : "Any event, any car - practice: nothing goes into the GT Mode save");
         for (int i = 0; i < kListRows && list_first_ + i < int(rows_.size()); ++i) {
             const ListRow& r = rows_[size_t(list_first_ + i)];

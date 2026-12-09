@@ -356,7 +356,7 @@ bool App::init(int argc, char** argv) {
         for (const ScreenEntry& entry : screen_registry())
             if (std::string_view(entry.id) == "online") push(entry.factory());
     } else if (disc_ && hub && browse.empty() && screen.empty()) push(make_developer_screen());
-    else if (disc_ && browse.empty() && screen.empty()) push_game_start();
+    else if (disc_ && browse.empty() && screen.empty() && edition::kGameStart) push_game_start();
     if (disc_ && !browse.empty()) push(make_browser_screen(browse));
     if (!screen.empty())
         for (const ScreenEntry& entry : screen_registry())
@@ -946,7 +946,7 @@ SDL_AppResult App::iterate() {
         if (disc_ && last_error_.empty()) { // a disc that failed leaves the open one as it was
             screens_.clear();
             push(make_hub_screen());
-            push_game_start(!switching);
+            if (edition::kGameStart) push_game_start(!switching);
         }
     }
 

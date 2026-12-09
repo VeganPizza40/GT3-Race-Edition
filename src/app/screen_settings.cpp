@@ -2584,8 +2584,10 @@ private:
 
         heading("Startup");
         bool hub = to_lower(app.config().get("app", "start").value_or("")) == "hub";
-        choice("Start in", "Game: opening movie and title menu. Developer options: the tools list.",
-               {"Game", "Developer options"}, hub ? 1 : 0, [a](int i) {
+        choice("Start in",
+               edition::kGameStart ? "Game: opening movie and title menu. Developer options: the tools list."
+                                   : "Home menu: Quick race and the rest. Developer options: the tools list.",
+               {edition::kGameStart ? "Game" : "Home menu", "Developer options"}, hub ? 1 : 0, [a](int i) {
                    a->config().set("app", "start", i ? "hub" : "game");
                    a->save_config();
                });

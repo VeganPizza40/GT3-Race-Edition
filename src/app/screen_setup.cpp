@@ -4,6 +4,7 @@
 // finger-sized targets on phones.
 
 #include "app/app.h"
+#include "base/edition.h"
 #include "app/screen_registry.h"
 #include "app/updates.h"
 
@@ -42,8 +43,8 @@ float title_bar(Ui& ui, std::string_view subtitle, UiRect* badge = nullptr, bool
     ui.fill(0, 0, ui.width(), S.y + h, colors::kPanel);
     ui.fill(0, S.y + h, ui.width(), 1, colors::kOutline);
     const float ty = std::floor(S.y + (h - Ui::kChar) / 2);
-    ui.text(S.x + 12, ty, "GT3 REVISITED", colors::kAccent);
-    if (!subtitle.empty()) ui.text(S.x + 12 + Ui::text_width("GT3 REVISITED") + 12, ty, subtitle, colors::kDim);
+    ui.text(S.x + 12, ty, edition::kTitleBar, colors::kAccent);
+    if (!subtitle.empty()) ui.text(S.x + 12 + Ui::text_width(edition::kTitleBar) + 12, ty, subtitle, colors::kDim);
     ui.text_right(S.right() - 12, ty, kVersion, colors::kDim);
     if (badge) *badge = {};
     if (std::string b = updates().badge_text(); !b.empty() && badge) {
@@ -279,16 +280,16 @@ public:
     explicit HubScreen(bool developer) : developer_(developer) {
         std::vector<const ScreenEntry*> entries;
         for (const ScreenEntry& e : screen_registry())
-            if (e.player != developer) entries.push_back(&e);
+            if (e.player != developer && (developer || !edition::hidden_screen(e.id))) entries.push_back(&e);
         std::stable_sort(entries.begin(), entries.end(), [](auto* a, auto* b) { return a->order < b->order; });
         for (const ScreenEntry* e : entries) items_.push_back({e->title, e->help, Item::Screen, e});
         if (developer) {
             items_.push_back({"Back", "Return to the main menu.", Item::Back});
         } else {
             items_.push_back({"Discs...", "Your disc library: switch to another disc, or add one.", Item::Disc});
-            items_.push_back({"Developer options", "Viewers, test screens and other tools for working on GT3 Revisited.",
+            items_.push_back({"Developer options", "Viewers, test screens and other tools for working on the game.",
                               Item::Developer});
-            if (kCanQuit) items_.push_back({"Quit", "Leave GT3 Revisited.", Item::Quit});
+            if (kCanQuit) items_.push_back({"Quit", "Leave the game.", Item::Quit});
         }
     }
 

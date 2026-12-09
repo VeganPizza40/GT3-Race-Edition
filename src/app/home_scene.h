@@ -136,6 +136,12 @@ public:
     void release(App& app);
     // All recorded and loaded (Recorded), or the live scene running (Live): the start screen may go on.
     bool ready() const;
+    // The scene in view (index in the list, -1 for none yet), and the one crossfading in over it with its share.
+    struct Shown {
+        int current = -1, next = -1;
+        float fade = 0; // (smoothstep: the picture's)
+    };
+    Shown shown() const;
 
 private:
     std::vector<std::unique_ptr<HomeScene>> scenes_;

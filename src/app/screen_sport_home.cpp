@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <ctime>
@@ -671,6 +672,7 @@ public:
         }
         draw_scene(app, ui);
         const float open = std::clamp(open_t_.x, 0.0f, 1.0f);
+        if (open < 0.99f) draw_caption(ui, 1 - open);
         if (open > 0.01f) ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(115 * open)});
 
         draw_top(ui);
@@ -1468,6 +1470,39 @@ private:
                         "scene_focus=24.3,scene_lights=1,scene_contrast=0.04:0.22,scene_saturation=1.2,"
                         "scene_cam=-23.71:-0.07:-5.41:100.49:1.19:15:-0.01"},
     }};
+    // Each scene's caption (the mockup's, top right under the bar): its course (db label) and car (db label), the
+    // moment and the place.
+    struct Caption {
+        const char *course, *car, *moment;
+    };
+    static constexpr Caption kCaptions[] = {
+        {"akasaka", "razo_silvia_01", "Afternoon \xc2\xb7 under the 200 m board"},
+        {"seattle", "corvette_cr5_00", "Sunset \xc2\xb7 turn one"},
+        {"route11", "castrol_nsx_00", "Night \xc2\xb7 by the Ferris wheel"},
+    };
+    void draw_caption(Ui& ui, float alpha) {
+        if (SDL_getenv("GT3R_HOME_SCENE")) return; // (tests: one scene of other keys)
+        const View& v = view_;
+        const HomeScenes::Shown sh = scene_.shown();
+        auto one = [&](int i, float a) {
+            if (i < 0 || size_t(i) >= std::size(kCaptions) || a < 0.01f) return;
+            const Caption& c = kCaptions[size_t(i)];
+            const float right = v.x(1876 + ex_);
+            Style ts;
+            ts.em = v.s(26), ts.color = with_alpha(kCream, a);
+            const std::string title = course_name(c.course);
+            label(ui, right - text_w(ts, title), v.y(140), title, ts);
+            std::string sub = car_name(c.car) + " \xc2\xb7 " + c.moment;
+            for (char& ch : sub) ch = char(std::toupper(u8(ch)));
+            const float sw = ui_font::width(FontFace::Wide, v.s(11), sub);
+            for (int k = 0; k < 4; ++k) // (a soft dark halo: legible over a bright picture)
+                ui.text_face(FontFace::Wide, v.s(11), right - sw + v.s(k < 2 ? 1.5f : -0.5f), v.y(160) + v.s(k % 2 ? 1.5f : -0.5f),
+                             sub, Color{0, 0, 0, u8(110 * a)});
+            ui.text_face(FontFace::Wide, v.s(11), right - sw, v.y(160), sub, with_alpha(Color{226, 222, 218}, a));
+        };
+        one(sh.current, alpha * (1 - sh.fade));
+        one(sh.next, alpha * sh.fade);
+    }
     float aspect_ = 16.0f / 9.0f;
     bool shaped_ = false; // aspect_ is the window's (rendered once)
     void draw_scene(App& app, Ui& ui) {

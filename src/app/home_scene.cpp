@@ -541,6 +541,17 @@ void HomeScenes::update(App& app, double dt, HomeScene::Mode mode, float aspect)
     }
 }
 
+HomeScenes::Shown HomeScenes::shown() const {
+    Shown s;
+    if (scenes_.empty() || !scenes_[current_]->playing()) return s;
+    s.current = int(current_);
+    if (const int next = next_playing(current_); next >= 0 && shown_ > kHold - kFade) {
+        const float t = float((shown_ - (kHold - kFade)) / kFade);
+        s.next = next, s.fade = t * t * (3 - 2 * t);
+    }
+    return s;
+}
+
 bool HomeScenes::draw(App& app, Ui& ui) {
     if (scenes_.empty()) return false;
     // One recording: its race drawn first (the frames it records are what it draws), covered by the one that plays.

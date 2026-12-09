@@ -21,6 +21,8 @@ enum class FontFace : u8 {
     Body,   // Barlow Semi Condensed Medium
     Title,  // Barlow Condensed SemiBold
     Prompt, // PromptFont (SIL OFL 1.1): controller and keyboard button glyphs, see prompt_glyph()
+    Heavy,  // Barlow Condensed ExtraBold Italic: the home menu's GT3-style titles
+    Wide,   // Michroma (SIL OFL 1.1): the home menu's small wide labels
     Borrowed, // the app's own letters, see set_borrowed_font(); not for draw() or width()
 };
 

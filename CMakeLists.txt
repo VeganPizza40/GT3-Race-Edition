@@ -187,16 +187,19 @@ endif()
 
 # UI fonts compiled into the executable, rasterised at runtime with stb_truetype
 # (public domain): Barlow (SIL OFL 1.1, third_party/fonts/barlow) and the button
-# glyphs of PromptFont (SIL OFL 1.1, third_party/fonts/promptfont).
+# glyphs of PromptFont (SIL OFL 1.1, third_party/fonts/promptfont); Race Edition's home menu adds Barlow
+# Condensed ExtraBold Italic and Michroma (SIL OFL 1.1, third_party/fonts/michroma).
 set(GT3R_UI_FONTS
   ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/BarlowSemiCondensed-Medium.ttf
   ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/BarlowCondensed-SemiBold.ttf
-  ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/promptfont.ttf)
+  ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/promptfont.ttf
+  ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/BarlowCondensed-ExtraBoldItalic.ttf
+  ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/Michroma-Regular.ttf)
 set(GT3R_UI_FONT_SRC ${CMAKE_BINARY_DIR}/generated/ui_font_data.cpp)
 list(JOIN GT3R_UI_FONTS "|" _ui_font_files)
 add_custom_command(OUTPUT ${GT3R_UI_FONT_SRC}
   COMMAND ${CMAKE_COMMAND} -DOUT=${GT3R_UI_FONT_SRC} -DNAMESPACE=gt3r::font_data
-          -DNAMES=kBody|kTitle|kPrompt -DFILES=${_ui_font_files}
+          -DNAMES=kBody|kTitle|kPrompt|kHeavy|kWide -DFILES=${_ui_font_files}
           -P ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
   DEPENDS ${GT3R_UI_FONTS} ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
   COMMENT "Embedding UI fonts"

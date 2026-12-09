@@ -23,6 +23,7 @@
 #include "base/config.h"
 #include "base/edition.h"
 #include "base/log.h"
+#include "formats/text/charset.h"
 #include "game/data/car_database.h"
 #include "game/quick_championship.h"
 #include "game/race_classes.h"
@@ -153,7 +154,7 @@ void quad(SDL_Renderer* r, float x, float y, float w, float h, Color tl, Color t
 // Text in GT3's style: slanted, with a hard shadow and a dark outline; `scale` grows it from its left
 // end, `rot` (degrees) turns it about its start.
 struct Style {
-    FontFace face = FontFace::Title;
+    FontFace face = FontFace::Heavy; // Barlow Condensed ExtraBold Italic: already slanted and heavy
     float em = 20;
     Color color = kInk;
     bool oblique = true, outline = true, shadow = true, heavy = true;
@@ -163,7 +164,8 @@ float text_w(const Style& st, std::string_view s) { return ui_font::width(st.fac
 void label(Ui& ui, float x, float baseline, std::string_view s, const Style& st) {
     const float rad = st.rot * 3.14159265f / 180;
     const float cs = std::cos(rad) * st.scale, sn = std::sin(rad) * st.scale;
-    const float sk = st.oblique ? kOblique : 0;
+    const bool own_italic = st.face == FontFace::Heavy; // (no synthetic slant or weight on top)
+    const float sk = st.oblique && !own_italic ? kOblique : 0;
     // [cos -sin; sin cos] * scale * [1 sk; 0 1]
     TextTransform t{cs, cs * sk - sn, sn, sn * sk + cs, x, baseline};
     const float u = st.em / 26; // outline and shadow sizes follow the type
@@ -176,7 +178,7 @@ void label(Ui& ui, float x, float baseline, std::string_view s, const Style& st)
             ui.text_face(st.face, st.em, x + std::cos(a) * 1.3f * u, baseline + std::sin(a) * 1.3f * u, s, ink, &o);
         }
     ui.text_face(st.face, st.em, x, baseline, s, st.color, &t);
-    if (st.heavy) ui.text_face(st.face, st.em, x + 0.55f * u, baseline, s, st.color, &t);
+    if (st.heavy && !own_italic) ui.text_face(st.face, st.em, x + 0.55f * u, baseline, s, st.color, &t);
 }
 Style plain(FontFace f, float em, Color c) {
     Style s;
@@ -192,6 +194,11 @@ std::string ascii(const std::string& s) {
     for (size_t i = 0; i < s.size(); ++i) {
         unsigned c = static_cast<unsigned char>(s[i]);
         if (c < 0x80) { out += char(c); continue; }
+        if (c == 0xE2 && i + 2 < s.size() && static_cast<unsigned char>(s[i + 1]) == 0x80) { // U+2018/2019 quotes, U+2013/2014 dashes
+            const unsigned d = static_cast<unsigned char>(s[i + 2]);
+            if (d == 0x98 || d == 0x99) { out += '\'', i += 2; continue; }
+            if (d == 0x93 || d == 0x94) { out += '-', i += 2; continue; }
+        }
         if ((c == 0xC3) && i + 1 < s.size()) c = 0xC0 + (static_cast<unsigned char>(s[++i]) & 0x3F); // UTF-8 U+00C0..U+00FF
         else if (i + 1 < s.size() && (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) { // other UTF-8: skip it
             while (i + 1 < s.size() && (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) ++i;
@@ -200,6 +207,12 @@ std::string ascii(const std::string& s) {
         if (c >= 0xC0) out += kLatin1[c - 0xC0];
     }
     return out;
+}
+
+// A disc name in the game's text encoding to UTF-8; its JIS quote (A1 C7, "Cote d'Azur") needs no JIS table.
+std::string game_name(std::string s) {
+    for (size_t at; (at = s.find("\xA1\xC7")) != std::string::npos;) s.replace(at, 2, "'");
+    return text::game_text_to_utf8(s, nullptr);
 }
 
 struct RaceRow {
@@ -638,13 +651,13 @@ private:
     std::string course_name(const std::string& label) const {
         if (db_ok_)
             for (const data::Course& c : db_.courses())
-                if (c.label == label) return ascii(c.name.empty() ? c.label : c.name);
+                if (c.label == label) return c.name.empty() ? c.label : ascii(game_name(c.name));
         return label;
     }
     std::string car_name(const std::string& label) const {
         if (!db_ok_) return label;
         std::string base = label;
-        if (const data::Car* c = db_.car(base)) return ascii(c->latin_name.empty() ? c->label : c->latin_name);
+        if (const data::Car* c = db_.car(base)) return c->latin_name.empty() ? c->label : ascii(game_name(c->latin_name));
         return label;
     }
     RaceRow race_row(const IniDocument& cfg, const std::string& section) const {
@@ -946,7 +959,7 @@ private:
         Style ns;
         ns.em = v.s(20), ns.color = kInk;
         const float nw = text_w(ns, car_name_);
-        const Style specs = plain(FontFace::Title, v.s(16), kAmber);
+        const Style specs = plain(FontFace::Wide, v.s(13), kAmber);
         const float sw = ui_font::width(specs.face, specs.em, car_spec_);
         const float block = std::max(nw, sw);
         label(ui, x - block, v.y(42), car_name_, ns);
@@ -962,12 +975,11 @@ private:
     }
     void tag(Ui& ui, float x, float y, std::string_view s) { // a small tilted red tag, design units
         const View& v = view_;
-        Style st = plain(FontFace::Title, v.s(17), Color{255, 255, 255});
-        st.oblique = true;
+        Style st = plain(FontFace::Wide, v.s(12), Color{255, 255, 255});
         const float w = ui_font::width(st.face, st.em, s) + v.s(18);
         const float X = v.x(x), Y = v.y(y), H = v.s(25), sk = v.s(5);
         poly(ui.renderer(), {{X + sk, Y - v.s(1)}, {X + w + sk, Y - v.s(3)}, {X + w - sk, Y + H - v.s(1)}, {X - sk, Y + H + v.s(1)}}, kRed);
-        label(ui, X + v.s(9), Y + v.s(19), s, st);
+        label(ui, X + v.s(9), Y + v.s(17), s, st);
     }
     void draw_tiles(Ui& ui, float alpha) {
         SDL_Renderer* r = ui.renderer();
@@ -1025,7 +1037,7 @@ private:
         const View& v = view_;
         std::string s = open_ ? "{Cross} Select    {Triangle} Back    {L1} {R1} Switch tab" : "{Cross} Select    {L1} {R1} Switch tab";
         if (open_ && (tab_ == kRace || tab_ == kChamp)) s += "    {Square} Edit";
-        ui.text_face(FontFace::Body, v.s(21), v.x(44), v.y(1054), s, kDim);
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054), s, Color{214, 210, 206});
     }
     void heading(Ui& ui, float alpha) {
         SDL_Renderer* r = ui.renderer();
@@ -1121,13 +1133,13 @@ private:
         };
         auto head = [&](std::initializer_list<std::pair<float, const char*>> cols) {
             ui.fill(LX, LY, v.s(kListW), v.s(kHeadH), Color{0, 0, 0, u8(60 * alpha)});
-            for (const auto& [x, t] : cols) ui.text_face(FontFace::Body, v.s(15), v.x(44 + x), v.y(kPanelTop + 27), t, with_alpha(kFaint, alpha));
-            if (first_ > 0) ui.text_face(FontFace::Body, v.s(15), v.x(44 + kListW - 110), v.y(kPanelTop + 27), "MORE ABOVE", with_alpha(kAmber, alpha));
+            for (const auto& [x, t] : cols) ui.text_face(FontFace::Wide, v.s(12), v.x(44 + x), v.y(kPanelTop + 26), t, with_alpha(kFaint, alpha));
+            if (first_ > 0) ui.text_face(FontFace::Wide, v.s(11), v.x(44 + kListW - 130), v.y(kPanelTop + 27), "MORE ABOVE", with_alpha(kAmber, alpha));
         };
         auto line = [&](int i) { ui.fill(LX, v.y(row_rect(i).bottom() - 1), v.s(kListW), v.s(1), with_alpha(kLine, alpha)); };
         for (int i = first_; i < first_ + shown; ++i) add_hit(44, row_rect(i).y, kListW, kRowH, 100 + i);
         if (first_ + kRows < n)
-            ui.text_face(FontFace::Body, v.s(15), v.x(44 + kListW - 110), v.y(kPanelTop + list_h + 24), "MORE BELOW", with_alpha(kAmber, alpha));
+            ui.text_face(FontFace::Wide, v.s(11), v.x(44 + kListW - 130), v.y(kPanelTop + list_h + 24), "MORE BELOW", with_alpha(kAmber, alpha));
         if (tab_ == kRace) {
             head({{24, "RACE"}, {740, "COURSE"}, {950, "FIELD"}, {1100, "LAPS"}});
             for (int i = first_; i < first_ + shown - 1; ++i) line(i);
@@ -1208,7 +1220,7 @@ private:
         const View& v = view_;
         const float h = 120 + float(rows.size()) * 31 + (button.empty() ? 20 : 104);
         ui.fill(v.x(x), v.y(kPanelTop), v.s(w), v.s(h), with_alpha(kGlass, alpha));
-        ui.text_face(FontFace::Body, v.s(13), v.x(x + 28), v.y(kPanelTop + 40), k, with_alpha(kRedHi, alpha));
+        ui.text_face(FontFace::Wide, v.s(13), v.x(x + 28), v.y(kPanelTop + 40), k, with_alpha(kRedHi, alpha));
         Style ts;
         ts.em = v.s(36), ts.color = with_alpha(kCream, alpha);
         ts.scale = std::min(1.0f, v.s(w - 56) / std::max(1.0f, text_w(ts, title)));

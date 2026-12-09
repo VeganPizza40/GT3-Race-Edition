@@ -30,6 +30,10 @@ extern const unsigned char kTitle[];
 extern const std::size_t kTitle_size;
 extern const unsigned char kPrompt[];
 extern const std::size_t kPrompt_size;
+extern const unsigned char kHeavy[];
+extern const std::size_t kHeavy_size;
+extern const unsigned char kWide[];
+extern const std::size_t kWide_size;
 } // namespace font_data
 
 namespace {
@@ -78,7 +82,15 @@ const Face& face(FontFace which) {
     static const Face body = load_face(font_data::kBody, font_data::kBody_size, "body");
     static const Face title = load_face(font_data::kTitle, font_data::kTitle_size, "title");
     static const Face prompt = load_face(font_data::kPrompt, font_data::kPrompt_size, "prompt");
-    return which == FontFace::Title ? title : which == FontFace::Prompt ? prompt : body;
+    static const Face heavy = load_face(font_data::kHeavy, font_data::kHeavy_size, "heavy");
+    static const Face wide = load_face(font_data::kWide, font_data::kWide_size, "wide");
+    switch (which) {
+    case FontFace::Title: return title;
+    case FontFace::Prompt: return prompt;
+    case FontFace::Heavy: return heavy.ok ? heavy : title;
+    case FontFace::Wide: return wide.ok ? wide : body;
+    default: return body;
+    }
 }
 
 // Button glyphs are drawn kPromptScale times the text's em (PromptFont's face buttons are then a

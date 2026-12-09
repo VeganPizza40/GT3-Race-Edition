@@ -30,10 +30,10 @@ untimed as GT3's QUALIFY, or 5-30 minutes).
   the player is on finishes the session (3 minutes after the flag at most, for a car left in the pits).
 - Then START: the race from the qualifying grid.
 
-## 5.3 Rules and penalties
+## 5.3 Rules and penalties (skipped, 2026-12-09)
 
-Track limits (corner cutting: a warning, then a time penalty), collision penalties (light, for causing a hit), pit
-lane speed limit, flags (blue to lapped cars, yellow after an incident); each rule on/off on the custom race page.
+Not for offline races: the AI could not follow them, and against the AI cutting the track only cheats the player out of
+a good race. Track limits, contact and pit-lane penalties and flags belong to a future online mode (not planned yet).
 
 ## 5.4 Championships
 

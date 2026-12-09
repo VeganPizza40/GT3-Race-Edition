@@ -3,6 +3,7 @@
 #include "app/online_pickers.h"
 
 #include "app/app.h"
+#include "app/sport_look.h"
 #include "app/ui.h"
 #include "base/file.h"
 #include "base/frame_clock.h"
@@ -176,6 +177,7 @@ struct PickerArt::Art {
     std::map<std::string, Ref> class_logos;        // "class_c" ... "class_dirt", "home_garage"
     std::map<std::string, int> maker_region;       // by maker_key(): index into region_flags
     std::vector<Ref> region_flags;
+    std::vector<std::string> region_codes; // "ger" (cd/cd_ger)
     Ref reflection;
     video::CoursePreviews previews;
     bool previews_ok = false;
@@ -282,6 +284,7 @@ void PickerArt::load(App& app) {
                 for (const menu::Element& e : l.elements)
                     if (e.name == "flag" && e.image) flag = ref_of(scene, e);
             a.region_flags.push_back(flag);
+            a.region_codes.push_back(region.link.rfind("cd/cd_", 0) == 0 ? region.link.substr(6) : std::string());
             for (const menu::MblItem& it : rp.flow->items) {
                 if (it.link.size() <= region.link.size() + 1) continue;
                 std::string maker = maker_key(it.link.substr(region.link.size() + 1));
@@ -391,6 +394,22 @@ int PickerArt::maker_region(App& app, const std::string& maker) {
     load(app);
     const int* r = find_maker(art_->maker_region, maker);
     return r ? *r : -1;
+}
+
+std::string PickerArt::region_name(App& app, int region) {
+    load(app);
+    if (region < 0 || size_t(region) >= art_->region_codes.size()) return {};
+    const std::string& c = art_->region_codes[size_t(region)];
+    static const std::pair<const char*, const char*> kNames[] = {
+        {"jpn", "Japan"}, {"jap", "Japan"}, {"japan", "Japan"}, {"usa", "USA"}, {"us", "USA"}, {"ger", "Germany"},
+        {"eng", "United Kingdom"}, {"uk", "United Kingdom"}, {"gbr", "United Kingdom"}, {"fra", "France"}, {"ita", "Italy"},
+        {"swe", "Sweden"}, {"kor", "Korea"}, {"aus", "Australia"}, {"nld", "Netherlands"}, {"hol", "Netherlands"},
+        {"frc", "France"}, {"itl", "Italy"}, {"bel", "Belgium"}};
+    for (const auto& [code, name] : kNames)
+        if (c == code) return name;
+    std::string up = c;
+    for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    return up;
 }
 
 bool PickerArt::region_flag(App& app, int region, const SDL_FRect& dst, float alpha) {
@@ -1034,8 +1053,13 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             if (!in_group_) { // a row of tiles per step (wheel down: the next row)
                 const Grid& gr = view_grid(view_);
                 int to = std::clamp(group_ - steps * gr.cols, 0, int(groups_.size()) - 1);
+                if (sport_) {
+                    to = group_;
+                    for (int k = 0; k < std::abs(steps); ++k) to = sport_vertical(to, steps > 0 ? -1 : 1);
+                }
                 if (to != group_) group_ = to, picker_sound(app, "cursor");
-            } else if (a.x < kPaintX + 30 && a.y > kPaintY - 3 * kPaintPitch && a.y < kPaintY + 5 * kPaintPitch) {
+            } else if (sport_ ? sport_paint_box_.contains(a.x, a.y)
+                              : a.x < kPaintX + 30 && a.y > kPaintY - 3 * kPaintPitch && a.y < kPaintY + 5 * kPaintPitch) {
                 set_paint(app, paint_ - steps);
             } else {
                 set_pos(app, pos_ - steps);
@@ -1043,9 +1067,11 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             continue;
         }
         if (a.kind == K::Drag || a.kind == K::DragEnd) { // along the strip: one car per step
-            if (!in_group_ || a.sy < kStripY - 6 || a.sy > kStripY + kStripIconH + 6) continue;
+            if (!in_group_) continue;
+            if (sport_ ? !sport_strip_box_.contains(a.sx, a.sy) : a.sy < kStripY - 6 || a.sy > kStripY + kStripIconH + 6) continue;
             if (drag_pos_ < 0) drag_pos_ = pos_;
-            int to = std::clamp(drag_pos_ - int(std::lround((a.x - a.sx) / kStripStep)), 0,
+            const float step = sport_ && sport_step_ > 0 ? sport_step_ : kStripStep;
+            int to = std::clamp(drag_pos_ - int(std::lround((a.x - a.sx) / step)), 0,
                                 int(groups_[size_t(group_)].cars.size()) - 1);
             if (to != pos_) set_pos(app, to);
             if (a.kind == K::DragEnd) drag_pos_ = -1;
@@ -1125,6 +1151,7 @@ CarPicker::Result CarPicker::update(App& app) {
         int h = m.horizontal(), v = m.vertical();
         if (h || v) {
             int to = std::clamp(group_ + h + v * gr.cols, 0, n - 1);
+            if (sport_) to = std::clamp(v ? sport_vertical(group_, v) : group_ + h, 0, n - 1);
             if (to != group_) group_ = to, picker_sound(app, "cursor");
             else picker_sound(app, "disable");
         }
@@ -1154,6 +1181,11 @@ void CarPicker::render(App& app, Ui& ui) {
         ui.header("CAR SELECT", "");
         ui.text_center(150, "No cars", colors::kBad);
         footer_actions(ui, "", {{"{Triangle}: back", kBack}}, hits_, kFooter, pointer_);
+        return;
+    }
+    if (sport_) {
+        if (in_group_ && !groups_.empty()) render_sport_cars(app, ui);
+        else render_sport_groups(app, ui);
         return;
     }
     if (in_group_ && !groups_.empty()) render_cars(app, ui);
@@ -1261,6 +1293,53 @@ void CarPicker::render_groups(App& app, Ui& ui) {
     footer_actions(ui, "{Arrows}: choose", foot, hits_, kFooter, pointer_);
 }
 
+std::vector<std::pair<std::string, std::string>> CarPicker::specs(App& app, const PickerCar& c) const {
+    std::vector<std::pair<std::string, std::string>> out;
+    const data::Car* dc = db_->car(c.label);
+    if (!dc) return out;
+    data::CarDatabase::Summary sm = db_->summarize(*dc);
+    auto spec = [&](const char* label, const std::string& value) {
+        if (!value.empty()) out.emplace_back(label, value);
+    };
+    char buf[64];
+    // Race Edition: the car's race class and theme (game/race_classes.h); a car without them, GT3's class.
+    const game::CarClassEntry* rce = c.arcade.empty() && c.garage < 0 ? game::race_classes().car(c.label) : nullptr;
+    if (rce) {
+        const game::RaceClasses& rc = game::race_classes();
+        const game::RaceClass* k = rc.find_class(rce->class_id);
+        const game::RaceTheme* t = rc.find_theme(rce->theme_id);
+        const game::RaceClass* series = t ? nullptr : rc.find_class(rce->theme_id);
+        spec("Class", k ? k->name : rce->class_id);
+        spec("Theme", t ? t->name : series ? series->name : rce->theme_id);
+    } else if (!c.arcade.empty()) {
+        spec("Class", std::string(game::arcade_class_name(c.arcade_class)) + ", arcade car");
+    } else {
+        spec("Class", c.class_text);
+    }
+    if (sm.year) spec("Year", std::to_string(sm.year));
+    spec("Drive", ascii(sm.drive));
+    // Power as the game's menus show it: a garage car's computed peak (parts and
+    // condition), else the catalogue figure; truncated, in the language's unit.
+    game::GtModeSession* gs = game::gt_mode_session();
+    const Units units = gs ? gs->gt().data().units : language_units(app.vfs() ? app.vfs()->language() : Language::US);
+    const std::string unit = std::string(" ") + game::power_unit(units);
+    if (c.garage >= 0 && gs && c.garage < int(gs->gt().state().garage.size())) {
+        game::PowerPeak p = gs->gt().power_peak(gs->gt().state().garage[size_t(c.garage)]);
+        spec("Power", std::to_string(game::display_power(p.ps, units)) + unit + " / " + std::to_string(p.rpm) + "rpm");
+    } else if (sm.power_ps) {
+        spec("Power", std::to_string(game::display_power(float(sm.power_ps), units)) + unit +
+                          (sm.power_rpm.empty() ? "" : " / " + ascii(sm.power_rpm)));
+    }
+    if (sm.torque_kgfm > 0) {
+        std::snprintf(buf, sizeof buf, "%.1f kgfm", double(sm.torque_kgfm));
+        spec("Torque", buf + (sm.torque_rpm.empty() ? "" : " / " + ascii(sm.torque_rpm)));
+    }
+    if (sm.weight_kg) spec("Weight", std::to_string(sm.weight_kg) + " kg");
+    if (c.garage >= 0) spec("Setup", "garage parts and settings");
+    else if (c.mod) spec("Mod car", "others are offered it");
+    return out;
+}
+
 void CarPicker::render_cars(App& app, Ui& ui) {
     const Group& g = groups_[size_t(group_)];
     const PickerCar& c = (*cars_)[size_t(car_)];
@@ -1322,51 +1401,13 @@ void CarPicker::render_cars(App& app, Ui& ui) {
     }
 
     // Specs.
-    if (dc) {
-        data::CarDatabase::Summary sm = db_->summarize(*dc);
+    {
         float x = 512, y = 70;
-        auto spec = [&](const char* label, const std::string& value) {
-            if (value.empty()) return;
+        for (const auto& [label, value] : specs(app, c)) {
             ui.text(x, y, label, colors::kDim);
             ui.text(x, y + 11, Ui::clip(value, 120), colors::kText);
             y += 27;
-        };
-        char buf[64];
-        // Race Edition: the car's race class and theme (game/race_classes.h); a car without them, GT3's class.
-        const game::CarClassEntry* rce = c.arcade.empty() && c.garage < 0 ? game::race_classes().car(c.label) : nullptr;
-        if (rce) {
-            const game::RaceClasses& rc = game::race_classes();
-            const game::RaceClass* k = rc.find_class(rce->class_id);
-            const game::RaceTheme* t = rc.find_theme(rce->theme_id);
-            const game::RaceClass* series = t ? nullptr : rc.find_class(rce->theme_id);
-            spec("Class", k ? k->name : rce->class_id);
-            spec("Theme", t ? t->name : series ? series->name : rce->theme_id);
-        } else if (!c.arcade.empty()) {
-            spec("Class", std::string(game::arcade_class_name(c.arcade_class)) + ", arcade car");
-        } else {
-            spec("Class", c.class_text);
         }
-        if (sm.year) spec("Year", std::to_string(sm.year));
-        spec("Drive", ascii(sm.drive));
-        // Power as the game's menus show it: a garage car's computed peak (parts and
-        // condition), else the catalogue figure; truncated, in the language's unit.
-        game::GtModeSession* gs = game::gt_mode_session();
-        const Units units = gs ? gs->gt().data().units : language_units(app.vfs() ? app.vfs()->language() : Language::US);
-        const std::string unit = std::string(" ") + game::power_unit(units);
-        if (c.garage >= 0 && gs && c.garage < int(gs->gt().state().garage.size())) {
-            game::PowerPeak p = gs->gt().power_peak(gs->gt().state().garage[size_t(c.garage)]);
-            spec("Power", std::to_string(game::display_power(p.ps, units)) + unit + " / " + std::to_string(p.rpm) + "rpm");
-        } else if (sm.power_ps) {
-            spec("Power", std::to_string(game::display_power(float(sm.power_ps), units)) + unit +
-                              (sm.power_rpm.empty() ? "" : " / " + ascii(sm.power_rpm)));
-        }
-        if (sm.torque_kgfm > 0) {
-            std::snprintf(buf, sizeof buf, "%.1f kgfm", double(sm.torque_kgfm));
-            spec("Torque", buf + (sm.torque_rpm.empty() ? "" : " / " + ascii(sm.torque_rpm)));
-        }
-        if (sm.weight_kg) spec("Weight", std::to_string(sm.weight_kg) + " kg");
-        if (c.garage >= 0) spec("Setup", "garage parts and settings");
-        else if (c.mod) spec("Mod car", "others are offered it");
     }
 
     // The icon strip.
@@ -1462,7 +1503,8 @@ CoursePicker::Result CoursePicker::update(App& app) {
         }
         if (a.kind == K::Drag || a.kind == K::DragEnd) { // along the strip (or anywhere above it)
             if (drag_sel_ < 0) drag_sel_ = sel_;
-            int to = std::clamp(drag_sel_ - int(std::lround((a.x - a.sx) / 59.0f)), 0, std::max(0, n - 1));
+            const float step = sport_ && sport_step_ > 0 ? sport_step_ : 59.0f;
+            int to = std::clamp(drag_sel_ - int(std::lround((a.x - a.sx) / step)), 0, std::max(0, n - 1));
             if (to != sel_) select(app, to);
             if (a.kind == K::DragEnd) drag_sel_ = -1;
             continue;
@@ -1499,6 +1541,7 @@ CoursePicker::Result CoursePicker::update(App& app) {
 
 void CoursePicker::render(App& app, Ui& ui, PickerArt& art) {
     hits_.clear();
+    if (sport_ && courses_ && !courses_->empty()) return render_sport(app, ui, art);
     ui.clear();
     int n = courses_ ? int(courses_->size()) : 0;
     if (!n) {
@@ -1582,6 +1625,492 @@ void CoursePicker::render(App& app, Ui& ui, PickerArt& art) {
     }
     footer_actions(ui, "{Left/Right}: course ({L1}/{R1}: x10)", {{"{Cross}: choose", 0}, {back_, 1}}, hits_,
                    kFooter, pointer_);
+}
+
+
+// --- Race Edition: the pickers in Gran Turismo 3: Sport's look (set_sport; the mockup approved 2026-12-10) ----------------
+// Over the home menu (its scene and top bar) like the custom race: the tilted heading, glass cards, the red torn bar on what
+// is focused. Design units (sport::View) throughout; the hits in UI units as the other pages'.
+
+namespace {
+
+double sport_dt(u64& tick) {
+    const u64 now = SDL_GetTicksNS();
+    const double dt = tick ? double(now - tick) / 1e9 : 1.0 / 60;
+    tick = now;
+    return std::clamp(dt, 0.0, 0.1);
+}
+
+sport::View sport_begin(App& app, Ui& ui, u64& tick, float* sx, float* sy, bool dim = true) {
+    using namespace sport;
+    g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+    const sport::View v = fit_view(ui, sx, sy);
+    if (!draw_backdrop(app, ui, sport_dt(tick), 0))
+        quad(ui.renderer(), 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
+    if (dim) ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
+    return v;
+}
+
+constexpr Color kSportGlass{18, 14, 15, 196};
+
+// The red torn bar under what is focused (the shard's look, held still), with its white sliver above; UI units.
+void focus_bar(SDL_Renderer* r, const sport::View& v, float X, float Y, float W, float H, float alpha = 1) {
+    using namespace sport;
+    const SDL_FPoint p[6] = {{X, Y + H * 0.08f}, {X + W * 0.58f, Y}, {X + W, Y + H * 0.06f},
+                             {X + W * 0.98f, Y + H}, {X + W * 0.36f, Y + H * 0.92f}, {X + W * 0.01f, Y + H}};
+    const Color hi = with_alpha(kRedHi, alpha), mid = with_alpha(kRed, alpha), lo = with_alpha(kRedDeep, alpha);
+    const Color c[6] = {hi, mid, mid, lo, mid, mid};
+    fan(r, p, 6, c);
+    poly(r, {{X + W * 0.03f, Y + v.s(3)}, {X + W * 1.01f, Y - v.s(6)}, {X + W, Y - v.s(2)}, {X + W * 0.05f, Y + v.s(4)}},
+         with_alpha(Color{255, 255, 255}, alpha));
+}
+
+// `s` cut to `w` (UI units) in style `st`.
+std::string fit(const sport::Style& st, std::string s, float w) {
+    if (sport::text_w(st, s) <= w) return s;
+    while (s.size() > 1 && sport::text_w(st, s + "...") > w) s.pop_back();
+    return s + "...";
+}
+
+void sport_prompts(Ui& ui, const sport::View& v, float sy, const std::string& left, const std::string& right = {}) {
+    ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy), left, Color{214, 210, 206});
+    if (!right.empty()) {
+        const float w = ui_font::width(FontFace::Wide, v.s(16), Ui::expand_prompts(right));
+        ui.text_face(FontFace::Wide, v.s(16), v.x(1876 + v.w - sport::kDesignW) - w, v.y(1054 + sy), right, Color{214, 210, 206});
+    }
+}
+
+std::string upper_ascii(std::string s) {
+    for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+} // namespace
+
+int CarPicker::sport_vertical(int from, int v) const {
+    const int n = int(groups_.size());
+    if (sport_tiles_.size() != size_t(n)) return std::clamp(from + v * 6, 0, std::max(0, n - 1));
+    const int row = sport_tiles_[size_t(from)].first + v, col = sport_tiles_[size_t(from)].second;
+    int best = -1;
+    for (int i = 0; i < n; ++i)
+        if (sport_tiles_[size_t(i)].first == row && (best < 0 || std::abs(sport_tiles_[size_t(i)].second - col) <
+                                                                   std::abs(sport_tiles_[size_t(best)].second - col)))
+            best = i;
+    return best < 0 ? from : best;
+}
+
+void CarPicker::render_sport_groups(App& app, Ui& ui) {
+    using namespace sport;
+    float sx = 0, sy = 0;
+    const sport::View v = sport_begin(app, ui, sport_tick_, &sx, &sy);
+    SDL_Renderer* r = ui.renderer();
+    heading(ui, v, "CHOOSE A CAR", sport_context_, 1);
+
+    // The pages: Makers, Race classes, Themes (L1 / R1).
+    const float ty = 262;
+    float tx = 44;
+    if (has_classes_ || has_race_) {
+        for (int t = 0; t < kViews; ++t) {
+            if (!offered(t)) continue;
+            const std::string name = upper_ascii(kViewNames[t]);
+            const bool on = t == view_;
+            Style st;
+            st.em = v.s(28), st.color = on ? Color{255, 255, 255} : kDim;
+            const float w = text_w(st, name) / v.k;
+            label(ui, v.x(tx + 20), v.y(ty), name, st);
+            if (on)
+                poly(r, {{v.x(tx + 12), v.y(ty + 14)}, {v.x(tx + 28 + w), v.y(ty + 6)}, {v.x(tx + 27 + w), v.y(ty + 10)}, {v.x(tx + 14), v.y(ty + 15)}},
+                     kRed);
+            hits_.add({v.x(tx), v.y(ty - 34), v.s(w + 40), v.s(50)}, kTab, t);
+            tx += w + 40;
+        }
+        ui.text_face(FontFace::Wide, v.s(11), v.x(tx + 14), v.y(ty - 6), "L1 / R1", kFaint);
+    }
+    if (allowed_) {
+        const std::string f = std::string("{Square} ONLY CARS THIS LOBBY ALLOWS: ") + (allowed_only_ ? "ON" : "OFF");
+        const float w = ui_font::width(FontFace::Wide, v.s(12), Ui::expand_prompts(f));
+        ui.text_face(FontFace::Wide, v.s(12), v.x(1876 + sx) - w, v.y(ty - 6), f, kDim);
+        hits_.add({v.x(1876 + sx) - w, v.y(ty - 30), w, v.s(40)}, kFilter);
+    }
+
+    std::string left = groups_.empty() ? "" : "{Cross} Its cars    ";
+    left += "{Triangle} Back";
+    if (has_classes_ || has_race_) left += "    {L1} {R1} Makers \xc2\xb7 Race classes \xc2\xb7 Themes";
+    if (groups_.empty()) {
+        const std::string msg = filtering() ? "No car on this page meets this lobby's rules." : "No cars here.";
+        ui.text_face(FontFace::Body, v.s(22), v.x(44), v.y(360), msg, kInk);
+        sport_tiles_.clear();
+        sport_prompts(ui, v, sy, left);
+        return;
+    }
+
+    // The tiles, under a heading at each region (makers) or kind of class; the rows break at each heading.
+    const float X0 = 44, X1 = 1876 + sx, top = 296, bottom = 984 + sy, gap = 10, th = 120, head = 40;
+    const int cols = std::max(4, int((X1 - X0 + gap) / 290));
+    const float tw = (X1 - X0 - gap * float(cols - 1)) / float(cols);
+    auto section = [&](const Group& g) -> std::string {
+        if (view_ == kMakers) return g.maker.empty() ? "GT MODE GARAGE" : g.region >= 0 ? upper_ascii(art_->region_name(app, g.region)) : "OTHER MAKERS";
+        if (view_ == kRaceClasses) {
+            static const char* const kKinds[] = {"ROAD", "RACE", "RALLY", "ONE-MAKE", "OPEN", "OTHER"};
+            return kKinds[std::clamp(g.tone, 0, 5)];
+        }
+        if (view_ == kThemes) return g.sub == "Race series" ? "RACE SERIES" : g.tone == 5 ? "OTHER" : "THEMES";
+        return {};
+    };
+    struct Head {
+        float y;
+        std::string text;
+        int region;
+    };
+    std::vector<Head> heads;
+    std::vector<float> ys(groups_.size());
+    sport_tiles_.assign(groups_.size(), {0, 0});
+    float y = 0;
+    int row = 0, col = 0;
+    std::string prev = "\x01";
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        const std::string sec = section(groups_[i]);
+        if (sec != prev) {
+            if (col) col = 0, ++row, y += th + gap;
+            if (!sec.empty()) heads.push_back({y, sec, view_ == kMakers ? groups_[i].region : -1}), y += head;
+            prev = sec;
+        }
+        ys[i] = y, sport_tiles_[i] = {row, col};
+        if (++col == cols) col = 0, ++row, y += th + gap;
+    }
+    const float content = y + (col ? th : 0), view_h = bottom - top;
+    {
+        const float fy = ys[size_t(group_)];
+        float target = std::clamp(sport_scroll_, fy + th - view_h, fy - head);
+        target = std::clamp(target, 0.0f, std::max(0.0f, content - view_h));
+        sport_scroll_ += (target - sport_scroll_) * 0.3f;
+        if (std::abs(target - sport_scroll_) < 0.5f) sport_scroll_ = target;
+    }
+    const SDL_Rect clip{int(v.x(X0 - 20)), int(v.y(top)), int(std::ceil(v.s(X1 - X0 + 40))), int(std::ceil(v.s(view_h)))};
+    SDL_SetRenderClipRect(r, &clip);
+    for (const Head& h : heads) {
+        const float hy = top + h.y - sport_scroll_;
+        if (hy + head < top || hy > bottom) continue;
+        float hx = v.x(X0 + 4);
+        if (h.region >= 0 && art_->region_flag(app, h.region, SDL_FRect{hx, v.y(hy + 12), v.s(22), v.s(16)})) hx += v.s(32);
+        ui.text_face(FontFace::Wide, v.s(11), hx, v.y(hy + 26), h.text, kFaint);
+        const float lw = ui_font::width(FontFace::Wide, v.s(11), h.text);
+        ui.fill(hx + lw + v.s(12), v.y(hy + 21), v.x(X1) - (hx + lw + v.s(12)), std::max(1.0f, v.s(1)), kLine);
+    }
+    for (size_t i = 0; i < groups_.size(); ++i) {
+        const float x = X0 + float(sport_tiles_[i].second) * (tw + gap), yy = top + ys[i] - sport_scroll_;
+        if (yy + th < top || yy > bottom) continue;
+        const Group& g = groups_[i];
+        const bool f = int(i) == group_;
+        const float X = v.x(x), Y = v.y(yy), W = v.s(tw), H = v.s(th);
+        ui.fill(X, Y, W, H, kSportGlass);
+        if (f) focus_bar(r, v, X, Y, W, H);
+        const std::string count = std::to_string(g.cars.size()) + (g.cars.size() == 1 ? " CAR" : " CARS");
+        const Color white{255, 255, 255};
+        if (g.tone >= 0) { // a race class or theme: its group's stripe, its name, the line under it, the count
+            const Color tone = kTones[std::clamp(g.tone, 0, 5)];
+            poly(r, {{X + v.s(16), Y + v.s(18)}, {X + v.s(22), Y + v.s(18)}, {X + v.s(18), H + Y - v.s(18)}, {X + v.s(12), Y + H - v.s(18)}},
+                 f ? white : tone);
+            Style ns;
+            ns.em = v.s(28), ns.color = f ? white : kCream;
+            label(ui, X + v.s(34), Y + v.s(48), fit(ns, g.title, W - v.s(48)), ns);
+            if (!g.sub.empty()) ui.text_face(FontFace::Body, v.s(16), X + v.s(34), Y + v.s(76), g.sub, f ? white : kDim);
+            ui.text_face(FontFace::Wide, v.s(10), X + v.s(34), Y + v.s(108), count, f ? white : kDim);
+        } else {
+            bool drawn = false;
+            if (view_ == kClasses) drawn = art_->class_logo(app, g.cls, SDL_FRect{X + v.s(20), Y + v.s(12), W - v.s(40), v.s(78)});
+            else if (!g.maker.empty()) {
+                art_->region_flag(app, g.region, SDL_FRect{X + v.s(10), Y + v.s(10), v.s(24), v.s(18)}, f ? 1.0f : 0.8f);
+                drawn = art_->maker_logo(app, g.maker, SDL_FRect{X + v.s(36), Y + v.s(12), W - v.s(72), v.s(74)});
+            }
+            if (!drawn) { // (no logo: the name in its place)
+                Style ns;
+                ns.em = v.s(30), ns.color = f ? white : kCream;
+                const std::string t = fit(ns, g.maker.empty() && view_ == kMakers ? "Garage" : g.title, W - v.s(30));
+                label(ui, X + W / 2 - text_w(ns, t) / 2, Y + v.s(64), t, ns);
+            }
+            const float cw = ui_font::width(FontFace::Wide, v.s(10), count);
+            ui.text_face(FontFace::Wide, v.s(10), X + W / 2 - cw / 2, Y + v.s(108), count, f ? white : kDim);
+        }
+        const float y0 = std::max(Y, v.y(top)), y1 = std::min(Y + H, v.y(bottom));
+        if (y1 > y0) hits_.add({X, y0, W, y1 - y0}, kTile, int(i));
+    }
+    SDL_SetRenderClipRect(r, nullptr);
+    if (content > view_h) { // a thin scrollbar
+        const float bh = view_h * view_h / content, by = top + (view_h - bh) * sport_scroll_ / (content - view_h);
+        ui.fill(v.x(X1 + 14), v.y(by), v.s(3), v.s(bh), Color{255, 255, 255, 70});
+    }
+    sport_prompts(ui, v, sy, left);
+}
+
+void CarPicker::render_sport_cars(App& app, Ui& ui) {
+    using namespace sport;
+    float sx = 0, sy = 0;
+    const sport::View v = sport_begin(app, ui, sport_tick_, &sx, &sy);
+    SDL_Renderer* r = ui.renderer();
+    const Group& g = groups_[size_t(group_)];
+    const PickerCar& c = (*cars_)[size_t(car_)];
+    const int n = int(g.cars.size());
+    const Color white{255, 255, 255};
+    heading(ui, v, "CHOOSE A CAR",
+            sport_context_ + (sport_context_.empty() ? "" : " \xc2\xb7 ") + g.title + " \xc2\xb7 " + std::to_string(n) + (n == 1 ? " car" : " cars"), 1);
+
+    const float right = 1876 + sx, cardw = 624, cx = right - cardw, stage_r = cx - 28, stage_b = 844 + sy;
+    const std::vector<PaintInfo> pal = paints(app, c);
+    const int paint = c.garage >= 0 ? c.paint : std::clamp(paint_, 0, std::max(0, int(pal.size()) - 1));
+
+    // The stage: the car turning, its maker, name and facts over it.
+    {
+        const float X = v.x(44), Y = v.y(226), W = v.s(stage_r - 44), H = v.y(stage_b) - v.y(226);
+        ui.fill(X, Y, W, H, Color{18, 14, 15, 150});
+        quad(r, X, Y + H * 0.55f, W, H * 0.45f, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 120}, Color{0, 0, 0, 120});
+        turntable_.draw(app, SDL_FRect{X + W * 0.2f, Y + v.s(70), W * 0.78f, H - v.s(80)}, *db_, c, paint, *art_);
+        float ny = 0;
+        if (art_->maker_logo(app, c.maker, SDL_FRect{X + v.s(30), Y + v.s(24), v.s(200), v.s(50)})) ny = 60;
+        else if (!c.arcade.empty() && art_->class_logo(app, c.arcade_class, SDL_FRect{X + v.s(30), Y + v.s(24), v.s(120), v.s(50)})) ny = 60;
+        Style ns;
+        ns.em = v.s(52), ns.color = kCream;
+        const std::string name = c.name.rfind("Garage: ", 0) == 0 ? c.name.substr(8) : c.name;
+        label(ui, X + v.s(30), Y + v.s(74 + ny), fit(ns, name, W - v.s(60)), ns);
+        std::string facts;
+        for (const auto& [k, val] : specs(app, c))
+            if (k == "Class" || k == "Drive" || k == "Weight") facts += (facts.empty() ? "" : " \xc2\xb7 ") + val;
+            else if (k == "Power") facts += (facts.empty() ? "" : " \xc2\xb7 ") + val.substr(0, val.find(" /"));
+        ui.text_face(FontFace::Wide, v.s(12), X + v.s(30), Y + v.s(104 + ny), upper_ascii(facts), kAmber);
+        const std::string cnt = "CAR " + std::to_string(pos_ + 1) + " OF " + std::to_string(n);
+        const float cw = ui_font::width(FontFace::Wide, v.s(11), cnt);
+        ui.text_face(FontFace::Wide, v.s(11), X + W - cw - v.s(24), Y + v.s(40), cnt, kFaint);
+        // The way to the maker / class page (also Up from the first colour).
+        const std::string go = "{Circle} ALL " + upper_ascii(kViewLower[view_]) + " \xe2\x80\xba";
+        const float gw = ui_font::width(FontFace::Wide, v.s(11), Ui::expand_prompts(go));
+        const float gx = X + v.s(30), gy = Y + H - v.s(52);
+        ui.fill(gx, gy, gw + v.s(20), v.s(30), on_groups_button_ ? kRed : Color{0, 0, 0, 140});
+        ui.text_face(FontFace::Wide, v.s(11), gx + v.s(10), gy + v.s(20), go, white);
+        hits_.add({gx, gy, gw + v.s(20), v.s(30)}, kGroupsButton);
+        const std::string note = note_ ? note_(car_, paint) : "";
+        if (!note.empty()) ui.text_face(FontFace::Body, v.s(17), gx + gw + v.s(40), gy + v.s(21), note, Color{255, 120, 100});
+    }
+
+    // The car's facts.
+    const std::vector<std::pair<std::string, std::string>> sp = specs(app, c);
+    const float spec_h = 34 + float(sp.size()) * 50;
+    {
+        const float X = v.x(cx), Y = v.y(226), W = v.s(cardw);
+        ui.fill(X, Y, W, v.s(spec_h), kSportGlass);
+        ui.fill(X, Y, W, v.s(34), Color{0, 0, 0, 64});
+        ui.text_face(FontFace::Wide, v.s(11), X + v.s(24), Y + v.s(25), "THE CAR", kFaint);
+        float y = 34;
+        for (size_t k = 0; k < sp.size(); ++k, y += 50) {
+            ui.text_face(FontFace::Wide, v.s(11), X + v.s(24), Y + v.s(y + 31), upper_ascii(sp[k].first), kFaint);
+            if (k == 0) {
+                Style vs;
+                vs.em = v.s(24), vs.color = kCream;
+                label(ui, X + v.s(174), Y + v.s(y + 33), fit(vs, sp[k].second, W - v.s(190)), vs);
+            } else {
+                ui.text_face(FontFace::Body, v.s(19), X + v.s(174), Y + v.s(y + 32), sp[k].second, kInk);
+            }
+            if (k + 1 < sp.size()) ui.fill(X, Y + v.s(y + 50) - v.s(1), W, v.s(1), kLine);
+        }
+    }
+
+    // The colours: a swatch and name each, the focused one on the red bar.
+    {
+        const float top = 226 + spec_h + 14, X = v.x(cx), Y = v.y(top), W = v.s(cardw), H = v.y(stage_b) - Y;
+        ui.fill(X, Y, W, H, kSportGlass);
+        ui.fill(X, Y, W, v.s(34), Color{0, 0, 0, 64});
+        const int count = c.garage >= 0 ? 1 : int(pal.size()), cur = c.garage >= 0 ? 0 : paint;
+        ui.text_face(FontFace::Wide, v.s(11), X + v.s(24), Y + v.s(25), "COLOUR", kFaint);
+        const std::string of = std::to_string(cur + 1) + " OF " + std::to_string(count);
+        const float ow = ui_font::width(FontFace::Wide, v.s(11), of);
+        ui.text_face(FontFace::Wide, v.s(11), X + W - ow - v.s(24), Y + v.s(25), of, kFaint);
+        sport_paint_box_ = {X, Y, W, H};
+        const float rowh = 44, list_h = (H / v.k) - 40;
+        const int vis = std::max(1, int(list_h / rowh));
+        const float target = std::clamp(float(cur) - float(vis - 1) / 2, 0.0f, float(std::max(0, count - vis)));
+        sport_paints_y_ += (target - sport_paints_y_) * 0.3f;
+        const SDL_Rect clip{int(X), int(Y + v.s(38)), int(std::ceil(W)), int(std::ceil(H - v.s(38)))};
+        SDL_SetRenderClipRect(r, &clip);
+        for (int i = 0; i < count; ++i) {
+            const float ry = Y + v.s(40 + (float(i) - sport_paints_y_) * rowh);
+            if (ry + v.s(rowh) < Y + v.s(38) || ry > Y + H) continue;
+            const bool f = i == cur;
+            if (f && !on_groups_button_) focus_bar(r, v, X + v.s(6), ry + v.s(3), W - v.s(12), v.s(rowh - 6));
+            const u32 rgb = pal[size_t(c.garage >= 0 ? 0 : i)].rgb;
+            const Color sw{u8(rgb), u8(rgb >> 8), u8(rgb >> 16), 255};
+            const float sx0 = X + v.s(24), sy0 = ry + v.s(13), k = v.s(4);
+            poly(r, {{sx0 + k - v.s(1), sy0 - v.s(1)}, {sx0 + v.s(29) + k, sy0 - v.s(1)}, {sx0 + v.s(29) - k, sy0 + v.s(19)}, {sx0 - k - v.s(1), sy0 + v.s(19)}},
+                 Color{255, 255, 255, 130});
+            poly(r, {{sx0 + k, sy0}, {sx0 + v.s(28) + k, sy0}, {sx0 + v.s(28) - k, sy0 + v.s(18)}, {sx0 - k, sy0 + v.s(18)}}, sw);
+            std::string nm = c.garage >= 0 ? "Its own paint" : pal[size_t(i)].name;
+            if (nm.empty()) nm = "Colour " + std::to_string(i + 1);
+            ui.text_face(FontFace::Body, v.s(17), X + v.s(68), ry + v.s(28), nm, f ? white : kDim);
+            if (c.garage < 0) hits_.add({X, std::max(ry, Y + v.s(38)), W, v.s(rowh)}, kPaint, i);
+        }
+        SDL_SetRenderClipRect(r, nullptr);
+    }
+
+    // The strip of the group's cars.
+    {
+        const float X0 = 44, X1 = right, sy0 = 860 + sy, sh = 124, step = 182, iw = 170, ih = 92;
+        ui.fill(v.x(X0), v.y(sy0), v.s(X1 - X0), v.s(sh), kSportGlass);
+        sport_strip_box_ = {v.x(X0), v.y(sy0), v.s(X1 - X0), v.s(sh)};
+        sport_step_ = v.s(step);
+        const float ax = X0 + 50, aw = X1 - X0 - 100;
+        const float span = float(n) * step - (step - iw); // (a short strip sits in the middle)
+        const float target = span <= aw ? (span - aw) / 2 : std::clamp(float(pos_) * step - (aw - iw) / 2, 0.0f, span - aw);
+        sport_strip_ += (target - sport_strip_) * 0.3f;
+        const SDL_Rect clip{int(v.x(ax)), int(v.y(sy0)), int(std::ceil(v.s(aw))), int(std::ceil(v.s(sh)))};
+        SDL_SetRenderClipRect(r, &clip);
+        for (int i = 0; i < n; ++i) {
+            const float x = ax + float(i) * step - sport_strip_;
+            if (x + iw < ax || x > ax + aw) continue;
+            const bool f = i == pos_;
+            const float grow = f ? 1.1f : 1;
+            const float w = iw * grow, h = ih * grow, X = v.x(x + iw / 2 - w / 2), Y = v.y(sy0 + sh / 2 - h / 2);
+            if (f) focus_bar(r, v, X, Y, v.s(w), v.s(h));
+            const PickerCar& e = (*cars_)[size_t(g.cars[size_t(i)])];
+            const SDL_FRect d{X + v.s(10), Y + v.s(8), v.s(w - 20), v.s(h - 16)};
+            if (!art_->car_icon(app, car_icon_name(e), d, f ? 1.0f : 0.65f) && !art_->car_icon(app, e.label, d, f ? 1.0f : 0.65f)) {
+                Style ns;
+                ns.em = v.s(18), ns.color = f ? white : kDim;
+                const std::string nm = fit(ns, e.name.rfind("Garage: ", 0) == 0 ? e.name.substr(8) : e.name, v.s(w - 16));
+                label(ui, X + v.s(w) / 2 - text_w(ns, nm) / 2, Y + v.s(h / 2 + 6), nm, ns);
+            }
+            const float x0 = std::max(X, v.x(ax)), x1 = std::min(X + v.s(w), v.x(ax + aw));
+            if (x1 > x0) hits_.add({x0, Y, x1 - x0, v.s(h)}, kStrip, i);
+        }
+        SDL_SetRenderClipRect(r, nullptr);
+        if (pos_ > 0) {
+            ui.text_face(FontFace::Body, v.s(30), v.x(X0 + 16), v.y(sy0 + sh / 2 + 10), "\xe2\x80\xb9", white);
+            hits_.add({v.x(X0), v.y(sy0), v.s(50), v.s(sh)}, kStripArrow, -1);
+        }
+        if (pos_ + 1 < n) {
+            ui.text_face(FontFace::Body, v.s(30), v.x(X1 - 30), v.y(sy0 + sh / 2 + 10), "\xe2\x80\xba", white);
+            hits_.add({v.x(X1 - 50), v.y(sy0), v.s(50), v.s(sh)}, kStripArrow, 1);
+        }
+    }
+    std::string left = "{Cross} Choose    {Triangle} Back    {Circle} All " + std::string(kViewLower[view_]) +
+                       "    {Left/Right} Car    {Up/Down} Colour";
+    if (allowed_) left += allowed_only_ ? "    {Square} All cars" : "    {Square} Allowed only";
+    sport_prompts(ui, v, sy, left, "{L1} {R1} \xc3\x97" "10");
+}
+
+void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
+    using namespace sport;
+    float sx = 0, sy = 0;
+    const sport::View v = sport_begin(app, ui, sport_tick_, &sx, &sy, false);
+    SDL_Renderer* r = ui.renderer();
+    const int n = int(courses_->size());
+    const PickerCourse& c = (*courses_)[size_t(sel_)];
+    const Color white{255, 255, 255};
+    // The course's still under the top bar (the previous one fading out), darkened at the left and the bottom.
+    {
+        const float top = v.y(89);
+        const SDL_FRect dst{0, top, ui.width(), ui.height() - top};
+        const float t = std::clamp(float(fade_) / 12.0f, 0.0f, 1.0f);
+        ui.fill(dst.x, dst.y, dst.w, dst.h, Color{10, 8, 9, 255});
+        if (prev_ >= 0 && t < 1) art.course_still(app, (*courses_)[size_t(prev_)].label, dst, true, 1);
+        art.course_still(app, c.label, dst, true, t);
+        quad(r, 0, top, ui.width() * 0.6f, dst.h, Color{0, 0, 0, 190}, Color{0, 0, 0, 60}, Color{0, 0, 0, 60}, Color{0, 0, 0, 190});
+        quad(r, ui.width() * 0.6f, top, ui.width() * 0.4f, dst.h, Color{0, 0, 0, 60}, Color{0, 0, 0, 120}, Color{0, 0, 0, 120}, Color{0, 0, 0, 60});
+        const float by = v.y(560 + sy);
+        quad(r, 0, by, ui.width(), ui.height() - by, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 200}, Color{0, 0, 0, 200});
+    }
+    heading(ui, v, "CHOOSE A COURSE", sport_context_.empty() ? hint_ : sport_context_, 1);
+
+    // Its logo, name and facts at the left, its map at the right.
+    const float slide = (1 - std::clamp(float(fade_) / 12.0f, 0.0f, 1.0f)) * 30;
+    art.course_logo(app, c.label, SDL_FRect{v.x(44 - slide), v.y(226), v.s(560), v.s(180)});
+    Style ns;
+    ns.em = v.s(60), ns.color = kCream;
+    label(ui, v.x(44), v.y(480), fit(ns, c.name, v.s(1100)), ns);
+    {
+        struct Fact {
+            std::string cap, num, unit;
+        };
+        std::vector<Fact> facts;
+        const u32 m = length_m_ ? length_m_(c.label) : 0;
+        char buf[32];
+        if (m) {
+            std::snprintf(buf, sizeof buf, "%.2f", double(m) / 1000);
+            facts.push_back({"LENGTH", buf, "KM"});
+            std::snprintf(buf, sizeof buf, "%.2f", double(m) / 1609.344);
+            facts.push_back({"MILES", buf, "MI"});
+        }
+        if (app.vfs()) {
+            auto it = grid_sizes_.find(c.label);
+            if (it == grid_sizes_.end()) it = grid_sizes_.emplace(c.label, course_field_size(*app.vfs(), c.label)).first;
+            if (it->second > 0) facts.push_back({"GRID", std::to_string(it->second), "CARS"});
+        }
+        if (c.label.rfind("r_", 0) == 0) facts.push_back({"LAYOUT", "", "REVERSE"});
+        float x = 44;
+        const float y = 510, h = 76;
+        for (const Fact& f : facts) {
+            Style fs;
+            fs.em = v.s(30), fs.color = kAmber;
+            const float nw = f.num.empty() ? 0 : text_w(fs, f.num) / v.k + 6;
+            const float uw = ui_font::width(FontFace::Wide, v.s(11), f.unit) / v.k;
+            const float cw = ui_font::width(FontFace::Wide, v.s(10), f.cap) / v.k;
+            const float w = std::max(cw, nw + uw) + 52;
+            ui.fill(v.x(x), v.y(y), v.s(w), v.s(h), kSportGlass);
+            ui.text_face(FontFace::Wide, v.s(10), v.x(x + 26), v.y(y + 26), f.cap, kFaint);
+            if (!f.num.empty()) label(ui, v.x(x + 26), v.y(y + 62), f.num, fs);
+            ui.text_face(FontFace::Wide, v.s(11), v.x(x + 26 + nw), v.y(y + 60), f.unit, f.num.empty() ? kInk : kDim);
+            x += w + 1;
+        }
+    }
+    {
+        const float X = v.x(1876 + sx - 600), Y = v.y(226), W = v.s(600), H = v.s(330);
+        ui.fill(X, Y, W, H, kSportGlass);
+        ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + v.s(30), "LAYOUT", kFaint);
+        if (!art.course_map(app, c.label, SDL_FRect{X + v.s(30), Y + v.s(46), W - v.s(60), H - v.s(66)}))
+            ui.text_face(FontFace::Body, v.s(17), X + v.s(22), Y + H / 2, "No map", kDim);
+    }
+
+    // The strip of the courses.
+    {
+        const float X0 = 0, X1 = v.w, sy0 = 844 + sy, sh = 140, step = 222, iw = 208, ih = 112;
+        ui.fill(0, v.y(sy0), ui.width(), v.s(sh), Color{10, 8, 9, 150});
+        const std::string cnt = "COURSE " + std::to_string(sel_ + 1) + " OF " + std::to_string(n);
+        const float cw = ui_font::width(FontFace::Wide, v.s(11), cnt);
+        ui.text_face(FontFace::Wide, v.s(11), v.x(1876 + sx) - cw, v.y(sy0 - 16), cnt, kDim);
+        sport_step_ = v.s(step);
+        const float ax = X0 + 60, aw = X1 - X0 - 120;
+        const float span = float(n) * step - (step - iw);
+        const float target = span <= aw ? (span - aw) / 2 : std::clamp(float(sel_) * step - (aw - iw) / 2, 0.0f, span - aw);
+        sport_strip_ += (target - sport_strip_) * 0.3f;
+        const SDL_Rect clip{int(v.x(ax)), int(v.y(sy0 - 24)), int(std::ceil(v.s(aw))), int(std::ceil(v.s(sh + 24)))};
+        SDL_SetRenderClipRect(r, &clip);
+        for (int i = 0; i < n; ++i) {
+            const float x = ax + float(i) * step - sport_strip_;
+            if (x + iw < ax || x > ax + aw) continue;
+            const bool f = i == sel_;
+            const float grow = f ? 1.14f : 1, w = iw * grow, h = ih * grow;
+            const float X = v.x(x + iw / 2 - w / 2), Y = v.y(sy0 + sh / 2 - h / 2 - (f ? 10 : 0));
+            if (f) focus_bar(r, v, X - v.s(4), Y - v.s(4), v.s(w + 8), v.s(h + 8));
+            const PickerCourse& e = (*courses_)[size_t(i)];
+            const SDL_FRect d{X + v.s(8), Y + v.s(8), v.s(w - 16), v.s(h - 16)};
+            if (!art.course_icon(app, e.label, d, f ? 1.0f : 0.6f)) {
+                ui.fill(d.x, d.y, d.w, d.h, Color{40, 34, 34, 220});
+                Style es;
+                es.em = v.s(18), es.color = f ? white : kDim;
+                const std::string nm = fit(es, e.name, d.w - v.s(10));
+                label(ui, d.x + d.w / 2 - text_w(es, nm) / 2, d.y + d.h / 2 + v.s(6), nm, es);
+            }
+            const float x0 = std::max(X, v.x(ax)), x1 = std::min(X + v.s(w), v.x(ax + aw));
+            if (x1 > x0) hits_.add({x0, Y, x1 - x0, v.s(h)}, kStrip, i);
+        }
+        SDL_SetRenderClipRect(r, nullptr);
+        if (sel_ > 0) {
+            ui.text_face(FontFace::Body, v.s(30), v.x(20), v.y(sy0 + sh / 2 + 10), "\xe2\x80\xb9", white);
+            hits_.add({0, v.y(sy0), v.s(60), v.s(sh)}, kStripArrow, -1);
+        }
+        if (sel_ + 1 < n) {
+            ui.text_face(FontFace::Body, v.s(30), ui.width() - v.s(36), v.y(sy0 + sh / 2 + 10), "\xe2\x80\xba", white);
+            hits_.add({ui.width() - v.s(60), v.y(sy0), v.s(60), v.s(sh)}, kStripArrow, 1);
+        }
+    }
+    sport_prompts(ui, v, sy, "{Cross} Choose    {Triangle} Back    {Left/Right} Course", "{L1} {R1} \xc3\x97" "10");
 }
 
 } // namespace gt3r

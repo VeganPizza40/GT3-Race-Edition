@@ -108,6 +108,8 @@ public:
     // The dealer region of a maker (0 Japan, 1 USA, 2 Germany, ... as GT Mode lists them;
     // -1 = none) and the region's flag.
     int maker_region(App& app, const std::string& maker);
+    // The region's name ("Germany"; "" unknown).
+    std::string region_name(App& app, int region);
     bool region_flag(App& app, int region, const SDL_FRect& dst, float alpha = 1);
     bool course_icon(App& app, const std::string& course, const SDL_FRect& dst, float alpha = 1);
     bool course_map(App& app, const std::string& course, const SDL_FRect& dst, float alpha = 1);
@@ -186,6 +188,10 @@ public:
     bool allowed_only() const { return allowed_only_; }
     void set_allowed_only(bool on) { allowed_only_ = on; }
 
+    // Race Edition: drawn in Gran Turismo 3: Sport's look (app/sport_look.h, over the home menu), `context` the heading's
+    // line ("Custom race > Your car").
+    void set_sport(bool on, std::string context = {}) { sport_ = on, sport_context_ = std::move(context); }
+
     // The paints of a car: its own for a garage car, else its model's list (one unnamed
     // grey paint when unknown).
     std::vector<PaintInfo> paints(App& app, const PickerCar& c) const;
@@ -213,6 +219,19 @@ private:
     void render_groups(App& app, Ui& ui);
     void render_cars(App& app, Ui& ui);
     void render_tabs(App& app, Ui& ui, float y);
+    // The car's facts as the car page lists them (label, value).
+    std::vector<std::pair<std::string, std::string>> specs(App& app, const PickerCar& c) const;
+    // Gran Turismo 3: Sport's look (set_sport).
+    void render_sport_groups(App& app, Ui& ui);
+    void render_sport_cars(App& app, Ui& ui);
+    int sport_vertical(int from, int v) const; // the tile a row up or down (the rows break at each heading)
+    bool sport_ = false;
+    std::string sport_context_;
+    std::vector<std::pair<int, int>> sport_tiles_; // each tile's row and column as last drawn
+    float sport_scroll_ = 0, sport_strip_ = 0, sport_paints_y_ = 0; // eased (design units)
+    float sport_step_ = 0;                                         // the strip's step (UI units)
+    UiRect sport_paint_box_{}, sport_strip_box_{};                 // UI units
+    u64 sport_tick_ = 0;
 
     const data::CarDatabase* db_ = nullptr;
     const std::vector<PickerCar>* cars_ = nullptr;
@@ -257,10 +276,18 @@ public:
     int course() const { return sel_; }
     // The header's hint and the footer's way back.
     void set_labels(std::string hint, std::string back) { hint_ = std::move(hint), back_ = std::move(back); }
+    // Race Edition: Gran Turismo 3: Sport's look (CarPicker::set_sport).
+    void set_sport(bool on, std::string context = {}) { sport_ = on, sport_context_ = std::move(context); }
 
 private:
     enum Hit { kStrip, kStripArrow, kFooter };
     void select(App& app, int to);
+    void render_sport(App& app, Ui& ui, PickerArt& art);
+    bool sport_ = false;
+    std::string sport_context_;
+    float sport_strip_ = 0, sport_step_ = 0;
+    u64 sport_tick_ = 0;
+    std::map<std::string, int> grid_sizes_; // course_field_size, by course
     const std::vector<PickerCourse>* courses_ = nullptr;
     std::function<u32(const std::string&)> length_m_;
     std::string hint_ = "The host chooses the course", back_ = "{Triangle}: back to the lobby";

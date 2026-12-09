@@ -263,7 +263,8 @@ public:
     // The custom race fills the window in the home menu's look (its design space); the other pages keep the 640 x 360 one.
     // The pages in Gran Turismo 3: Sport's look (drawn in the window's own units).
     bool sport_page() const {
-        return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend;
+        return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend || page_ == Page::Cars ||
+               page_ == Page::Courses;
     }
     bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_; }
     bool clickable(float x, float y) const override {
@@ -1069,6 +1070,7 @@ private:
             if (cross) {
                 picking_ = kSetupCar;
                 assign_classes(dirt_course(event_course()));
+                car_picker_.set_sport(true, "Quick race \xe2\x80\xba Your car");
                 car_picker_.open(app, art_, db_, cars_, car_, own_car_ ? paint_ : 0, [this](int i, int) { return car_note(i); });
                 page_ = Page::Cars;
                 picker_sound(app, "ok");
@@ -1621,6 +1623,8 @@ private:
     void open_car_page(App& app, int who, int car, int paint) {
         picking_ = who;
         assign_classes(dirt_course(custom_.course));
+        const std::string race = champ_edit_ && champ_at_ >= 0 ? champ().name : saved_name_.empty() ? "Custom race" : saved_name_;
+        car_picker_.set_sport(true, race + " \xe2\x80\xba " + (who >= 0 ? "Opponent " + std::to_string(who + 1) : std::string("Your car")));
         car_picker_.open(app, art_, db_, cars_, car, paint, [](int, int) { return std::string(); });
         page_ = Page::Cars;
         picker_sound(app, "ok");
@@ -1712,6 +1716,7 @@ private:
             const int n = int(courses_.size()), i = it == courses_.end() ? 0 : int(it - courses_.begin());
             if (cross) {
                 course_picker_.set_labels("Custom race", "{Triangle}: back");
+                course_picker_.set_sport(true, (saved_name_.empty() ? std::string("Custom race") : saved_name_) + " \xe2\x80\xba Course");
                 course_picker_.open(courses_, i, [this](const std::string& c) { return course_length(c); });
                 page_ = Page::Courses;
                 picker_sound(app, "ok");
@@ -2452,6 +2457,7 @@ private:
             const int n = int(courses_.size()), at = it == courses_.end() ? 0 : int(it - courses_.begin());
             if (cross) {
                 course_picker_.set_labels(c.name + ": round " + std::to_string(champ_round_ + 1), "{Triangle}: back");
+                course_picker_.set_sport(true, c.name + " \xe2\x80\xba Round " + std::to_string(champ_round_ + 1));
                 course_picker_.open(courses_, at, [this](const std::string& l) { return course_length(l); });
                 champ_pick_ = true;
                 page_ = Page::Courses;

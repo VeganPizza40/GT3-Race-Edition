@@ -1516,9 +1516,15 @@ private:
         }
 
         // The power button at the right end (closes the game), then the car and the clock.
-        const float pcx = 1876 + ex_ - 21, pcy = 44; // (the bar's middle: level with the clock and the car)
+        // Its key under it, as the tabs' names are under theirs (Select's prompt; Backspace on the keyboard).
+        const float pcx = 1876 + ex_ - 21, pcy = 31;
         disc(r, pcx, pcy, 21, false, 1);
         icon(r, sport_icons::kQuit, v.x(pcx), v.y(pcy), v.s(24), Color{20, 20, 20});
+        {
+            const std::string key = Ui::expand_prompts("{Select|Backspace}");
+            const float kw = ui_font::width(FontFace::Wide, v.s(12), key);
+            ui.text_face(FontFace::Wide, v.s(12), v.x(pcx) - kw / 2, v.y(78), key, Color{214, 210, 206});
+        }
         add_hit(pcx - 30, 0, 60, 88, kPowerHit);
         ui.fill(v.x(pcx - 47), v.y(22), v.s(1), v.s(44), Color{255, 255, 255, 30});
         const float right = pcx - 73; // the clock's right end

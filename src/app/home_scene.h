@@ -13,7 +13,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,7 +48,7 @@ public:
 
 private:
     friend class HomeScenes;
-    enum class State { Idle, Starting, Recording, Playing, Live };
+    enum class State { Idle, Loading, Starting, Recording, Playing, Live };
     struct Loop {
         int w = 0, h = 0;                  // the picture
         int bx = 0, by = 0, bw = 0, bh = 0; // the rectangle the frames change (bw 0: none)
@@ -56,8 +58,12 @@ private:
         std::vector<u32> strip;            // bw x (bh * frames), the frames' rectangles top to bottom
     };
     std::string dir(App& app) const;
+    // The saved recording read and decoded on another thread (its files are large: the menu keeps moving):
+    // false when nothing is saved for these keys and this window shape; loading_ gives it (or nothing).
     bool load(App& app, float aspect);
-    void save(App& app) const;
+    std::future<std::optional<Loop>> loading_;
+    void save(App& app);
+    std::future<void> saving_; // (written on another thread)
     void start_host(App& app);
     void stop_host(App& app);
     void begin_attempt();

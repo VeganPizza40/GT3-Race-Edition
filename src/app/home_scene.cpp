@@ -9,6 +9,7 @@
 #include "formats/png_writer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -81,15 +82,30 @@ void HomeScene::update(App& app, double dt, Mode mode, float aspect) {
     // Recorded.
     if (state_ == State::Live || state_ == State::Idle) {
         const bool have = loop_.w > 0 && std::abs(float(loop_.w) / float(loop_.h) - aspect) < 0.01f;
-        if (have || load(app, aspect)) {
+        if (have) {
             stop_host(app);
             state_ = State::Playing, clock_ = 0;
+        } else if (load(app, aspect)) {
+            state_ = State::Loading;
         } else {
             start_host(app);
             state_ = State::Starting;
         }
     }
     switch (state_) {
+    case State::Loading:
+        if (loading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) break;
+        if (std::optional<Loop> l = loading_.get(); l && std::abs(float(l->w) / float(l->h) - aspect) < 0.01f) {
+            loop_ = std::move(*l);
+            free_textures();
+            LOG_INFO("Home scene %s: playing the recording (%dx%d, %d frames)", name_.c_str(), loop_.w, loop_.h, loop_.frames);
+            stop_host(app);
+            state_ = State::Playing, clock_ = 0;
+        } else {
+            start_host(app);
+            state_ = State::Starting;
+        }
+        break;
     case State::Playing:
         clock_ += dt;
         if (std::abs(float(loop_.w) / float(loop_.h) - aspect) >= 0.01f) { // another window shape: again
@@ -223,19 +239,21 @@ void HomeScene::finish_recording(App& app) {
     }
 }
 
-void HomeScene::save(App& app) const {
+void HomeScene::save(App& app) {
     const std::string d = dir(app);
     host_make_dir(d);
     const std::string stem = d + "/" + name_;
     std::ostringstream meta;
     meta << keys_ << "\n" << loop_.w << " " << loop_.h << " " << loop_.bx << " " << loop_.by << " " << loop_.bw << " "
          << loop_.bh << " " << loop_.frames << " " << loop_.step << "\n";
-    const std::string m = meta.str();
-    bool ok = write_host_file(stem + "-base.png", encode_png(u32(loop_.w), u32(loop_.h), loop_.base));
-    if (loop_.bw > 0)
-        ok = ok && write_host_file(stem + "-loop.png", encode_png(u32(loop_.bw), u32(loop_.bh * loop_.frames), loop_.strip));
-    ok = ok && write_host_file(stem + ".txt", ByteSpan(reinterpret_cast<const u8*>(m.data()), m.size()));
-    if (!ok) LOG_WARN("Home scene %s: could not save it in %s", name_.c_str(), d.c_str());
+    if (saving_.valid()) saving_.wait();
+    saving_ = std::async(std::launch::async, [d, stem, name = name_, m = meta.str(), l = loop_] {
+        // (the keys file last: a recording counts once all of it is written)
+        bool ok = write_host_file(stem + "-base.png", encode_png(u32(l.w), u32(l.h), l.base));
+        if (l.bw > 0) ok = ok && write_host_file(stem + "-loop.png", encode_png(u32(l.bw), u32(l.bh * l.frames), l.strip));
+        ok = ok && write_host_file(stem + ".txt", ByteSpan(reinterpret_cast<const u8*>(m.data()), m.size()));
+        if (!ok) LOG_WARN("Home scene %s: could not save it in %s", name.c_str(), d.c_str());
+    });
 }
 
 bool HomeScene::load(App& app, float aspect) {
@@ -249,26 +267,27 @@ bool HomeScene::load(App& app, float aspect) {
     in >> l.w >> l.h >> l.bx >> l.by >> l.bw >> l.bh >> l.frames >> l.step;
     if (!in || l.step <= 0 || keys != keys_ || l.w <= 0 || l.h <= 0 || l.frames < 1) return false;
     if (std::abs(float(l.w) / float(l.h) - aspect) >= 0.01f) return false; // another window shape
+    if (saving_.valid()) saving_.wait();
+    loading_ = std::async(std::launch::async, [stem, name = name_, l = std::move(l)]() mutable -> std::optional<Loop> {
     try {
         const std::optional<Bytes> base = read_host_file(stem + "-base.png");
-        if (!base) return false;
+        if (!base) return std::nullopt;
         PngImage b = decode_png(*base);
-        if (int(b.width) != l.w || int(b.height) != l.h) return false;
+        if (int(b.width) != l.w || int(b.height) != l.h) return std::nullopt;
         l.base = std::move(b.rgba);
         if (l.bw > 0) {
             const std::optional<Bytes> strip = read_host_file(stem + "-loop.png");
-            if (!strip) return false;
+            if (!strip) return std::nullopt;
             PngImage s = decode_png(*strip, 65536);
-            if (int(s.width) != l.bw || int(s.height) != l.bh * l.frames) return false;
+            if (int(s.width) != l.bw || int(s.height) != l.bh * l.frames) return std::nullopt;
             l.strip = std::move(s.rgba);
         }
     } catch (const std::exception& e) {
-        LOG_WARN("Home scene %s: %s", name_.c_str(), e.what());
-        return false;
+        LOG_WARN("Home scene %s: %s", name.c_str(), e.what());
+        return std::nullopt;
     }
-    loop_ = std::move(l);
-    free_textures();
-    LOG_INFO("Home scene %s: playing the recording (%dx%d, %d frames)", name_.c_str(), loop_.w, loop_.h, loop_.frames);
+    return std::optional<Loop>(std::move(l));
+    });
     return true;
 }
 

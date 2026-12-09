@@ -582,13 +582,17 @@ public:
                 if (app.pushing()) scene.release(app);
             }
         } leaving{app, scene_};
+        if (!loaded_) begin_intro();
+        // The scenes wait for the window's shape (the first frame's render; a full-screen window takes a moment to get
+        // its size) and, on the start screen, for the logo to land: their loading must not hold up its animation.
+        const bool hold = !shaped_ || (intro_ && intro_fixed_ < 0 && intro_t_ < intro::kCrash + 0.7);
+        if (!hold)
         scene_.update(app, dt_d,
                       app.config().get("video", "menu_background").value_or("recorded") == "live" ? HomeScene::Mode::Live
                                                                                                   : HomeScene::Mode::Recorded,
                       aspect_);
         const float dt = std::min(float(dt_d), 1.0f / 20);
         const u64 now = SDL_GetTicks();
-        if (!loaded_) begin_intro();
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         last_tick_ = now;
         if (intro_) return update_intro(app, dt);
@@ -640,6 +644,7 @@ public:
     void render(App& app, Ui& ui) override {
         SDL_Renderer* r = ui.renderer();
         aspect_ = ui.width() / ui.height();
+        shaped_ = true;
         g_pixel = 1.0f / ui_font::pixels_per_unit(r);
         // The design fills the window's shorter way; the longer way's extra (ex_ across on 21:9, ey_ down on
         // 16:10 and 4:3) goes between what is anchored left or top and what is anchored right or bottom.
@@ -743,6 +748,7 @@ private:
             intro_t_ = 0;
         }
         intro_wait_ += dt;
+        if (dt >= 0.049f && intro_t_ < intro::kPulse) LOG_INFO("Start screen: a slow frame at %.2f s (%d ms or more)", intro_t_, int(dt * 1000));
         if (intro_fixed_ >= 0) {
             intro_t_ = intro_fixed_;
         } else if (audio.bgm().current() == bgm::kCarGet && audio.bgm().playing(audio)) {
@@ -1385,6 +1391,7 @@ private:
                         "scene_cam=4.24:-0.92:-9.72:-153.95:4.58:15:-0.01"},
     }};
     float aspect_ = 16.0f / 9.0f;
+    bool shaped_ = false; // aspect_ is the window's (rendered once)
     void draw_scene(App& app, Ui& ui) {
         SDL_Renderer* r = ui.renderer();
         const float W = ui.width(), H = ui.height();

@@ -192,6 +192,10 @@ struct DebugPreset {
     std::string scene_pos;
     float scene_lights = 0; // scene_lights=<0..1>: the car's lamps lit at least this much (with tod=<hour>: their glows load)
     float scene_focus = 0;
+    // scene_contrast=<black>[:<white>] (each 0..0.3): the grade's levels pulled in by these shares of their span at the
+    // dark end and the bright end (one value: both)
+    float scene_contrast = 0, scene_contrast_white = 0;
+    float scene_saturation = 1; // scene_saturation=<x>: the grade's colour, times this
     double scene_loop = 0; // scene_loop=<seconds>: the recorded loop's length (0: from the animations) // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
     float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };

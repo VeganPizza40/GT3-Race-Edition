@@ -1001,10 +1001,12 @@ private:
         return still_;
     }
     // The background scenes (home_scene.h): Tokyo R246, the C-West RAZO Silvia parked by the wall under the 200 m board's
-    // flashing arrows, seen low over its right rear quarter, its lamps lit; focused on its tail, the course soft behind.
+    // flashing arrows, seen low over its right rear quarter, its lamps lit; focused on its tail, the course soft behind; a
+    // little more contrast and colour than the race.
     HomeScene scene_{"r246_razo",
                      "course=akasaka,car=razo_silvia_01,music=0,scene=1,scene_pos=3830:3.8,scene_f=1.0,scene_focus=1.4,"
-                     "scene_lights=1,tod=13,scene_cam=1.15:-0.4:3.2:-6.5:2.7:55:-4"};
+                     "scene_lights=1,tod=13,scene_contrast=0.04:0.22,scene_saturation=1.2,"
+                     "scene_cam=1.05:-0.3:3.2:-4.5:2.7:55:-6"};
     float aspect_ = 16.0f / 9.0f;
     void draw_scene(App& app, Ui& ui) {
         SDL_Renderer* r = ui.renderer();

@@ -665,11 +665,27 @@ void RaceScreen::apply_post_pass(render::DrawOptions& o) const {
     const bool levels = replay && f.levels, filter = replay && f.filter;
     render::DrawOptions::PostGrade& g = o.post_grade;
     g.on = replay ? levels || filter : e.has_env && e.grade;
-    if (!g.on) return;
-    g.black = levels ? f.black : e.has_env ? e.grade_black : 0.0f;
-    g.white = levels ? f.white : e.has_env ? e.grade_white : 1.0f;
-    for (int i = 0; i < 3; ++i) g.curve[i] = filter ? f.curve[i] : e.has_env ? e.grade_g[size_t(i)] : 0.5f;
-    g.saturation = filter ? f.saturation : e.has_env ? e.saturation : 1.0f;
+    // Ours, a home menu scene: more contrast (the levels stretched by scene_contrast at each end) and colour
+    // (scene_saturation), over the course's own grade or none.
+    const bool scene_look =
+        scene_ && (preset_.scene_contrast > 0 || preset_.scene_contrast_white > 0 || preset_.scene_saturation != 1);
+    if (!g.on && !scene_look) return;
+    if (!g.on) {
+        g.on = true;
+        g.black = 0, g.white = 1, g.saturation = 1;
+        for (float& c : g.curve) c = 0.5f;
+    } else {
+        g.black = levels ? f.black : e.has_env ? e.grade_black : 0.0f;
+        g.white = levels ? f.white : e.has_env ? e.grade_white : 1.0f;
+        for (int i = 0; i < 3; ++i) g.curve[i] = filter ? f.curve[i] : e.has_env ? e.grade_g[size_t(i)] : 0.5f;
+        g.saturation = filter ? f.saturation : e.has_env ? e.saturation : 1.0f;
+    }
+    if (scene_look) {
+        const float span = g.white - g.black;
+        g.black += span * std::clamp(preset_.scene_contrast, 0.0f, 0.3f);
+        g.white -= span * std::clamp(preset_.scene_contrast_white, 0.0f, 0.3f);
+        g.saturation *= preset_.scene_saturation;
+    }
 }
 
 // The depth of field (presentation §G17): GT3 draws it in the full-frame 1P view of a replay,

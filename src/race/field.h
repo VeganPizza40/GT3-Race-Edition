@@ -52,6 +52,8 @@ struct ExactCarSource {
     std::array<std::array<u64, 2>, 3> stop_tires{}; // ours: its pit-stop tyre plan (sim::exact::StartEntry::stop_tires)
     std::array<sim::exact::TireTune, 4> tire_tune{}; // ours: its sets' tunes, start and stops (StartEntry::tire_tune)
     u16 stay_out_lap = 0;                            // ours: StartEntry::stay_out_lap
+    s16 ballast_kg = 0;                              // ours: StartEntry::ballast_kg (Race Edition's balance of performance)
+    u16 power_pm = 1000;                             // ours: StartEntry::power_pm
 };
 
 // A human's race entry for the exact core: the car and what GT3's race information holds of the player (entry + 0x20E4 ..).

@@ -257,6 +257,8 @@ public:
             std::array<std::array<u64, 2>, 3> stop_tires{};
             std::array<ex::TireTune, 4> tire_tune{};
             u16 stay_out_lap = 0;
+            s16 ballast_kg = 0;
+            u16 power_pm = 1000;
         };
         std::vector<Opp> opps;
         std::vector<int> figure;
@@ -277,7 +279,7 @@ public:
             else if (i < cfg_.opponent_skills.size())
                 if (const data::Event* skill = db.event(cfg_.opponent_skills[i]); skill && skill->bytes.size() >= 0x1F4)
                     driver = ex::driver_overrides(ex::race_config(skill->bytes));
-            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap});
+            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap, src.ballast_kg, src.power_pm});
         }
         const int n_opp = int(opps.size());
         // The players behind the opponents (or on the given slot), player 2 next; the opponents on the other slots in their
@@ -413,6 +415,7 @@ public:
             e.best_lap = 0x157529FF; // entry + 0x11D8: none (free practice keeps the lower of it and the car's)
             e.stop_tires = h.car.stop_tires;
             e.tire_tune = h.car.tire_tune, e.stay_out_lap = h.car.stay_out_lap;
+            e.ballast_kg = h.car.ballast_kg, e.power_pm = h.car.power_pm;
             return e;
         };
         // Free practice: each entry's best lap of the visit's earlier practices (FieldConfig::entry_best), one for every car.
@@ -459,6 +462,7 @@ public:
             e.driver = opps[i].driver;
             e.stop_tires = opps[i].stop_tires;
             e.tire_tune = opps[i].tire_tune, e.stay_out_lap = opps[i].stay_out_lap;
+            e.ballast_kg = opps[i].ballast_kg, e.power_pm = opps[i].power_pm;
             rs.entries.push_back(e);
         }
         // Online: the other players' cars after the opponents, each on its grid slot as the session's grid has it.

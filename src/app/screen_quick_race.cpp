@@ -41,6 +41,7 @@
 
 #include "race/time_of_day.h"
 #include "base/edition.h"
+#include "game/race_classes.h"
 #include "race/tire_strategy.h"
 #include "app/app.h"
 #include "app/gt_mode_titles.h"
@@ -1129,9 +1130,7 @@ private:
                 grid_.set_car(picking_, car_picker_.car(), car_picker_.paint());
                 // An opponent's own car unlike Opponents vehicle's: Any, the lineup as it now is.
                 const int c = car_picker_.car(), mine = custom_.car;
-                const bool fits = custom_.opponent_cars == 2   ? c == mine
-                                  : custom_.opponent_cars == 1 ? car_class_of(c, dirt_course(custom_.course)) == car_class_of(mine, dirt_course(custom_.course))
-                                                               : true;
+                const bool fits = custom_.opponent_cars == kOcModel ? c == mine : opponent_fits(c, mine);
                 if (!fits) custom_.opponent_cars = 0, any_lineup_.reset();
             }
             remember(app);
@@ -1158,8 +1157,9 @@ private:
         custom_.wear_mode = wear_mode_index(cfg.get(section, "wear_rate").value_or("realistic"));
         fit_wear_mode();
         const std::string oc = cfg.get(section, "opponent_cars").value_or("any");
-        for (int k = 0; k < 3; ++k)
+        for (int k = 0; k < kOcCount; ++k)
             if (oc == kOpponentCarKeys[k]) custom_.opponent_cars = k;
+        custom_.bop = cfg.get(section, "bop").value_or("on") != "off";
         any_lineup_.reset();
         grid_.read(cfg, section);
     }
@@ -1178,7 +1178,8 @@ private:
         cfg.set(section, "qualifying", custom_.qualifying ? "on" : "off");
         cfg.set(section, "controlled_tires", custom_.controlled_tires ? "on" : "off");
         cfg.set(section, "wear_rate", kWearModeKeys[custom_.wear_mode]);
-        cfg.set(section, "opponent_cars", kOpponentCarKeys[std::clamp(custom_.opponent_cars, 0, 2)]);
+        cfg.set(section, "opponent_cars", kOpponentCarKeys[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]);
+        cfg.set(section, "bop", custom_.bop ? "on" : "off");
         grid_.write(cfg, section);
     }
 
@@ -1421,8 +1422,8 @@ private:
     }
 
     // The page's rows: the race at the left, the lineup (OpponentGrid's rows) at the right, then what to do with it.
-    enum class CRow { Course, Laps, Gearbox, CatchUp, Order, Opponents, TimeOfDay, TimeSpeed, Qualifying, Tires, Grid, Save, Delete, Start };
-    static constexpr int kLeftRows = 10; // Course .. Tires
+    enum class CRow { Course, Laps, Gearbox, CatchUp, Order, Opponents, Balance, TimeOfDay, TimeSpeed, Qualifying, Tires, Grid, Save, Delete, Start };
+    static constexpr int kLeftRows = 11; // Course .. Tires
     struct CustomRow {
         CRow kind;
         int grid; // Grid: the grid's row
@@ -1431,7 +1432,7 @@ private:
     std::vector<CustomRow> custom_rows() const {
         std::vector<CustomRow> rows;
         float y = kLeftY;
-        for (CRow k : {CRow::Course, CRow::Laps, CRow::Gearbox, CRow::CatchUp, CRow::Order, CRow::Opponents, CRow::TimeOfDay,
+        for (CRow k : {CRow::Course, CRow::Laps, CRow::Gearbox, CRow::CatchUp, CRow::Order, CRow::Opponents, CRow::Balance, CRow::TimeOfDay,
                        CRow::TimeSpeed, CRow::Qualifying, CRow::Tires}) {
             rows.push_back({k, -1, {kLeftX, y, kLeftW, kLeftH}});
             y += kLeftH;
@@ -1502,6 +1503,38 @@ private:
         picker_sound(app, "ok");
     }
 
+    // Race Edition's flags of a car on the list (game/race_classes.h; null: none).
+    const game::CarClassEntry* race_entry(int i) const {
+        return i >= 0 && size_t(i) < cars_.size() ? game::race_classes().car(cars_[size_t(i)].label) : nullptr;
+    }
+    // Opponents vehicle's rule (class, theme or both) for car `c` against the player's car `mine`.
+    bool opponent_fits(int c, int mine) {
+        const int oc = custom_.opponent_cars;
+        if (oc == kOcAny) return true;
+        if (oc == kOcModel) return c == mine;
+        const game::CarClassEntry* a = race_entry(c);
+        const game::CarClassEntry* b = race_entry(mine);
+        if (!b) { // the player's car has no Race Edition class: GT3's class letter, or any car for a theme
+            if (oc == kOcTheme) return true;
+            const bool dirt = dirt_course(custom_.course);
+            return car_class_of(c, dirt) == car_class_of(mine, dirt);
+        }
+        if (!a) return false;
+        const bool cls = a->class_id == b->class_id, theme = a->theme_id == b->theme_id;
+        return oc == kOcClass ? cls : oc == kOcTheme ? theme : cls && theme;
+    }
+    // ": Road A" / ": JDM Sports" ... for the hint: what the rule picks for the player's car.
+    std::string class_note() const {
+        const game::CarClassEntry* e = race_entry(custom_.car);
+        if (!e) return "";
+        const game::RaceClasses& rc = game::race_classes();
+        const game::RaceClass* c = rc.find_class(e->class_id);
+        const game::RaceTheme* t = rc.find_theme(e->theme_id);
+        const std::string cn = c ? c->name : e->class_id, tn = t ? t->name : c ? c->name : e->theme_id;
+        const int oc = custom_.opponent_cars;
+        return ": " + (oc == kOcClass ? cn : oc == kOcTheme ? tn : cn + ", " + tn);
+    }
+
     // Opponents vehicle: Any, the lineup as chosen (as it was before another choice); Same class, every opponent on a car of
     // the player's car's class (one already of it kept, the others on the class's other cars in turn, in an order of the
     // player's car); Same model, every opponent on the player's car, each in another colour where it has them.
@@ -1515,17 +1548,15 @@ private:
         }
         const int mine = custom_.car;
         if (mine < 0 || size_t(mine) >= cars_.size()) return;
-        if (custom_.opponent_cars == 2) {
+        if (custom_.opponent_cars == kOcModel) {
             const int paints = grid_.paint_count(app, mine);
             for (int k = 0; k < OpponentGrid::kMaxCars; ++k) grid_.set_car(k, mine, paints > 1 ? (custom_.paint + 1 + k % (paints - 1)) % paints : 0);
             return;
         }
-        const bool dirt = dirt_course(custom_.course);
-        const int cls = car_class_of(mine, dirt);
         // (a list's own cars: the garage's are the player's; an arcade class car is its base car's alike)
         auto in_class = [&](int car) {
             return car >= 0 && size_t(car) < cars_.size() && cars_[size_t(car)].garage < 0 && cars_[size_t(car)].arcade.empty() &&
-                   car_class_of(car, dirt) == cls;
+                   opponent_fits(car, mine);
         };
         std::vector<int> pool;
         for (int i = 0; i < int(cars_.size()); ++i)
@@ -1571,9 +1602,10 @@ private:
         case CRow::Gearbox: custom_.manual = !custom_.manual; break;
         case CRow::CatchUp: custom_.catch_up = !custom_.catch_up; break;
         case CRow::Order: custom_.fastest_first = !custom_.fastest_first; break;
+        case CRow::Balance: custom_.bop = !custom_.bop; break;
         case CRow::Opponents: {
             const int from = custom_.opponent_cars;
-            custom_.opponent_cars = (from + (h < 0 ? 2 : 1)) % 3;
+            custom_.opponent_cars = (from + (h < 0 ? kOcCount - 1 : 1)) % kOcCount;
             if (from == 0) { // (the lineup as chosen, for Any again)
                 any_lineup_.emplace();
                 for (int k = 0; k < OpponentGrid::kMaxCars; ++k) (*any_lineup_)[size_t(k)] = {grid_.car(k).car, grid_.car(k).paint};
@@ -1742,9 +1774,14 @@ private:
                        ? "GT3 has no practice on dirt"
                        : "A practice before the race (QUALIFY on the race menu): the grid by best laps. Courses with pits only";
         if (row.kind == CRow::Opponents)
-            return custom_.opponent_cars == 0   ? "Opponents race the cars in the lineup"
-                   : custom_.opponent_cars == 1 ? "Every opponent races a car of your car's class"
-                                                : "Every opponent races your car's model";
+            return custom_.opponent_cars == kOcAny          ? "Opponents race the cars in the lineup"
+                   : custom_.opponent_cars == kOcClass      ? "Every opponent races a car of your car's class" + class_note()
+                   : custom_.opponent_cars == kOcTheme      ? "Every opponent races a car of your car's theme" + class_note()
+                   : custom_.opponent_cars == kOcClassTheme ? "Every opponent races a car of your car's class and theme" + class_note()
+                                                            : "Every opponent races your car's model";
+        if (row.kind == CRow::Balance)
+            return custom_.bop ? "Ballast and power limits bring each class's cars level"
+                               : "Every car as built: no ballast or power limits";
         if (row.kind == CRow::Order)
             return custom_.fastest_first ? "Opponents start by weight per " + power_unit() + ", the best on pole, as in GT Mode"
                                          : "Opponents start in the lineup's order";
@@ -1790,7 +1827,8 @@ private:
             case CRow::Laps: label = "Laps", value = std::to_string(custom_.laps); break;
             case CRow::Gearbox: label = "Transmission", value = custom_.manual ? "Manual" : "Automatic"; break;
             case CRow::Order: label = "Grid order", value = custom_.fastest_first ? "Fastest first" : "As listed"; break;
-            case CRow::Opponents: label = "Opponents vehicle", value = kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, 2)]; break;
+            case CRow::Opponents: label = "Opponents vehicle", value = kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]; break;
+            case CRow::Balance: label = "Balance (BoP)", value = custom_.bop ? "On" : "Off"; break;
             case CRow::TimeOfDay:
                 label = "Time of day";
                 value = custom_.tod == 0 && custom_.tod_speed > 0 ? "Midday" : race::TimeOfDay::time_name(custom_.tod);
@@ -1861,6 +1899,7 @@ private:
         rq.time_speed = float(race::TimeOfDay::speed_value(custom_.tod_speed));
         rq.tire_wear = dirt_course(custom_.course) ? -1 : custom_.tire_wear ? 1 : 0; // (ours)
         rq.qualifying = custom_.qualifying && !dirt_course(custom_.course);
+        rq.bop = custom_.bop; // (Race Edition)
         // Ours: the tires. Without wear, or with Controlled tires, every car on its arcade set (road or racing, as the car
         // is; dirt courses keep the cars' dirt tires). Free choice: the plans estimated for the race under its wear rate
         // (race::WearMode): each opponent on the one its driver's strategy leaning takes (most the best; some a close
@@ -2050,7 +2089,7 @@ private:
         }
         custom_defaults(app);
         if (s.ocars >= 0) {
-            custom_.opponent_cars = std::clamp(s.ocars, 0, 2);
+            custom_.opponent_cars = std::clamp(s.ocars, 0, kOcCount - 1);
             apply_opponent_cars(app);
         }
         if (!s.save.empty()) save_race(app, s.save);
@@ -2090,10 +2129,14 @@ private:
         // choice, the opponents' own or the player's)
         bool controlled_tires = true;
         int wear_mode = 0; // (ours: race::WearMode)
-        int opponent_cars = 0; // (ours: Opponents vehicle, kOpponentCarKeys: any car, the player's car's class, its model)
+        int opponent_cars = 0; // (ours: Opponents vehicle, kOpponentCarKeys: any car, the player's car's class, theme, both, model)
+        bool bop = true;       // (Race Edition: each car's balance of performance in its class, game/race_classes.h)
     };
-    static constexpr const char* kOpponentCarKeys[] = {"any", "class", "model"};
-    static constexpr const char* kOpponentCarNames[] = {"Any", "Same class", "Same model"};
+    // Race Edition: class and theme are the cars' Race Edition flags (game/race_classes.h); a car without them (a mod car
+    // without a class) goes by GT3's class letter for Same class, and by Any for Same theme.
+    static constexpr int kOcAny = 0, kOcClass = 1, kOcTheme = 2, kOcClassTheme = 3, kOcModel = 4, kOcCount = 5;
+    static constexpr const char* kOpponentCarKeys[] = {"any", "class", "theme", "class_theme", "model"};
+    static constexpr const char* kOpponentCarNames[] = {"Any", "Same class", "Same theme", "Class & theme", "Same model"};
     // The lineup as chosen before Opponents vehicle last left Any (back as it was when it returns to Any).
     std::optional<std::array<std::pair<int, int>, OpponentGrid::kMaxCars>> any_lineup_;
     bool has_custom_ = false; // (a disc without the arcade's races has none)

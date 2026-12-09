@@ -1057,6 +1057,18 @@ ElectricDrive electric_drive(const data::CarDatabase* db, const Equipment& eq) {
     return ev;
 }
 
+// Ours: an entry's balance of performance (StartEntry::ballast_kg, power_pm) on its built spec.
+void apply_bop(Spec& spec, const StartEntry& e) {
+    if (!e.has_bop()) return;
+    auto h = [&](u32 o) { return u16(spec[o] | (spec[o + 1] << 8)); };
+    auto set = [&](u32 o, s32 v) { spec[o] = u8(v), spec[o + 1] = u8(v >> 8); };
+    if (e.ballast_kg != 0) set(0x2A, std::clamp(s32(s16(h(0x2A))) + e.ballast_kg, 1, 0x7FFF));
+    if (e.power_pm != 1000) {
+        const s32 f = h(0xA2) ? h(0xA2) : 1000;
+        set(0xA2, std::clamp((f * s32(e.power_pm) + 500) / 1000, 1, 0xFFFF));
+    }
+}
+
 Record start_car(const StartRace& race, const StartEntry& e, int i, Car::Later* later) {
     Record img{};
     // 0x1EAA88: cleared; the race info and conductor; the driver object's conductor, car and AI course object.
@@ -1087,6 +1099,7 @@ Record start_car(const StartRace& race, const StartEntry& e, int i, Car::Later* 
     Spec spec{};
     Equipment eq = e.eq;
     build_spec(*race.db, *race.data, eq, flag, race.category == 0xFF ? 0 : race.category, false, spec);
+    apply_bop(spec, e);
     // The grid slot (0x18F9F0): its point, every car facing slot 0's yaw + pi (0x18F9C8). A slot past the course's grid table
     // reads what follows the table in the road block, as the program does (CourseQuery::slot).
     // Our bigger fields: a slot past the table made along the main line (made_grid_slot; none there: a table slot, cars

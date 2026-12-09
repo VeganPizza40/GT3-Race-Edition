@@ -4,6 +4,7 @@
 // (Race screen code map: docs/dev/RACE.md.)
 
 #include "app/online_pickers.h"
+#include "game/race_classes.h"
 #include "app/screen_race_impl.h"
 #include "race/course_ahead.h"
 
@@ -21,6 +22,19 @@
 #include <thread>
 
 namespace gt3r::race_screen {
+
+namespace {
+
+// Race Edition: a car's balance of performance in its class (game/race_classes.h; none for a car without a class).
+void apply_class_bop(ExactCarSource& s) {
+    const game::CarClassEntry* e = game::race_classes().car(s.label);
+    if (!e || (e->ballast_kg == 0 && e->power_pm == 1000)) return;
+    s.ballast_kg = e->ballast_kg, s.power_pm = e->power_pm;
+    LOG_INFO("Race: %s balanced for %s: %+d kg, power %.1f%%", s.label.c_str(), e->class_id.c_str(), int(e->ballast_kg),
+             double(e->power_pm) / 10.0);
+}
+
+} // namespace
 
 // Loads course, car, track and vehicle for the selected entries. `replay`
 // (optional) is played back instead of driving.
@@ -647,6 +661,7 @@ ExactFieldOptions RaceScreen::exact_options(App& app) {
     o.course_file = course_bytes_;
     o.course = courses_[size_t(course_sel_)].label;
     o.player.car = launch_source_.value_or(ExactCarSource{cars_[size_t(car_sel_)].label});
+    if (race_bop_) apply_class_bop(o.player.car); // (Race Edition)
     o.player.pedal_style = controls_.config().automatic ? 0 : 1;
     o.player.wheel = app.input().wheel_steering(0);
     o.player.asm_on = !aids_options_apply_ || asm_on_;
@@ -693,6 +708,13 @@ bool RaceScreen::build_vehicle(App& app) {
         cfg.tire_wear = race_tire_wear_;
         cfg.tire_scrub_in = race_spec_.mode == race::WearMode::Original;
         cfg.opponent_sources = race_opponent_sources_;
+        if (race_bop_) { // Race Edition: every opponent with a class on its balance of performance
+            cfg.opponent_sources.resize(race_opponents_.size());
+            for (size_t i = 0; i < race_opponents_.size(); ++i) {
+                if (cfg.opponent_sources[i].label.empty()) cfg.opponent_sources[i].label = race_opponents_[i];
+                apply_class_bop(cfg.opponent_sources[i]);
+            }
+        }
         cfg.player_slot = race_player_slot_;
         // The event's start (standing / rolling), car count and time limit.
         rolling_ = false;

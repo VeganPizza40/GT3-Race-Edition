@@ -96,6 +96,7 @@ struct GameRequest {
     std::vector<std::string> opponent_skills;
     bool no_rubber_band = false;
     int tire_wear = -1;   // ours, Quick race's custom race: -1 the event's, 0 off, 1 on (race::FieldConfig::tire_wear)
+    bool bop = false;        // Race Edition, Quick race's custom race: each car's balance of performance (game/race_classes.h)
     bool qualifying = false; // ours, Quick race's custom race: GT mode's pre-race menu first, with its QUALIFY practice
     // Ours, Quick race's custom race with tire wear: the player's tire set (a tire type, game::tire_type_name; -1 the car's
     // own) and each opponent's (`opponents` order). Controlled tires: every car on its arcade set (10); off, `free_tires`:

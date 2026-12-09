@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "base/edition.h"
+#include "game/race_classes.h"
 #include "base/hitch.h"
 #include "app/button_prompts.h"
 #include "app/online_lobby.h"
@@ -176,6 +177,7 @@ bool App::init(int argc, char** argv) {
     // (GT3R_DATA_DIR, then a launcher's RECOMPLAUNCHER_DATA, override both; game::user_data_dir,
     // shared with the saves).
     data_dir_ = game::user_data_dir();
+    game::set_race_classes_file(data_dir_ + "classes.ini"); // (Race Edition: game/race_classes.h)
     SDL_CreateDirectory(data_dir_.c_str());
     SDL_CreateDirectory(mods_dir().c_str());
     config_path_ = data_dir_ + "config.ini";

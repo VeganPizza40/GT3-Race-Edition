@@ -107,6 +107,12 @@ struct StartEntry {
     // pits as GT3's whenever they are worn).
     std::array<TireTune, 4> tire_tune{};
     u16 stay_out_lap = 0;
+    // Ours (Race Edition's balance of performance, game/race_classes.h): kg added to the car's spec weight (spec +0x2A,
+    // the catalogue weight the mass is built from) and its engine's power factor in per mille of the car as built (spec
+    // +0xA2, the torque curve's scale). 0 / 1000: the car as GT3 builds it.
+    s16 ballast_kg = 0;
+    u16 power_pm = 1000;
+    bool has_bop() const { return ballast_kg != 0 || power_pm != 1000; }
     bool has_tire_tune() const {
         for (const TireTune& t : tire_tune)
             if (!t.identity()) return true;

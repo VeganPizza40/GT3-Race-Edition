@@ -42,6 +42,16 @@ endif()
 file(GLOB_RECURSE GT3R_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 list(FILTER GT3R_ENGINE_SOURCES EXCLUDE REGEX "/src/app/")
 add_library(gt3r_engine STATIC ${GT3R_ENGINE_SOURCES})
+# Race Edition's car classes (src/game/race_classes.ini), built into the engine (game/race_classes.h).
+set(GT3R_RACE_CLASSES_SRC ${CMAKE_BINARY_DIR}/generated/race_classes_data.cpp)
+add_custom_command(OUTPUT ${GT3R_RACE_CLASSES_SRC}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${GT3R_RACE_CLASSES_SRC} -DNAMESPACE=gt3r::race_classes_data
+          -DNAMES=kClasses -DFILES=${CMAKE_SOURCE_DIR}/src/game/race_classes.ini
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/game/race_classes.ini ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  COMMENT "Embedding the car classes"
+  VERBATIM)
+target_sources(gt3r_engine PRIVATE ${GT3R_RACE_CLASSES_SRC})
 target_include_directories(gt3r_engine PUBLIC src)
 target_link_libraries(gt3r_engine PUBLIC SDL3::SDL3 ZLIB::ZLIB chdr-static)
 if(GT3R_LIBTOOL_QUIET)

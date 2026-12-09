@@ -1642,7 +1642,7 @@ private:
         for (size_t i = 0; i < c.top.size(); ++i) rows.emplace_back(std::to_string(i + 1) + "  " + c.top[i].first, std::to_string(c.top[i].second) + " pts");
         if (rows.empty()) rows.emplace_back("Standings", "No rounds run yet");
         card(ui, x, w, alpha, c.finished ? "FINISHED" : "ROUND " + std::to_string(c.done + 1) + " OF " + std::to_string(c.rounds), c.name, rows,
-             c.finished ? "VIEW" : "START ROUND " + std::to_string(c.done + 1), !c.top.empty());
+             c.finished ? "VIEW" : "CHAMPIONSHIP OPTIONS", !c.top.empty()); // (it opens the series' page, on Start)
     }
 };
 

@@ -25,6 +25,7 @@
 #include "base/config.h"
 #include "base/edition.h"
 #include "base/log.h"
+#include "gt3r_version.h"
 #include "base/file.h"
 #include "formats/png_reader.h"
 #include "formats/text/charset.h"
@@ -464,6 +465,97 @@ struct Shard {
 };
 
 // --- the screen --------------------------------------------------------------------------------
+// --- the start screen ----------------------------------------------------------------------------
+// Shown once when the game opens, while the home scenes load (and, the first time, record): GT3's logo built
+// on GT3's "getacar" (played once, then silence until Start), from the mockup approved 2026-12-09
+// (start-screen v6). Its moments, measured on the US disc's str13a.ads: a stab at 0 s, a swell 0.5-2 s, drum
+// hits speeding up 1.95-3.5 s, a snare roll 3.6-4.55 s, the crash at 4.55 s, the beat from 9.25 s (80 bpm).
+// The blue G and the red T step in from either side a hit at a time, lock together through the roll while the
+// GRAN TURISMO line flickers on and a light sweeps the mark; the crash flashes white, throws a ring, shakes,
+// stamps SPORT and sweeps the menu's slash wipe across. PRESS START (the menu's jagged button) shows once the
+// scenes are ready and the mark has landed; its letters pulse with the beat from 9.25 s.
+namespace intro {
+constexpr float kSwell0 = 0.5f, kSwell1 = 2.0f, kRoll0 = 3.6f, kCrash = 4.55f, kPulse = 9.25f, kBeats2 = 1.5f;
+constexpr float kHits[] = {1.95f, 2.15f, 2.40f, 2.60f, 2.83f, 3.05f, 3.27f, 3.42f, 3.50f};
+constexpr float kKicks[] = {4.70f, 5.45f, 6.20f, 6.95f, 7.30f, 7.80f, 8.15f};
+constexpr int kHitCount = int(sizeof(kHits) / sizeof(kHits[0]));
+float clamp01(float x) { return std::clamp(x, 0.0f, 1.0f); }
+float ease_out(float x) { return 1 - std::pow(1 - clamp01(x), 3.0f); }
+float decay(float t, float at, float len) { const float d = t - at; return d < 0 || d > len ? 0.0f : 1 - d / len; }
+float ease_in_out(float q) { q = clamp01(q); return q < 0.5f ? 2 * q * q : 1 - std::pow(-2 * q + 2, 2.0f) / 2; }
+
+// A filled ellipse fading from `in` at its centre to `mid` at 60% to clear at its edge.
+void glow(SDL_Renderer* r, float cx, float cy, float rx, float ry, Color in, Color mid) {
+    constexpr int n = 48;
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    v.push_back({{cx, cy}, fcol(in), {0, 0}});
+    for (int i = 0; i < n; ++i) {
+        const float a = float(i) * 6.2831853f / n, c = std::cos(a), s = std::sin(a);
+        v.push_back({{cx + c * rx * 0.6f, cy + s * ry * 0.6f}, fcol(mid), {0, 0}});
+        SDL_FColor z = fcol(mid);
+        z.a = 0;
+        v.push_back({{cx + c * rx, cy + s * ry}, z, {0, 0}});
+    }
+    for (int i = 0; i < n; ++i) {
+        const int j = (i + 1) % n, a = 1 + 2 * i, b = 1 + 2 * j;
+        idx.insert(idx.end(), {0, a, b, a, a + 1, b + 1, a, b + 1, b});
+    }
+    SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+}
+// A ring (radius `rad`, `w` wide).
+void ring(SDL_Renderer* r, float cx, float cy, float rad, float w, Color c) {
+    constexpr int n = 72;
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    for (int i = 0; i < n; ++i) {
+        const float a = float(i) * 6.2831853f / n, cs = std::cos(a), sn = std::sin(a);
+        v.push_back({{cx + cs * rad, cy + sn * rad}, fcol(c), {0, 0}});
+        v.push_back({{cx + cs * (rad + w), cy + sn * (rad + w)}, fcol(c), {0, 0}});
+    }
+    for (int i = 0; i < n; ++i) {
+        const int j = (i + 1) % n;
+        idx.insert(idx.end(), {2 * i, 2 * i + 1, 2 * j + 1, 2 * i, 2 * j + 1, 2 * j});
+    }
+    SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+}
+
+// GT3's mark split by colour: the blue G, the red T (each with the dark rim beside it) and the rest (the GRAN
+// TURISMO 3 line).
+void split_logo(const std::vector<u8>& rgba, int w, int h, std::vector<u8>& g, std::vector<u8>& t, std::vector<u8>& txt) {
+    std::vector<u8> cls(size_t(w) * size_t(h), 0);
+    for (int i = 0; i < w * h; ++i) {
+        const u8* p = &rgba[size_t(i) * 4];
+        if (p[3] < 20) continue;
+        if (p[2] > p[0] + 40 && p[2] > p[1]) cls[size_t(i)] = 1;
+        else if (p[0] > p[2] + 60 && p[0] > p[1] + 60) cls[size_t(i)] = 2;
+        else cls[size_t(i)] = 3;
+    }
+    const int text_top = h * 150 / 217; // (the line starts below the mark's foot)
+    std::vector<u8> out = cls;
+    for (int y = 0; y < std::min(h, text_top); ++y)
+        for (int x = 0; x < w; ++x) {
+            if (cls[size_t(y * w + x)] != 3) continue;
+            int best = 1 << 30, which = 3;
+            for (int dy = -8; dy <= 8; ++dy)
+                for (int dx = -8; dx <= 8; ++dx) {
+                    const int yy = y + dy, xx = x + dx;
+                    if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+                    const u8 c = cls[size_t(yy * w + xx)];
+                    if ((c == 1 || c == 2) && dx * dx + dy * dy < best) best = dx * dx + dy * dy, which = c;
+                }
+            out[size_t(y * w + x)] = u8(which);
+        }
+    auto take = [&](std::vector<u8>& dst, u8 which) {
+        dst.assign(rgba.size(), 0);
+        for (int i = 0; i < w * h; ++i)
+            if (out[size_t(i)] == which) std::copy_n(&rgba[size_t(i) * 4], 4, &dst[size_t(i) * 4]);
+    };
+    take(g, 1), take(t, 2), take(txt, 3);
+}
+} // namespace intro
+
+bool g_intro_done = false; // the start screen shows once a run
 class SportHomeScreen : public Screen {
 public:
 
@@ -475,6 +567,7 @@ public:
     void on_event(App& app, const SDL_Event& e) override {
         const PointerEvent pe = pointer_event(e);
         if (pe.kind != PointerEvent::Kind::Up) return;
+        if (intro_) return leave_intro(app);
         const int h = hit(pe.x, pe.y);
         if (h < 0) return;
         tap(app, h);
@@ -495,8 +588,10 @@ public:
                       aspect_);
         const float dt = std::min(float(dt_d), 1.0f / 20);
         const u64 now = SDL_GetTicks();
+        if (!loaded_) begin_intro();
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         last_tick_ = now;
+        if (intro_) return update_intro(app, dt);
         music(app);
 
         const MenuInput& m = app.menu();
@@ -556,6 +651,11 @@ public:
         const View& v = view_;
         hits_.clear();
 
+        if (intro_) {
+            render_intro(app, ui);
+            if (slash_ < 0.5f) wipe(r, intro::ease_in_out(slash_ / 0.5f));
+            return;
+        }
         draw_scene(app, ui);
         const float open = std::clamp(open_t_.x, 0.0f, 1.0f);
         if (open > 0.01f) ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(115 * open)});
@@ -566,16 +666,8 @@ public:
         draw_prompts(ui);
 
         // The slash wipe when a panel opens.
-        if (slash_ < 0.5f) {
-            const float t = slash_ / 0.5f, e = t < 0.5f ? 2 * t * t : 1 - std::pow(-2 * t + 2, 2.0f) / 2;
-            const float x0 = -900 + e * (v.w + 1800), sk = 0.445f * (v.h + 200); // skewX(-24deg)
-            auto band = [&](float x, float w, Color c) {
-                poly(r, {{v.x(x + sk), v.y(-100)}, {v.x(x + w + sk), v.y(-100)}, {v.x(x + w), v.y(v.h + 100)}, {v.x(x), v.y(v.h + 100)}}, c);
-            };
-            band(x0, 400, kRed);
-            band(x0 + 434, 46, Color{255, 255, 255});
-        }
-        (void)r;
+        if (slash_ < 0.5f) wipe(r, intro::ease_in_out(slash_ / 0.5f));
+        (void)v;
     }
 
 private:
@@ -611,6 +703,283 @@ private:
         int id;
     };
     std::vector<Hit> hits_;
+    // --- the start screen (see intro above) ---
+    bool intro_ = false, intro_music_ = false, intro_ready_ = false, intro_split_ = false;
+    double intro_t_ = 0;    // seconds into getacar: its audible position while it plays, the clock after
+    double intro_wait_ = 0; // seconds shown (a scene that never readies lets Start through after 2 minutes)
+    float intro_fixed_ = -1; // (tests: GT3R_INTRO=<s> holds the moment shown)
+    float intro_press_ = 0, intro_bg_ = 0, intro_leave_ = -1;
+    SizedTexture intro_g_, intro_t_tex_, intro_txt_, intro_white_;
+    Rng shake_rng_{7};
+
+    void begin_intro() {
+        const char* fixed = SDL_getenv("GT3R_INTRO");
+        if (g_intro_done || (!fixed && (SDL_getenv("GT3R_HOME") || SDL_getenv("GT3R_HOME_BG")))) return;
+        intro_ = true;
+        if (fixed) intro_fixed_ = float(std::atof(fixed));
+    }
+    void split_intro_logo() {
+        if (intro_split_ || logo_.rgba.empty()) return;
+        intro_split_ = true;
+        std::vector<u8> g, t, txt;
+        intro::split_logo(logo_.rgba, logo_.w, logo_.h, g, t, txt);
+        for (auto [dst, src] : {std::pair{&intro_g_, &g}, std::pair{&intro_t_tex_, &t}, std::pair{&intro_txt_, &txt}})
+            dst->rgba = std::move(*src), dst->w = logo_.w, dst->h = logo_.h;
+        intro_white_.rgba = logo_.rgba, intro_white_.w = logo_.w, intro_white_.h = logo_.h;
+        for (size_t i = 0; i < intro_white_.rgba.size(); i += 4) intro_white_.rgba[i] = intro_white_.rgba[i + 1] = intro_white_.rgba[i + 2] = 255;
+    }
+    bool intro_can_start() const { return intro_ready_ && intro_t_ >= intro::kCrash + 0.6 && intro_leave_ < 0; }
+    void leave_intro(App& app) {
+        if (!intro_can_start()) return;
+        intro_leave_ = 0, slash_ = 0;
+        sound(app, "ok");
+    }
+    void update_intro(App& app, float dt) {
+        AudioEngine& audio = app.audio();
+        if (!intro_music_ && app.vfs()) {
+            intro_music_ = true;
+            audio.stop_music();
+            if (intro_fixed_ < 0) audio.play_sequence(*app.vfs(), std::string("bgm:") + std::to_string(bgm::kCarGet) + ":once", bgm::kMenuVolume);
+            intro_t_ = 0;
+        }
+        intro_wait_ += dt;
+        if (intro_fixed_ >= 0) {
+            intro_t_ = intro_fixed_;
+        } else if (audio.bgm().current() == bgm::kCarGet && audio.bgm().playing(audio)) {
+            // Its position as heard, the clock between its steps (it moves a buffer at a time).
+            const double heard = audio.music_audible_position();
+            intro_t_ += dt;
+            if (heard <= 0) intro_t_ = 0; // (not heard yet)
+            else if (std::abs(heard - intro_t_) > 0.08) intro_t_ = heard;
+            else intro_t_ += (heard - intro_t_) * 0.1;
+        } else {
+            intro_t_ += dt;
+        }
+        intro_ready_ = intro_ready_ || scene_.ready() || intro_wait_ > 120 || intro_fixed_ >= 0;
+        if (intro_can_start() || intro_leave_ >= 0) {
+            intro_press_ = std::min(1.0f, intro_press_ + dt / 0.5f);
+            intro_bg_ = std::min(1.0f, intro_bg_ + dt / 1.5f);
+        }
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) leave_intro(app);
+        if (intro_leave_ >= 0) {
+            intro_leave_ += dt;
+            slash_ += dt;
+            if (intro_leave_ >= 0.225f) { // the wipe covers the middle: the menu under it from here
+                intro_ = false, g_intro_done = true;
+                audio.stop_music();
+                music_tried_ = false;
+                place_cursor(false);
+            }
+        }
+    }
+    // The slash wipe (a red band, then a white one, leaning like the menu's type), `e` 0..1 across.
+    void wipe(SDL_Renderer* r, float e) {
+        const View& v = view_;
+        const float x0 = -900 + e * (v.w + 1800), sk = 0.445f * (v.h + 200); // skewX(-24deg)
+        auto band = [&](float x, float w, Color c) {
+            poly(r, {{v.x(x + sk), v.y(-100)}, {v.x(x + w + sk), v.y(-100)}, {v.x(x + w), v.y(v.h + 100)}, {v.x(x), v.y(v.h + 100)}}, c);
+        };
+        band(x0, 400, kRed);
+        band(x0 + 434, 46, Color{255, 255, 255});
+    }
+    // Text with its letters spaced `sp` apart, centred on `cx`.
+    void spaced(Ui& ui, float cx, float baseline, std::string_view s, const Style& st, float sp) {
+        float w = -sp;
+        for (char c : s) w += text_w(st, std::string_view(&c, 1)) + sp;
+        float x = cx - w / 2;
+        for (char c : s) {
+            label(ui, x, baseline, std::string_view(&c, 1), st);
+            x += text_w(st, std::string_view(&c, 1)) + sp;
+        }
+    }
+    void render_intro(App& app, Ui& ui) {
+        using namespace intro;
+        SDL_Renderer* r = ui.renderer();
+        const float W = ui.width(), H = ui.height();
+        View v = view_; // the design centred in the window
+        v.ox = (W - kDesignW * v.k) / 2, v.oy = (H - kDesignH * v.k) / 2;
+        const float t = float(intro_t_);
+
+        // The scenes (drawn while they record too, covered until Start can be pressed), dimmed; a warm dark
+        // backdrop rising with the swell before them.
+        ui.fill(0, 0, W, H, Color{0, 0, 0});
+        const bool shown = scene_.draw(app, ui);
+        const float bg = shown ? ease_in_out(intro_bg_) : 0;
+        ui.fill(0, 0, W, H, Color{0, 0, 0, u8(std::lround(255 * (1 - 0.55f * bg)))});
+        const float warm = (1 - bg) * clamp01(clamp01((t - kSwell0) / (kSwell1 - kSwell0)) * 0.9f + decay(t, 0, 0.5f) * 0.3f);
+        if (warm > 0.003f) {
+            auto a = [&](Color c) { return with_alpha(c, warm); };
+            quad(r, 0, 0, W, H, a({34, 22, 20}), a({22, 18, 20}), a({10, 8, 9}), a({16, 10, 9}));
+            quad(r, 0, 0, W * 0.45f, H, a({120, 30, 6, 70}), a({120, 30, 6, 0}), a({120, 30, 6, 0}), a({120, 30, 6, 50}));
+            quad(r, W * 0.6f, 0, W * 0.4f, H, a({120, 30, 6, 0}), a({120, 30, 6, 40}), a({120, 30, 6, 30}), a({120, 30, 6, 0}));
+        }
+        const Color clear{0, 0, 0, 0};
+        quad(r, 0, 0, W, H * 0.25f, Color{0, 0, 0, 90}, Color{0, 0, 0, 90}, clear, clear);
+        quad(r, 0, H * 0.6f, W, H * 0.4f, clear, clear, Color{0, 0, 0, 190}, Color{0, 0, 0, 190});
+        quad(r, 0, 0, W * 0.3f, H, Color{0, 0, 0, 130}, clear, clear, Color{0, 0, 0, 130});
+        quad(r, W * 0.7f, 0, W * 0.3f, H, clear, Color{0, 0, 0, 130}, Color{0, 0, 0, 130}, clear);
+
+        // The crash shakes the mark and what is round it.
+        const float rr = t - kCrash, sh = rr >= 0 && rr < 0.35f ? (1 - rr / 0.35f) * 6 : 0;
+        View sv = v;
+        sv.ox += v.s(shake_rng_.j(sh / 2)), sv.oy += v.s(shake_rng_.j(sh / 2));
+
+        // The glow behind: rising through the roll, bright at the crash, breathing on the kicks after.
+        float kick = 0;
+        for (float k : kKicks) kick = std::max(kick, decay(t, k, 0.35f));
+        const float ga = t >= kCrash ? std::min(1.0f, 0.25f + 0.5f * kick + 0.5f * std::max(0.0f, 1 - rr / 0.6f))
+                                     : 0.35f * clamp01((t - kRoll0) / (kCrash - kRoll0));
+        if (ga > 0.003f) glow(r, sv.x(960), sv.y(380), sv.s(320), sv.s(180), Color{255, 86, 38, u8(140 * ga)}, Color{220, 58, 18, u8(38 * ga)});
+
+        // The mark: the G and the T step in a hit at a time, each lit on its hit; they lock in through the roll while
+        // the GRAN TURISMO line flickers on faster and faster; all of it lands, punched, on the crash.
+        int n = 0;
+        float flash = 0;
+        for (int i = 0; i < kHitCount; ++i) {
+            if (t >= kHits[i]) n = i + 1;
+            flash = std::max(flash, decay(t, kHits[i], 0.14f));
+        }
+        const float step = float(n) / kHitCount;
+        float gO = n ? 0.18f + 0.55f * step : 0, tO = gO, gX = -90 * (1 - step), tX = 90 * (1 - step), txO = 0;
+        if (t >= kRoll0 && t < kCrash) {
+            const float q = (t - kRoll0) / (kCrash - kRoll0), hz = 8 + 40 * q;
+            gO = tO = 0.75f + 0.2f * q, gX = tX = 0;
+            txO = std::sin(t * hz * 6.2831853f) > 0 ? 0.25f + 0.6f * q : 0.05f;
+        }
+        float punch = 1 + 0.03f * flash;
+        if (t >= kCrash) gO = tO = txO = 1, gX = tX = 0, punch = 1 + 0.08f * std::max(0.0f, 1 - rr / 0.25f);
+        const bool even = n > 0 && (n - 1) % 2 == 0;
+        const float mw = logo_w_ * 1.15f, mh = logo_h_ * 1.15f, cy = 250 + mh / 2;
+        split_intro_logo();
+        auto piece = [&](SizedTexture& st, float dx, float op, float lit) {
+            if (op <= 0.004f || logo_h_ <= 0) return;
+            SDL_Texture* tex = st.at(r, v.s(mw) / g_pixel, v.s(mh) / g_pixel); // (made at the resting size)
+            if (!tex) return;
+            const SDL_FRect d{sv.x(960 + (-mw / 2 + dx) * punch), sv.y(cy - mh / 2 * punch), sv.s(mw * punch), sv.s(mh * punch)};
+            auto at = [&](float ox, float oy, float a) {
+                SDL_SetTextureAlphaMod(tex, u8(std::clamp(a, 0.0f, 1.0f) * 255));
+                const SDL_FRect o{d.x + ox, d.y + oy, d.w, d.h};
+                SDL_RenderTexture(r, tex, nullptr, &o);
+            };
+            SDL_SetTextureColorMod(tex, 0, 0, 0); // its shadow, soft and below; a dark rim
+            for (int i = 0; i < 5; ++i) at(v.s(float(i % 3 - 1) * 5), v.s(6 + float(i / 3) * 4), op * 0.16f);
+            for (int i = 0; i < 8; ++i) at(v.s(1.2f) * std::cos(float(i) * 0.785f), v.s(1.2f) * std::sin(float(i) * 0.785f), op * 0.55f);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+            at(0, 0, op);
+            if (lit > 0.003f) { // brighter: itself again, added
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_ADD);
+                for (float a = 2.2f * lit; a > 0; a -= 1) at(0, 0, op * std::min(1.0f, a));
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+            }
+            SDL_SetTextureAlphaMod(tex, 255);
+        };
+        piece(intro_g_, gX, gO, even ? flash : flash * 0.3f);
+        piece(intro_t_tex_, tX, tO, even ? flash * 0.3f : flash);
+        piece(intro_txt_, 0, txO, 0);
+
+        // A light sweeps the mark through the roll.
+        if (t >= kRoll0 && t < kCrash + 0.4f && logo_h_ > 0)
+            if (SDL_Texture* wt = intro_white_.at(r, v.s(mw) / g_pixel, v.s(mh) / g_pixel)) {
+                const float q = (t - kRoll0) / (kCrash + 0.4f - kRoll0), u = mw / 460;
+                const float c = (-230 + 920 * q) * u, half = 138 * u;
+                std::vector<SDL_Vertex> vs;
+                for (float y : {0.0f, mh}) {
+                    const float xc = c - 0.268f * (y - mh / 2);
+                    for (int k = -1; k <= 1; ++k) {
+                        const float x = std::clamp(xc + float(k) * half, 0.0f, mw);
+                        vs.push_back({{sv.x(960 + (x - mw / 2) * punch), sv.y(cy + (y - mh / 2) * punch)},
+                                      {1, 1, 1, k == 0 ? 0.85f : 0.0f}, {x / mw, y / mh}});
+                    }
+                }
+                const int idx[] = {0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4};
+                SDL_SetTextureBlendMode(wt, SDL_BLENDMODE_ADD);
+                SDL_RenderGeometry(r, wt, vs.data(), int(vs.size()), idx, 12);
+            }
+
+        // Each drum hit: a blade (the menu's slash) cuts past the mark, on alternate sides.
+        for (int i = 0; i < kHitCount; ++i) {
+            const float d = t - kHits[i];
+            if (d < 0 || d >= 0.22f) continue;
+            const float k = d / 0.22f, len = 260 + 60 * float(i % 3), sx = 0.4f + 0.6f * std::min(1.0f, k * 3);
+            const float left = i % 2 == 0 ? 700 - len * 0.2f - k * 120 : 1220 - len * 0.8f + k * 120, top = 300 + float((i * 53) % 140);
+            const float bcx = left + len / 2, bcy = top + 7, rad = -14 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+            auto P = [&](float x, float y) -> SDL_FPoint {
+                const float lx = (x - len / 2) * sx, ly = y - 7;
+                return {sv.x(bcx + lx * cs - ly * sn), sv.y(bcy + lx * sn + ly * cs)};
+            };
+            const Color c = i % 4 == 1 || i % 4 == 3 ? Color{255, 225, 210} : kRedHi;
+            poly(r, {P(0, 8.4f), P(len, 0), P(len * 0.98f, 5.6f), P(len * 0.01f, 14)}, with_alpha(c, 1 - k));
+        }
+
+        // The crash: a ring out of the mark, SPORT stamped under it.
+        if (rr >= 0 && rr < 0.9f) ring(r, sv.x(960), sv.y(375), sv.s((20 + rr * 1500) / 2), sv.s(3), Color{255, 120, 70, u8(230 * (1 - rr / 0.9f))});
+        if (t >= kCrash + 0.08f) {
+            const float k = clamp01((t - kCrash - 0.08f) / 0.18f), s = 1.7f - 0.7f * ease_out(k);
+            Style sp;
+            sp.em = sv.s(64 * s), sp.color = with_alpha(kRedHi, k);
+            spaced(ui, sv.x(960), sv.y(532 + 19 * s), "SPORT", sp, sv.s(12.8f * s));
+        }
+
+        // The menu's heading slash under it: drawn out with the swell, thrown wider on the crash.
+        {
+            float rw = ease_out((t - kSwell0) / (kSwell1 - kSwell0)) * 260 + decay(t, 0, 0.6f) * 220;
+            if (t >= kCrash) rw = 520 + 500 * std::max(0.0f, 1 - rr / 0.5f);
+            const float xmax = std::min(1.0f, rw / 520) * 640, sx = t >= kCrash ? 1 + 0.25f * std::max(0.0f, 1 - rr / 0.4f) : 1;
+            const float rad = -3 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+            auto draw = [&](std::vector<SDL_FPoint> p, Color c) {
+                std::vector<SDL_FPoint> out; // (clipped at x = xmax)
+                for (size_t i = 0; i < p.size(); ++i) {
+                    const SDL_FPoint a = p[i], b = p[(i + 1) % p.size()];
+                    if (a.x <= xmax) out.push_back(a);
+                    if ((a.x <= xmax) != (b.x <= xmax)) out.push_back({xmax, a.y + (b.y - a.y) * (xmax - a.x) / (b.x - a.x)});
+                }
+                if (out.size() < 3) return;
+                for (SDL_FPoint& q : out) {
+                    const float x = q.x * sx, y = q.y - 30;
+                    q = {sv.x(660 + x * cs - y * sn), sv.y(610 + x * sn + y * cs)};
+                }
+                poly(r, out, c);
+            };
+            if (xmax > 1) {
+                draw({{0, 31.2f}, {640, 0}, {633.6f, 18}, {3.84f, 37.2f}}, Color{255, 225, 210});
+                draw({{12.8f, 27}, {576, 3.6f}, {572.8f, 12.6f}, {14.72f, 33.6f}}, kRed);
+            }
+        }
+
+        // PRESS START: the menu's jagged red button, once the scenes are ready and the mark has landed; its letters
+        // pulse from the beat (two beats a pulse).
+        if (intro_press_ > 0) {
+            const float a = ease_in_out(intro_press_);
+            glow(r, v.x(960), v.y(834), v.s(260), v.s(48), Color{255, 86, 38, u8(77 * a)}, Color{255, 86, 38, u8(31 * a)});
+            auto P = [&](float px, float py) -> SDL_FPoint { return {v.x(750 + 420 * px), v.y(800 + 66 * py)}; };
+            auto shade = [&](float py) {
+                const Color top{255, 106, 58}, mid{220, 58, 18}, bot{169, 42, 8};
+                return with_alpha(py < 0.55f ? mix(top, mid, py / 0.55f) : mix(mid, bot, (py - 0.55f) / 0.45f), a);
+            };
+            const float pts[6][2] = {{0.04f, 0.09f}, {0.6f, 0}, {1, 0.03f}, {0.96f, 1}, {0.4f, 0.94f}, {0, 1}};
+            SDL_FPoint p[6];
+            Color c[6];
+            for (int i = 0; i < 6; ++i) p[i] = P(pts[i][0], pts[i][1]), c[i] = shade(pts[i][1]);
+            fan(r, p, 6, c);
+            const float pt = float(intro_t_) - kPulse;
+            const float pu = pt >= 0 ? 0.5f + 0.5f * std::cos(std::fmod(pt / kBeats2, 1.0f) * 6.2831853f) : 1;
+            Style bs;
+            bs.em = v.s(36), bs.color = with_alpha(Color{255, 255, 255}, a * (0.3f + 0.7f * pu)), bs.outline = false;
+            spaced(ui, v.x(960), v.y(846), "PRESS START", bs, v.s(2.2f));
+            const std::string hint = Ui::expand_prompts("{Cross} Start");
+            const float hw = ui_font::width(FontFace::Wide, v.s(11), hint);
+            ui.text_face(FontFace::Wide, v.s(11), v.x(960) - hw / 2, v.y(890), hint, with_alpha(Color{244, 241, 238, 77}, a));
+        }
+        const std::string ver = "v" GT3R_VERSION;
+        ui.text_face(FontFace::Wide, v.s(10), v.x(1880) - ui_font::width(FontFace::Wide, v.s(10), ver), v.y(1050), ver,
+                     Color{244, 241, 238, 77});
+
+        // The crash: a white flash, and the menu's slash wipe across.
+        if (rr >= 0 && rr < 0.35f) ui.fill(0, 0, W, H, Color{255, 255, 255, u8(217 * (1 - rr / 0.35f))});
+        if (rr >= 0 && rr < 0.5f) wipe(r, ease_in_out(rr / 0.5f));
+    }
+
 
     // --- input helpers ---
     int hit(float x, float y) const {

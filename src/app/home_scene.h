@@ -39,6 +39,8 @@ public:
     bool draw(App& app, Ui& ui, float alpha = 1);
     bool recording() const { return state_ == State::Recording; }
     bool playing() const { return state_ == State::Playing; }
+    // Something to show that needs no more loading: the recording plays, or the live scene runs.
+    bool ready() const { return state_ == State::Playing || (state_ == State::Live && host_ && host_->ready()); }
     // Another screen covers the menu: the live scene unloaded (loaded again when the menu updates next).
     void release(App& app);
 
@@ -110,6 +112,8 @@ public:
     void update(App& app, double dt, HomeScene::Mode mode, float aspect);
     bool draw(App& app, Ui& ui);
     void release(App& app);
+    // All recorded and loaded (Recorded), or the live scene running (Live): the start screen may go on.
+    bool ready() const;
 
 private:
     std::vector<std::unique_ptr<HomeScene>> scenes_;

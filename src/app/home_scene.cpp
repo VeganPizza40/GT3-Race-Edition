@@ -317,6 +317,12 @@ HomeScenes::HomeScenes(const std::vector<std::pair<std::string, std::string>>& s
     }
 }
 
+bool HomeScenes::ready() const {
+    if (scenes_.empty()) return true;
+    if (scenes_[current_]->state_ == HomeScene::State::Live) return scenes_[current_]->ready();
+    return busy_ < 0 && std::all_of(scenes_.begin(), scenes_.end(), [](const auto& s) { return s->playing(); });
+}
+
 void HomeScenes::release(App& app) {
     for (auto& s : scenes_) s->release(app);
 }

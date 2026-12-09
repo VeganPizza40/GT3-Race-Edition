@@ -356,6 +356,8 @@ void RaceScreen::init(App& app) {
         return -1;
     };
     if (from_menu_) resolve_launch();
+    else if (preset_.tod_hour >= 0 || preset_.tod_speed >= 0) // GT3R_RACE tod= / tod_speed= without a menu's launch
+        tod_.configure(preset_.tod_hour, std::max(preset_.tod_speed, 0.0f));
     if (online_) resolve_online();
     if (!preset_.tt_event.empty())
         if (const data::Event* te = db_.event(preset_.tt_event)) { // the event's own layout (licence sections)

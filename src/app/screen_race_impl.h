@@ -190,6 +190,7 @@ struct DebugPreset {
     // scene_pos=<metres along the lap>:<metres left of the centre line>[:<degrees turned left>]: the player's car parked
     // there instead (on the road, facing along it), for scenes away from the grid.
     std::string scene_pos;
+    float scene_lights = 0; // scene_lights=<0..1>: the car's lamps lit at least this much (with tod=<hour>: their glows load)
     float scene_focus = 0; // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
     float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };
@@ -1055,7 +1056,11 @@ private:
     bool tod_day_course_ = true;    // the course is a day course (no own time of day)
     float tod_headlamp_pool_ = 0;   // the night course's headlamp pool strength (Env0 +0x58)
     int tod_pool_level_ = -1;       // the pool strength the cars' shadows were built with (eighths)
-    race::TodLook tod_look() const { return tod_.look(field_ ? field_->race_time() : 0.0); }
+    race::TodLook tod_look() const {
+        race::TodLook l = tod_.look(field_ ? field_->race_time() : 0.0);
+        if (scene_) l.lamps = std::max(l.lamps, preset_.scene_lights); // a home menu scene's lamps (scene_lights)
+        return l;
+    }
     // Grades the items [first, end) for the time of day: sky domes by its sky colour, the rest by `rgb`.
     // Ours: the cars' headlight beams at night (race::TimeOfDay), the ones nearest the camera (DrawOptions::beams).
     std::vector<render::DrawOptions::Beam> head_beams() const;

@@ -93,6 +93,7 @@ DebugPreset read_preset() {
         else if (k == "scene_at") p.scene_at = std::atof(v.c_str());
         else if (k == "scene_cam") p.scene_cam = v;
         else if (k == "scene_pos") p.scene_pos = v;
+        else if (k == "scene_lights") p.scene_lights = float(std::atof(v.c_str()));
         else if (k == "scene_focus") p.scene_focus = float(std::atof(v.c_str()));
         else if (k == "scene_f") p.scene_f = float(std::atof(v.c_str()));
     }

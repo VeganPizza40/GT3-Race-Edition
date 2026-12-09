@@ -50,6 +50,7 @@
 #include "app/opponent_grid.h"
 #include "app/screen_race.h"
 #include "app/screen_registry.h"
+#include "app/sport_look.h"
 #include "app/text_keyboard.h"
 #include "app/ui.h"
 #include "base/config.h"
@@ -219,7 +220,8 @@ public:
     // Opened from the home menu on one race or championship (a GT3R_QUICKRACE-style request).
     explicit QuickRaceScreen(const std::string& request) : script_(read_script(request.c_str())) {}
 
-    void update(App& app, double) override {
+    void update(App& app, double dt) override {
+        frame_dt_ = float(dt);
         if (!init_) init(app);
         if (in_race_) { // back from the race
             in_race_ = false;
@@ -258,6 +260,8 @@ public:
         return page_ == Page::Cars || page_ == Page::Courses ? TouchLayout::Menu : TouchLayout::None;
     }
 
+    // The custom race fills the window in the home menu's look (its design space); the other pages keep the 640 x 360 one.
+    bool adaptive_ui() const override { return page_ == Page::Custom && error_.empty() && !naming_; }
     bool clickable(float x, float y) const override {
         if (naming_) return name_keyboard_.is_open() && name_keyboard_.clickable(x, y);
         if (page_ == Page::Cars) return car_picker_.clickable(x, y);
@@ -294,7 +298,11 @@ public:
             course_picker_.render(app, ui, art_);
             return;
         }
-        if (page_ == Page::Custom) render_custom(app, ui);
+        if (page_ == Page::Custom) {
+            sport::g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+            sv_ = sport::fit_view(ui, &sx_, &sy_);
+            render_custom(app, ui);
+        }
         else if (page_ == Page::Tires) render_tires(app, ui);
         else if (page_ == Page::Classes) render_classes(app, ui);
         else if (page_ == Page::Weekend) render_weekend(app, ui);
@@ -315,10 +323,9 @@ private:
     static constexpr float kListY = 26, kRowH = 16, kListW = 318;
     static constexpr int kListRows = 19;
     static constexpr float kSetupX = 12, kSetupR = 318, kSetupY = 234, kSetupH = 18; // the setup rows (under the car)
-    // The custom race: the course, its rows and the car at the left, the lineup at the right, the buttons along the bottom.
-    static constexpr float kLeftX = 8, kLeftW = 232, kLeftY = 88, kLeftH = 16, kGridX = 248, kGridR = 632, kGridY = 26;
+    // The championship page's layout (the custom race's is custom_layout()).
+    static constexpr float kLeftX = 8, kLeftH = 16, kGridR = 632;
     static constexpr float kButtonY = 316, kButtonH = 24;
-    static constexpr float kGridBottom = kButtonY - 4; // the lineup's rows scroll between kGridY and here
     static constexpr int kSetupCar = -1, kCustomCar = -2; // what the car page chooses, or an opponent's (0 ..)
     enum Hit { kHitRow, kHitLeft, kHitRight, kHitButton, kHitFooter };
     enum Foot { kFootChoose, kFootBack };
@@ -421,32 +428,30 @@ private:
         }
     }
 
-    // The custom race's lineup (a field bigger than its column): a drag or the wheel over it scrolls it.
-    float grid_content() const {
-        float h = 0;
-        for (int r = 0; r < grid_.rows(); ++r) h += grid_.row_h(r);
-        return h;
-    }
-    void clamp_grid_scroll() { grid_scroll_ = std::clamp(grid_scroll_, 0.0f, std::max(0.0f, grid_content() - (kGridBottom - kGridY))); }
+    // The custom race's lineup (a field bigger than its column): a drag or the wheel over it scrolls it (design units).
+    float grid_content() const { return float(std::max(0, grid_.rows() - OpponentGrid::kLineup)) * kCarRowH; }
+    void clamp_grid_scroll() { grid_scroll_ = std::clamp(grid_scroll_, 0.0f, std::max(0.0f, grid_content() - (lineup_bottom() - lineup_top()))); }
     void scroll_grid(const PointerInput::Action& a) {
         using K = PointerInput::Action::Kind;
+        const float k = sv_.k > 0 ? sv_.k : 1;
+        const float x = a.x / k, sx = a.sx / k, sy = a.sy / k; // (design units)
         if (a.kind == K::DragEnd) {
             grid_drag_ = false;
-        } else if (a.kind == K::Drag && a.sx >= kGridX && a.sy >= kGridY && a.sy < kGridBottom) {
+        } else if (a.kind == K::Drag && sx >= col_c_x() && sy >= lineup_top() && sy < lineup_bottom()) {
             if (!grid_drag_) grid_drag_ = true, drag_scroll_ = grid_scroll_;
-            grid_scroll_ = drag_scroll_ - (a.y - a.sy);
-        } else if (a.kind == K::Wheel && a.x >= kGridX) {
-            grid_scroll_ -= a.wheel * 3 * OpponentGrid::kCarH;
+            grid_scroll_ = drag_scroll_ - (a.y - a.sy) / k;
+        } else if (a.kind == K::Wheel && x >= col_c_x()) {
+            grid_scroll_ -= a.wheel * 3 * kCarRowH;
         }
         clamp_grid_scroll();
     }
     // Scrolls the lineup so the focused row (a key move) is in view.
     void follow_grid() {
         const std::vector<CustomRow> rows = custom_rows();
-        if (custom_sel_ < 0 || size_t(custom_sel_) >= rows.size() || rows[size_t(custom_sel_)].kind != CRow::Grid) return;
-        const UiRect& r = rows[size_t(custom_sel_)].r;
-        if (r.y < kGridY) grid_scroll_ -= kGridY - r.y;
-        else if (r.y + r.h > kGridBottom) grid_scroll_ += r.y + r.h - kGridBottom;
+        if (custom_sel_ < 0 || size_t(custom_sel_) >= rows.size() || rows[size_t(custom_sel_)].col != 2) return;
+        const UiRect& d = rows[size_t(custom_sel_)].d;
+        if (d.y < lineup_top()) grid_scroll_ -= lineup_top() - d.y;
+        else if (d.y + d.h > lineup_bottom()) grid_scroll_ += d.y + d.h - lineup_bottom();
         clamp_grid_scroll();
     }
 
@@ -1477,30 +1482,57 @@ private:
         line("Opponents", all);
     }
 
-    // The page's rows: the race at the left, the lineup (OpponentGrid's rows) at the right, then what to do with it.
-    enum class CRow { Course, Laps, Gearbox, CatchUp, Order, Opponents, Classes, Balance, TimeOfDay, TimeSpeed, Qualifying, Tires, Grid, Save, Delete, Start };
-    static constexpr int kLeftRows = 12; // Course .. Tires
+    // The page's rows (Gran Turismo 3: Sport's look, the mockup approved 2026-12-10): the course and your car at the
+    // left, the race's settings in the middle (Race, Field, Driving), the lineup at the right (it scrolls), Start under it.
+    // Laid out in the home menu's 1920x1080 design space (sport_look.h); `r` is the row in UI units (hits), `d` in design
+    // units (drawing). Up/Down walk them in this order, L1/R1 jump between the columns.
+    enum class CRow { Course, MyCar, Laps, Gearbox, CatchUp, Order, Opponents, Classes, Balance, TimeOfDay, TimeSpeed, Qualifying, Tires,
+                      Grid, Save, Delete, Start, Head };
     struct CustomRow {
         CRow kind;
         int grid; // Grid: the grid's row
         UiRect r;
+        UiRect d = {};
+        int col = 0;          // 0 the course and car, 1 the settings, 2 the lineup, 3 Start
+        const char* head = ""; // Head: a section's name (drawn, not a row to stop on; left out of custom_rows())
     };
-    std::vector<CustomRow> custom_rows() const {
+    static constexpr float kColTop = 226, kSecH = 34, kSetH = 44, kCarRowH = 72, kGridHead = 34, kStartH = 64;
+    // A wide window's extra width goes to the columns: a quarter to the left, a third to the lineup, the rest the middle.
+    float col_bottom() const { return 984 + sy_; }
+    float col_a_w() const { return 520 + sx_ * 0.25f; }
+    float col_c_w() const { return 656 + sx_ * 0.35f; }
+    float col_b_x() const { return 44 + col_a_w() + 28; }
+    float col_c_x() const { return 1876 + sx_ - col_c_w(); }
+    float lineup_top() const { return kColTop + kGridHead; }
+    float lineup_bottom() const { return col_bottom() - 82; }
+    UiRect to_ui(const UiRect& d) const { return {sv_.x(d.x), sv_.y(d.y), sv_.s(d.w), sv_.s(d.h)}; }
+    // Every row and section head, in order (heads included: the settings column's layout).
+    std::vector<CustomRow> custom_layout() const {
         std::vector<CustomRow> rows;
-        float y = kLeftY;
-        for (CRow k : {CRow::Course, CRow::Laps, CRow::Gearbox, CRow::CatchUp, CRow::Order, CRow::Opponents, CRow::Classes, CRow::Balance, CRow::TimeOfDay,
-                       CRow::TimeSpeed, CRow::Qualifying, CRow::Tires}) {
-            rows.push_back({k, -1, {kLeftX, y, kLeftW, kLeftH}});
-            y += kLeftH;
-        }
-        y = kGridY - grid_scroll_;
-        for (int r = 0; r < grid_.rows(); ++r) {
-            rows.push_back({CRow::Grid, r, {kGridX, y, kGridR - kGridX, grid_.row_h(r)}});
-            y += grid_.row_h(r);
-        }
-        if (!champ_edit_) rows.push_back({CRow::Save, -1, {kLeftX, kButtonY, 112, kButtonH}});
-        if (!saved_section_.empty() && !champ_edit_) rows.push_back({CRow::Delete, -1, {kLeftX + 118, kButtonY, 114, kButtonH}});
-        rows.push_back({CRow::Start, -1, {kGridR - 200, kButtonY, 200, kButtonH}});
+        auto add = [&](CRow k, int grid, UiRect d, int col, const char* head = "") { rows.push_back({k, grid, to_ui(d), d, col, head}); };
+        add(CRow::Course, -1, {44, kColTop, col_a_w(), 300}, 0);
+        add(CRow::MyCar, -1, {44, kColTop + 316, col_a_w(), 150}, 0);
+        const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+        float y = kColTop;
+        auto head = [&](const char* name) { add(CRow::Head, -1, {bx, y, bw, kSecH}, 1, name), y += kSecH; };
+        auto row = [&](CRow k, int grid = -1) { add(k, grid, {bx, y, bw, kSetH}, 1), y += kSetH; };
+        head("RACE");
+        for (CRow k : {CRow::Laps, CRow::Qualifying, CRow::TimeOfDay, CRow::TimeSpeed, CRow::Tires}) row(k);
+        head("FIELD");
+        if (grid_.rows() > OpponentGrid::kCountRow) row(CRow::Grid, OpponentGrid::kCountRow);
+        if (grid_.rows() > OpponentGrid::kPlaceRow) row(CRow::Grid, OpponentGrid::kPlaceRow);
+        for (CRow k : {CRow::Order, CRow::Opponents, CRow::Classes, CRow::Balance}) row(k);
+        if (grid_.rows() > OpponentGrid::kSkillRow) row(CRow::Grid, OpponentGrid::kSkillRow);
+        head("DRIVING");
+        for (CRow k : {CRow::Gearbox, CRow::CatchUp}) row(k);
+        y = lineup_top() - grid_scroll_;
+        for (int r = OpponentGrid::kLineup; r < grid_.rows(); ++r, y += kCarRowH) add(CRow::Grid, r, {col_c_x(), y, col_c_w(), kCarRowH}, 2);
+        add(CRow::Start, -1, {col_c_x(), col_bottom() - kStartH, col_c_w(), kStartH}, 3);
+        return rows;
+    }
+    std::vector<CustomRow> custom_rows() const {
+        std::vector<CustomRow> rows = custom_layout();
+        std::erase_if(rows, [](const CustomRow& r) { return r.kind == CRow::Head; });
         return rows;
     }
 
@@ -1543,17 +1575,42 @@ private:
         }
         const std::vector<CustomRow> rows = custom_rows();
         const int n = int(rows.size());
-        if (int v = m.vertical()) {
-            custom_sel_ = (custom_sel_ + v + n) % n;
+        custom_sel_ = std::clamp(custom_sel_, 0, n - 1);
+        if (m.pressed(PadButton::Start)) { // (from anywhere on the page)
+            if (champ_edit_) end_series_edit(app);
+            else start_custom(app);
+            return;
+        }
+        if (m.pressed(PadButton::Circle) && !champ_edit_) { // Save race
+            begin_naming(app);
+            return;
+        }
+        if (m.pressed(PadButton::Square) && !saved_section_.empty() && !champ_edit_) { // Delete race (twice: it cannot be undone)
+            if (delete_armed_) delete_armed_ = false, delete_race(app), picker_sound(app, "ok");
+            else delete_armed_ = true, picker_sound(app, "cursor");
+            return;
+        }
+        auto move_to = [&](int to) {
+            if (to == custom_sel_) return;
+            custom_sel_ = to;
             delete_armed_ = false;
             picker_sound(app, "cursor");
             follow_grid();
+        };
+        if (int v = m.vertical()) move_to((custom_sel_ + v + n) % n);
+        if (int c = m.pressed(PadButton::R1) ? 1 : m.pressed(PadButton::L1) ? -1 : 0) { // the next column's first row
+            const int col = rows[size_t(custom_sel_)].col;
+            for (int to = col + c; to >= 0 && to <= 3; to += c) {
+                auto it = std::find_if(rows.begin(), rows.end(), [&](const CustomRow& r) { return r.col == to; });
+                if (it != rows.end()) {
+                    if (to == 2) grid_scroll_ = 0; // (the lineup from the top)
+                    move_to(int(it - rows.begin()));
+                    break;
+                }
+            }
         }
-        custom_sel_ = std::clamp(custom_sel_, 0, n - 1);
-        int h = m.horizontal();
-        if (m.pressed(PadButton::L1)) h = -10;
-        if (m.pressed(PadButton::R1)) h = 10;
-        if (h || m.pressed(PadButton::Cross)) custom_action(app, rows[size_t(custom_sel_)], h, m.pressed(PadButton::Cross));
+        const int h = m.horizontal();
+        if (h || m.pressed(PadButton::Cross)) custom_action(app, custom_rows()[size_t(custom_sel_)], h, m.pressed(PadButton::Cross));
     }
 
     void open_car_page(App& app, int who, int car, int paint) {
@@ -1660,6 +1717,10 @@ private:
             apply_opponent_cars(app); // (a dirt course's classes are its own)
             break;
         }
+        case CRow::MyCar: // the car page: your car and its colour
+            if (cross) open_car_page(app, kCustomCar, custom_.car, custom_.paint);
+            return;
+        case CRow::Head: return;
         case CRow::Laps:
             custom_.laps = (custom_.laps - 1 + h + kMaxLaps) % kMaxLaps + 1;
             fit_wear_mode();
@@ -2641,6 +2702,9 @@ private:
 
     // What the row under the cursor does, for the footer.
     std::string custom_hint(const CustomRow& row) const {
+        if (row.kind == CRow::Course) return "The course: {Left/Right} to step through them, {Cross} for the full list";
+        if (row.kind == CRow::MyCar) return "{Cross}: your car (race classes, themes, makers), then its colour";
+        if (row.kind == CRow::Start) return champ_edit_ ? "Back to the championship" : "Starts the race weekend";
         if (row.kind == CRow::CatchUp) return "Catch-up: cars far ahead of you slow down, cars far behind you speed up";
         if (row.kind == CRow::TimeOfDay)
             return "The hour the race starts at (Track: the course's own). Day courses only";
@@ -2677,73 +2741,351 @@ private:
         return std::string(OpponentGrid::skill_name(skill, concept_)) + ": " + skill_facts(skill, grid_.car(who).label);
     }
 
+    // --- the custom race, in Gran Turismo 3: Sport's look ---
+    // The class a car races in (race_classes), "" for none.
+    static std::string class_of(const std::string& label) {
+        if (const game::CarClassEntry* ce = game::race_classes().car(label))
+            if (const game::RaceClass* k = game::race_classes().find_class(ce->class_id)) return k->name;
+        return {};
+    }
+    // "GT2 / GTS · FR · 602 PS · 1,438 kg"-style facts: its class, then (`full`) drive and weight.
+    std::string car_facts(const std::string& label, bool full) const {
+        std::string s = class_of(label);
+        auto add = [&](const std::string& t) {
+            if (!t.empty()) s += (s.empty() ? "" : " \xc2\xb7 ") + t;
+        };
+        if (const data::Car* c = db_.car(label)) {
+            const data::CarDatabase::Summary sm = db_.summarize(*c);
+            if (full) add(sm.drive);
+            if (sm.power_ps) add(std::to_string(sm.power_ps) + " PS");
+            if (full && sm.weight_kg) add(std::to_string(sm.weight_kg) + " kg");
+        }
+        return s;
+    }
+    static std::string upper(std::string s) {
+        for (char& c : s) c = char(std::toupper(u8(c)));
+        return s;
+    }
+    // The text in the value's place, and whether it steps (arrows) or opens a page.
+    std::string row_value(const CustomRow& r) const {
+        switch (r.kind) {
+        case CRow::Laps: return std::to_string(custom_.laps);
+        case CRow::Gearbox: return custom_.manual ? "Manual" : "Automatic";
+        case CRow::Order: return custom_.fastest_first ? "Fastest first" : "As listed";
+        case CRow::Opponents: return multiclass_on() ? "By class" : kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)];
+        case CRow::Balance: return custom_.bop ? "On" : "Off";
+        case CRow::Classes: return classes_summary();
+        case CRow::TimeOfDay:
+            return custom_.tod == 0 && custom_.tod_speed > 0 ? "Midday" : race::TimeOfDay::time_name(custom_.tod);
+        case CRow::TimeSpeed: return race::TimeOfDay::speed_name(custom_.tod_speed);
+        case CRow::Tires: return tires_summary();
+        case CRow::Qualifying: return weekend_summary();
+        case CRow::CatchUp: return custom_.catch_up ? "On" : "Off";
+        case CRow::Grid:
+            if (r.grid == OpponentGrid::kCountRow) return std::to_string(grid_.shown());
+            if (r.grid == OpponentGrid::kPlaceRow)
+                return OpponentGrid::ordinal(grid_.player_place() + 1) + " of " + std::to_string(grid_.shown() + 1);
+            if (r.grid == OpponentGrid::kSkillRow) {
+                const int n = grid_.shown();
+                bool same = n > 0;
+                for (int k = 1; k < n; ++k) same = same && grid_.car(k).skill == grid_.car(0).skill;
+                return same ? OpponentGrid::skill_name(grid_.car(0).skill, concept_) : "Mixed";
+            }
+            return {};
+        default: return {};
+        }
+    }
+    static const char* row_name(const CustomRow& r) {
+        switch (r.kind) {
+        case CRow::Laps: return "Laps";
+        case CRow::Gearbox: return "Transmission";
+        case CRow::Order: return "Grid order";
+        case CRow::Opponents: return "Opponents\xe2\x80\x99 cars";
+        case CRow::Balance: return "Balance (BoP)";
+        case CRow::Classes: return "Classes";
+        case CRow::TimeOfDay: return "Time of day";
+        case CRow::TimeSpeed: return "Time speed";
+        case CRow::Tires: return "Tyres";
+        case CRow::Qualifying: return "Weekend";
+        case CRow::CatchUp: return "Catch-up";
+        case CRow::Grid:
+            return r.grid == OpponentGrid::kCountRow ? "Opponents" : r.grid == OpponentGrid::kPlaceRow ? "Your place" : "Skill for all";
+        default: return "";
+        }
+    }
+    static bool opens_page(CRow k) { return k == CRow::Tires || k == CRow::Classes || k == CRow::Qualifying; }
+
     void render_custom(App& app, Ui& ui) {
+        using namespace sport;
         refresh_grid_order(app);
         clamp_grid_scroll(); // (the lineup may have shrunk)
-        ui.header("QUICK RACE", champ_edit_ && champ_at_ >= 0 ? champ().name + ": the series (car, field, weekend)"
-                                : saved_name_.empty() ? "Custom race" : "Custom race: " + saved_name_);
         grid_.set_player(custom_.car, custom_.paint);
-        const std::vector<CustomRow> rows = custom_rows();
-        for (size_t i = 0; i < rows.size(); ++i) {
-            const CustomRow& r = rows[i];
-            const UiRect& b = r.r;
-            const bool f = int(i) == custom_sel_;
-            if (r.kind == CRow::Grid) {
-                if (b.y >= kGridY - 0.5f && b.y + b.h <= kGridBottom + 0.5f) // (the rows scrolled out of the column: not drawn)
-                    grid_.render_row(app, ui, r.grid, b, f, {hits_, pointer_, kHitRow, kHitLeft, kHitRight, int(i)});
-                continue;
-            }
-            if (r.kind == CRow::Save || r.kind == CRow::Delete || r.kind == CRow::Start) {
-                std::string label = r.kind == CRow::Save ? "Save race" : r.kind == CRow::Start ? (champ_edit_ ? "Done" : "Start race") : "Delete race";
-                if (r.kind == CRow::Delete && delete_armed_) label = "Press again";
-                ui.button(b, label, f, false, r.kind == CRow::Start);
-                hits_.add(b, kHitButton, int(i));
-                continue;
-            }
-            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 2, 4, colors::kHighlight);
-            hits_.add({b.x, b.y, b.w, b.h - 2}, kHitRow, int(i));
-            std::string label, value;
-            switch (r.kind) {
-            case CRow::Course: value = course_name(custom_.course); break;
-            case CRow::Laps: label = "Laps", value = std::to_string(custom_.laps); break;
-            case CRow::Gearbox: label = "Transmission", value = custom_.manual ? "Manual" : "Automatic"; break;
-            case CRow::Order: label = "Grid order", value = custom_.fastest_first ? "Fastest first" : "As listed"; break;
-            case CRow::Opponents:
-                label = "Opponents vehicle";
-                value = multiclass_on() ? "By class" : kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)];
-                break;
-            case CRow::Balance: label = "Balance (BoP)", value = custom_.bop ? "On" : "Off"; break;
-            case CRow::Classes: label = "Classes", value = classes_summary(); break;
-            case CRow::TimeOfDay:
-                label = "Time of day";
-                value = custom_.tod == 0 && custom_.tod_speed > 0 ? "Midday" : race::TimeOfDay::time_name(custom_.tod);
-                break;
-            case CRow::TimeSpeed: label = "Time speed", value = race::TimeOfDay::speed_name(custom_.tod_speed); break;
-            case CRow::Tires: label = "Tires", value = tires_summary(); break;
-            case CRow::Qualifying: label = "Weekend", value = weekend_summary(); break;
-            default: label = "Catch-up", value = custom_.catch_up ? "On" : "Off"; break;
-            }
-            if (!label.empty()) ui.text(b.x + 6, b.y + (b.h - 2 - Ui::kChar) / 2, label, f ? colors::kAccent : colors::kText);
-            const float vx = label.empty() ? b.x + 2 : b.x + 92; // (room for "Opponents vehicle")
-            if (r.kind == CRow::Tires) // a page of its own ({Cross}), not a value to step: no arrows
-                ui.text(vx + 30, b.y + (b.h - 2 - Ui::kChar) / 2, Ui::clip(value, b.right() - vx - 34), colors::kText);
-            else
-                value_arrows(ui, {vx, b.y + 1, b.right() - vx - 2, b.h - 4}, value, colors::kText, hits_, kHitLeft, kHitRight, int(i), pointer_);
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const float dt = std::min(frame_dt_, 1.0f / 20);
+        if (!draw_backdrop(app, ui, frame_dt_, 0)) { // (no home menu behind: a dark backdrop of its own)
+            quad(r, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         }
-        if (const float content = grid_content(); content > kGridBottom - kGridY)
-            ui.scrollbar(UiRect{kGridX, kGridY, kGridR - kGridX + 6, kGridBottom - kGridY}, content, grid_scroll_);
-        // The course, and the car under the cursor (an opponent's, else the player's).
-        course_art(app, ui, custom_.course, SDL_FRect{kLeftX + 2, 28, kLeftW - 4, kLeftY - 32});
-        const CustomRow& at = rows[size_t(std::clamp(custom_sel_, 0, int(rows.size()) - 1))];
-        const int who = at.kind == CRow::Grid ? grid_.who(at.grid) : OpponentGrid::kNobody;
-        const bool opponent = who >= 0 && who < OpponentGrid::kPlayer;
-        const PickerCar& shown = cars_[size_t(opponent ? grid_.car(who).car : custom_.car)];
-        const SDL_FRect stage{kLeftX, kLeftY + kLeftRows * kLeftH + 2, kLeftW, kGridBottom - (kLeftY + kLeftRows * kLeftH + 2)};
-        ui.fill_round(stage.x, stage.y, stage.w, stage.h, 6, colors::kPanel);
-        turntable_.draw(app, stage, db_, shown, opponent ? grid_.car(who).paint : custom_.paint, art_);
-        ui.text(stage.x + 8, stage.y + 6, Ui::clip(shown.name, stage.w - 16), colors::kText);
-        if (!last_result_.empty()) ui.text(stage.x + 8, stage.y + stage.h - 12, Ui::clip(last_result_, stage.w - 16), colors::kGood);
-        footer_actions(ui, custom_hint(at), {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+        // (darker than a home panel: the scene behind is not blurred yet, and this page is busier)
+        ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
+        const Color kGlass{18, 14, 15, 196};
+        const std::vector<CustomRow> layout = custom_layout();
+        const std::vector<CustomRow> rows = custom_rows();
+        const int sel = std::clamp(custom_sel_, 0, int(rows.size()) - 1);
+        const CustomRow& at = rows[size_t(sel)];
+        auto index_of = [&](const CustomRow& x) { // its index among the rows (hits)
+            for (size_t k = 0; k < rows.size(); ++k)
+                if (rows[k].kind == x.kind && rows[k].grid == x.grid) return int(k);
+            return -1;
+        };
+
+        // The heading: the race's name, tilted over GT3's slash, the race in a line beside it.
+        const std::string title = champ_edit_ && champ_at_ >= 0 ? champ().name : saved_name_.empty() ? "Custom race" : saved_name_;
+        const std::string sum = course_name(custom_.course) + " \xc2\xb7 " + std::to_string(custom_.laps) + (custom_.laps == 1 ? " lap" : " laps") +
+                                " \xc2\xb7 " + std::to_string(grid_.shown() + 1) + " cars";
+        heading(ui, v, upper(title), sum, 1);
+
+        // The cursor: the home menu's torn shard on the focused setting or car (springs between them, follows the scroll).
+        if (at.col == 1 || at.col == 2) {
+            const UiRect& d = at.d;
+            if (sel != cur_sel_) cur_.to(d.x + 6, d.y + 3, d.w - 12, d.h - 6, 0, u32(sel * 2654435761u), cur_sel_ >= 0), cur_sel_ = sel;
+            else cur_.x.to = d.x + 6, cur_.y.to = d.y + 3, cur_.w.to = d.w - 12, cur_.h.to = d.h - 6;
+        } else {
+            cur_sel_ = -1, cur_.placed = false;
+        }
+        cur_.step(dt);
+
+        // --- the course ---
+        {
+            const CustomRow& c = rows[0];
+            const UiRect d = c.d;
+            const bool on = sel == 0;
+            const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), PH = v.s(210), cut = v.s(26);
+            std::string art = custom_.course;
+            if (!art_.course_still(app, art, SDL_FRect{X, Y, W, PH}, true)) ui.fill(X, Y, W, PH, Color{0, 0, 0, 120});
+            else art_.course_logo(app, art, SDL_FRect{X + v.s(14), Y + PH - v.s(64), v.s(190), v.s(56)});
+            poly(r, {{X + W - cut, Y - 1}, {X + W + 1, Y - 1}, {X + W + 1, Y + cut}}, Color{0, 0, 0, 255}); // (the cut corner)
+            ui.fill(X, Y + PH, W, v.s(d.h) - PH, with_alpha(kGlass, 1));
+            if (on) ui.fill(X, Y, W, v.s(2), kRed);
+            Style ns;
+            ns.em = v.s(32), ns.color = kCream;
+            const std::string name = course_name(custom_.course);
+            label(ui, X + W / 2 - text_w(ns, name) / 2, Y + PH + v.s(44), name, ns);
+            if (on) {
+                Style as = plain(FontFace::Body, v.s(26), Color{255, 255, 255});
+                ui.text_face(as.face, as.em, X + v.s(20), Y + PH + v.s(42), "\xe2\x80\xb9", as.color);
+                ui.text_face(as.face, as.em, X + W - v.s(32), Y + PH + v.s(42), "\xe2\x80\xba", as.color);
+                hits_.add({X, Y + PH, v.s(80), v.s(d.h) - PH}, kHitLeft, 0);
+                hits_.add({X + W - v.s(80), Y + PH, v.s(80), v.s(d.h) - PH}, kHitRight, 0);
+                const std::string go = Ui::expand_prompts("{Cross}") + " ALL COURSES \xe2\x80\xba";
+                const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+                ui.fill(X + W - gw - v.s(42), Y + v.s(12), gw + v.s(16), v.s(24), Color{0, 0, 0, 140});
+                ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(34), Y + v.s(29), go, Color{255, 255, 255});
+            }
+            std::string meta = "TRACK";
+            if (const u32 m = course_length(custom_.course)) {
+                char km[16];
+                std::snprintf(km, sizeof km, "%.1f KM", double(m) / 1000);
+                meta += std::string(" \xc2\xb7 ") + km;
+            }
+            if (custom_.tod != 0 || custom_.tod_speed > 0) meta += " \xc2\xb7 " + upper(row_value({CRow::TimeOfDay, -1, {}}));
+            const float mw = ui_font::width(FontFace::Wide, v.s(12), meta);
+            ui.text_face(FontFace::Wide, v.s(12), X + W / 2 - mw / 2, Y + PH + v.s(72), meta, kDim);
+            hits_.add(c.r, kHitRow, 0);
+        }
+
+        // --- your car ---
+        {
+            const CustomRow& c = rows[1];
+            const UiRect d = c.d;
+            const bool on = sel == 1;
+            const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
+            ui.fill(X, Y, W, H, kGlass);
+            if (on) ui.fill(X, Y, W, v.s(2), kRed);
+            const PickerCar& pc = cars_[size_t(custom_.car)];
+            sport_tag(ui, d.x + 22, d.y + 16, "YOUR CAR");
+            const std::string go = Ui::expand_prompts("{Cross}") + " CHANGE CAR \xe2\x80\xba";
+            const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+            ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(22), Y + v.s(31), go, on ? Color{255, 255, 255} : kFaint);
+            Style ns;
+            ns.em = v.s(30), ns.color = kCream;
+            const float room = W - v.s(22 + 190);
+            std::string name = pc.name;
+            while (name.size() > 4 && text_w(ns, name) > room) name.pop_back();
+            label(ui, X + v.s(22), Y + v.s(82), name, ns);
+            ui.text_face(FontFace::Wide, v.s(12), X + v.s(22), Y + v.s(106), upper(car_facts(car_key(pc), true)), kAmber);
+            art_.car_icon(app, car_icon_name(pc), SDL_FRect{X + W - v.s(182), Y + v.s(44), v.s(160), v.s(90)});
+            // Its colour and gearbox.
+            std::string paint = "Colour " + std::to_string(custom_.paint + 1);
+            const std::vector<PaintInfo> pal = car_picker_.paints(app, pc);
+            float px = X + v.s(22);
+            if (custom_.paint >= 0 && size_t(custom_.paint) < pal.size()) {
+                const u32 rgb = pal[size_t(custom_.paint)].rgb;
+                ui.fill(px, Y + v.s(119), v.s(16), v.s(16), Color{255, 255, 255, 130});
+                ui.fill(px + v.s(1), Y + v.s(120), v.s(14), v.s(14), Color{u8(rgb >> 16), u8(rgb >> 8), u8(rgb), 255});
+                px += v.s(24);
+                paint += " of " + std::to_string(pal.size());
+            }
+            const std::string opts = paint + "     " + (custom_.manual ? "Manual" : "Automatic");
+            ui.text_face(FontFace::Body, v.s(17), px, Y + v.s(133), opts, kDim);
+            hits_.add(c.r, kHitRow, 1);
+        }
+
+        // --- the settings ---
+        {
+            const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+            ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.y(col_bottom()) - v.y(kColTop), kGlass);
+            if (at.col == 1) cur_.draw(r, v, 1);
+            for (const CustomRow& row : layout) {
+                if (row.col != 1) continue;
+                const float X = v.x(row.d.x), Y = v.y(row.d.y), W = v.s(row.d.w), H = v.s(row.d.h);
+                if (row.kind == CRow::Head) {
+                    ui.fill(X, Y, W, H, Color{0, 0, 0, 64});
+                    ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + H - v.s(9), row.head, kFaint);
+                    continue;
+                }
+                const int i = index_of(row);
+                const bool on = i == sel;
+                ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                Style ns;
+                ns.em = v.s(24), ns.color = on ? Color{255, 255, 255} : kCream, ns.scale = on ? 1.12f : 1;
+                label(ui, X + v.s(22), Y + v.s(31), row_name(row), ns);
+                const std::string val = row_value(row);
+                const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
+                const Color vc = on ? Color{255, 255, 255} : kInk;
+                const float tw = ui_font::width(FontFace::Body, v.s(19), val);
+                ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, vc);
+                if (on && !opens_page(row.kind)) {
+                    ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", vc);
+                    ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", vc);
+                    hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, i);
+                    hits_.add({vx + vw - v.s(34), Y, v.s(44), H}, kHitRight, i);
+                }
+                hits_.add(row.r, kHitRow, i);
+            }
+            // The focused row's help along the bottom.
+            const float hy = v.y(col_bottom()) - v.s(44);
+            ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
+            std::string help = custom_hint(at);
+            ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), help, kDim);
+        }
+
+        // --- the lineup ---
+        {
+            const float cx = col_c_x(), cw = col_c_w(), top = kColTop, bottom = lineup_bottom();
+            ui.fill(v.x(cx), v.y(top), v.s(cw), v.y(bottom) - v.y(top), kGlass);
+            ui.fill(v.x(cx), v.y(top), v.s(cw), v.s(kGridHead), Color{0, 0, 0, 64});
+            const std::string gh = "GRID \xc2\xb7 " + std::to_string(grid_.shown() + 1) + " CARS";
+            ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(top + kGridHead - 9), gh, kFaint);
+            const float sw = ui_font::width(FontFace::Wide, v.s(11), "SKILL");
+            ui.text_face(FontFace::Wide, v.s(11), v.x(cx + cw - 22) - sw, v.y(top + kGridHead - 9), "SKILL", kFaint);
+            const SDL_Rect clip{int(v.x(cx)), int(v.y(lineup_top())), int(std::ceil(v.s(cw))), int(std::ceil(v.y(bottom) - v.y(lineup_top())))};
+            SDL_SetRenderClipRect(r, &clip);
+            if (at.col == 2) cur_.draw(r, v, 1);
+            for (const CustomRow& row : layout) {
+                if (row.col != 2 || row.d.y + row.d.h < lineup_top() || row.d.y > bottom) continue;
+                const int i = index_of(row);
+                const bool on = i == sel;
+                const int who = grid_.who(row.grid);
+                const bool me = who == OpponentGrid::kPlayer;
+                const float X = v.x(row.d.x), Y = v.y(row.d.y), W = v.s(row.d.w), H = v.s(row.d.h);
+                if (me && !on) quad(r, X, Y, W, H, Color{220, 58, 18, 90}, Color{220, 58, 18, 12}, Color{220, 58, 18, 12}, Color{220, 58, 18, 90});
+                ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                const Color white{255, 255, 255};
+                Style ps;
+                ps.em = v.s(30), ps.color = on || me ? white : kAmber;
+                const std::string pos = std::to_string(row.grid - OpponentGrid::kLineup + 1);
+                label(ui, X + v.s(58) - text_w(ps, pos), Y + v.s(46), pos, ps);
+                const PickerCar* pc = nullptr;
+                std::string lbl;
+                if (me) pc = &cars_[size_t(custom_.car)], lbl = car_key(*pc);
+                else if (who >= 0 && grid_.car(who).car >= 0 && size_t(grid_.car(who).car) < cars_.size())
+                    pc = &cars_[size_t(grid_.car(who).car)], lbl = car_key(*pc);
+                if (pc) art_.car_icon(app, car_icon_name(*pc), SDL_FRect{X + v.s(72), Y + v.s(5), v.s(124), v.s(62)});
+                Style ns;
+                ns.em = v.s(24), ns.color = on || me ? white : kCream;
+                const std::string name = pc ? pc->name : who >= 0 ? grid_.car(who).label : "";
+                label(ui, X + v.s(212), Y + v.s(34), name, ns);
+                if (me) { // the YOU tag after the name
+                    const float nx = X + v.s(212) + text_w(ns, name) + v.s(10);
+                    const float yw = ui_font::width(FontFace::Wide, v.s(10), "YOU") + v.s(12);
+                    ui.fill(nx, Y + v.s(16), yw, v.s(18), white);
+                    ui.text_face(FontFace::Wide, v.s(10), nx + v.s(6), Y + v.s(30), "YOU", kRed);
+                }
+                ui.text_face(FontFace::Wide, v.s(10), X + v.s(212), Y + v.s(54), upper(car_facts(lbl, false)), on ? white : kDim);
+                if (on) {
+                    const std::string go = Ui::expand_prompts("{Cross}") + " CHANGE CAR \xe2\x80\xba";
+                    ui.text_face(FontFace::Wide, v.s(10), X + v.s(212), Y + v.s(68), go, white);
+                }
+                if (!me && who >= 0) { // its skill, arrows on focus
+                    const std::string sk = OpponentGrid::skill_name(grid_.car(who).skill, concept_);
+                    const float sx = X + W - v.s(172), skw = v.s(150);
+                    const float tw = ui_font::width(FontFace::Body, v.s(17), sk);
+                    ui.text_face(FontFace::Body, v.s(17), sx + skw / 2 - tw / 2, Y + v.s(42), sk, on ? white : kDim);
+                    if (on) {
+                        ui.text_face(FontFace::Body, v.s(20), sx, Y + v.s(43), "\xe2\x80\xb9", white);
+                        ui.text_face(FontFace::Body, v.s(20), sx + skw - v.s(8), Y + v.s(43), "\xe2\x80\xba", white);
+                        hits_.add({sx - v.s(10), Y, v.s(40), H}, kHitLeft, i);
+                        hits_.add({sx + skw - v.s(30), Y, v.s(40), H}, kHitRight, i);
+                    }
+                }
+                hits_.add(row.r, kHitRow, i);
+            }
+            SDL_SetRenderClipRect(r, nullptr);
+            if (const float content = grid_content(), view = bottom - lineup_top(); content > view) { // a thin scrollbar
+                const float th = view * view / content, ty = lineup_top() + (view - th) * grid_scroll_ / (content - view);
+                ui.fill(v.x(cx + cw - 6), v.y(ty), v.s(3), v.s(th), Color{255, 255, 255, 70});
+            }
+        }
+
+        // --- Start ---
+        {
+            const CustomRow& c = rows.back();
+            const int i = int(rows.size()) - 1;
+            const bool on = sel == i;
+            const float X = v.x(c.d.x), Y = v.y(c.d.y), W = v.s(c.d.w), H = v.s(c.d.h);
+            const Color top = on ? kRedHi : kRed, low = on ? kRed : Color{176, 44, 12};
+            const float rad = -1 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+            const float cx = X + W / 2, cy = Y + H / 2;
+            auto P = [&](float px, float py) -> SDL_FPoint { const float lx = px - cx, ly = py - cy; return {cx + lx * cs - ly * sn, cy + lx * sn + ly * cs}; };
+            SDL_FPoint p[6] = {P(X + v.s(18), Y + v.s(6)), P(X + W * 0.6f, Y), P(X + W, Y + v.s(2)), P(X + W - v.s(18), Y + H), P(X + W * 0.4f, Y + H * 0.94f), P(X, Y + H)};
+            const Color cols[6] = {top, top, top, low, low, low};
+            fan(r, p, 6, cols);
+            Style bs;
+            bs.em = v.s(38), bs.color = Color{255, 255, 255}, bs.rot = -1;
+            const std::string go = champ_edit_ ? "DONE" : "START RACE";
+            label(ui, X + v.s(34), Y + v.s(46), go, bs);
+            std::string steps;
+            if (!champ_edit_) {
+                if (custom_.practice_minutes && !dirt_course(custom_.course)) steps += "PRACTICE \xc2\xb7 ";
+                if (custom_.qualifying && !dirt_course(custom_.course)) steps += "QUALIFY \xc2\xb7 ";
+                steps += "RACE";
+            }
+            const float sw = ui_font::width(FontFace::Wide, v.s(11), steps);
+            ui.text_face(FontFace::Wide, v.s(11), X + W - sw - v.s(34), Y + v.s(38), steps, Color{255, 255, 255});
+            hits_.add(c.r, kHitButton, i);
+        }
+
+        // --- the prompts ---
+        {
+            std::string left = "{Cross} Change    ";
+            if (!champ_edit_) left += "{Circle} Save race    ";
+            if (!saved_section_.empty() && !champ_edit_) left += delete_armed_ ? "{Square} Press again to delete    " : "{Square} Delete race    ";
+            left += "{Triangle} Back    {L1} {R1} Column    ";
+            left += champ_edit_ ? "{Start} Done" : "{Start} Start race";
+            ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_), left, Color{214, 210, 206});
+        }
+        if (!last_result_.empty())
+            ui.text_face(FontFace::Body, v.s(17), v.x(44), v.y(kColTop + 490), last_result_, Color{120, 220, 120});
+    }
+    // A small tilted red tag (the home menu's), design units.
+    void sport_tag(Ui& ui, float x, float y, std::string_view s) {
+        using namespace sport;
+        const View& v = sv_;
+        const float w = ui_font::width(FontFace::Wide, v.s(12), s) + v.s(18);
+        const float X = v.x(x), Y = v.y(y), H = v.s(25), sk = v.s(5);
+        poly(ui.renderer(), {{X + sk, Y - v.s(1)}, {X + w + sk, Y - v.s(3)}, {X + w - sk, Y + H - v.s(1)}, {X - sk, Y + H + v.s(1)}}, kRed);
+        ui.text_face(FontFace::Wide, v.s(12), X + v.s(9), Y + v.s(17), s, Color{255, 255, 255});
     }
 
     void update_courses(App& app) {
@@ -3085,6 +3427,11 @@ private:
     std::vector<PickerCourse> courses_;
     std::map<std::string, int> grid_limits_; // by course (course_grid_limit)
     int custom_sel_ = 0;
+    sport::View sv_;          // the custom race page's design space (sport_look.h), this frame
+    float sx_ = 0, sy_ = 0;   // the window's extra width and height in design units (21:9, 16:10)
+    sport::Shard cur_;        // its cursor
+    int cur_sel_ = -1;        // the row the cursor went to
+    float frame_dt_ = 0;      // seconds since the last update
     int picking_ = kSetupCar;                // what the car page is choosing
     CustomSummary last_custom_;
     std::vector<CustomSummary> saved_;

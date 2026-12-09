@@ -502,8 +502,9 @@ void HomeScenes::release(App& app) {
     for (auto& s : scenes_) s->release(app);
 }
 
-void HomeScenes::update(App& app, double dt, HomeScene::Mode mode, float aspect) {
+void HomeScenes::update(App& app, double dt, HomeScene::Mode mode, float aspect, bool playing_only) {
     if (scenes_.empty()) return;
+    if (playing_only) mode = HomeScene::Mode::Recorded; // (a live scene was let go when the page opened)
     if (mode == HomeScene::Mode::Live) { // the scene in view, live; the rest without a race loaded
         for (size_t i = 0; i < scenes_.size(); ++i)
             if (i != current_) scenes_[i]->release(app);
@@ -515,7 +516,7 @@ void HomeScenes::update(App& app, double dt, HomeScene::Mode mode, float aspect)
     // in turn. The turns go round the ones that play.
     busy_ = -1;
     for (size_t i = 0; i < scenes_.size(); ++i) {
-        if (!scenes_[i]->playing() && busy_ >= 0) continue; // (waits its turn)
+        if (!scenes_[i]->playing() && (busy_ >= 0 || playing_only)) continue; // (waits its turn)
         const bool was = scenes_[i]->playing();
         scenes_[i]->update(app, dt, mode, aspect);
         if (!scenes_[i]->playing()) busy_ = int(i);

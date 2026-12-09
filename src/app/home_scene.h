@@ -131,7 +131,8 @@ public:
     static constexpr double kHold = 12.0, kFade = 1.5;
     // (name, keys) per scene (HomeScene's). (GT3R_HOME_SCENE: tests, one scene of those keys.)
     explicit HomeScenes(const std::vector<std::pair<std::string, std::string>>& scenes);
-    void update(App& app, double dt, HomeScene::Mode mode, float aspect);
+    // `playing_only`: the recorded ones that play go on and turn, nothing loads or records (behind another page).
+    void update(App& app, double dt, HomeScene::Mode mode, float aspect, bool playing_only = false);
     bool draw(App& app, Ui& ui);
     void release(App& app);
     // All recorded and loaded (Recorded), or the live scene running (Live): the start screen may go on.

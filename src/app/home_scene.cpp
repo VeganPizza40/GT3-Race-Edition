@@ -20,9 +20,28 @@ namespace gt3r {
 namespace {
 constexpr double kStep = 1.0 / 60.0; // the recording's steps (the game's 60 Hz), and the playback's frames
 constexpr int kWarmSteps = 30;       // steps before the recording starts
-constexpr double kMaxLoop = 12.0;   // the longest loop recorded (s)
+constexpr double kMaxLoop = 3.0;    // the longest loop tried (s): longer ones hold too many frames
+constexpr int kMaxWidth = 2600;      // wider pictures are halved (a 200% render scale: no sharper behind the menu)
 constexpr int kTolerance = 12;       // a channel's change that counts (below it: noise)
 constexpr int kPad = 2;              // pixels around the changed rectangle (no seam where it is scaled)
+
+// `px` (w x h) halved each way (2 x 2 averages) until it is at most kMaxWidth wide.
+void fit_width(std::vector<u32>& px, int& w, int& h) {
+    while (w > kMaxWidth && h >= 2) {
+        const int nw = w / 2, nh = h / 2;
+        std::vector<u32> out(size_t(nw) * size_t(nh));
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x) {
+                const u32* a = &px[size_t(2 * y) * size_t(w) + size_t(2 * x)];
+                const u32* b = a + w;
+                u32 o = 0;
+                for (int sh = 0; sh < 32; sh += 8)
+                    o |= (((a[0] >> sh & 0xFF) + (a[1] >> sh & 0xFF) + (b[0] >> sh & 0xFF) + (b[1] >> sh & 0xFF) + 2) / 4) << sh;
+                out[size_t(y) * size_t(nw) + size_t(x)] = o;
+            }
+        px = std::move(out), w = nw, h = nh;
+    }
+}
 
 bool differs(u32 a, u32 b) {
     for (int s = 0; s < 24; s += 8)
@@ -118,7 +137,9 @@ void HomeScene::update(App& app, double dt, Mode mode, float aspect) {
         host_->update(app, kStep);
         if (host_->ready() && --warm_ <= 0) {
             app.hold_render_scale(true), held_scale_ = true; // (the same picture size throughout)
-            candidates_ = host_->loop_candidates();
+            candidates_.clear();
+            for (double c : host_->loop_candidates()) // (within 0.05 s of one already tried: the same seam, near enough)
+                if (c <= kMaxLoop && (candidates_.empty() || c - candidates_.back() > 0.05)) candidates_.push_back(c);
             next_candidate_ = 0;
             best_ = Attempt{};
             begin_attempt();
@@ -151,6 +172,7 @@ void HomeScene::record_frame(App& app) {
         LOG_WARN("Home scene %s: no picture to read", name_.c_str());
         return;
     }
+    fit_width(px, w, h);
     if (first_.empty() || w != fw_ || h != fh_) { // the first frame (or the picture's size changed: from here)
         first_ = std::move(px), fw_ = w, fh_ = h;
         crops_.assign(1, Crop{});
@@ -267,6 +289,7 @@ bool HomeScene::load(App& app, float aspect) {
     in >> l.w >> l.h >> l.bx >> l.by >> l.bw >> l.bh >> l.frames >> l.step;
     if (!in || l.step <= 0 || keys != keys_ || l.w <= 0 || l.h <= 0 || l.frames < 1) return false;
     if (std::abs(float(l.w) / float(l.h) - aspect) >= 0.01f) return false; // another window shape
+    if (l.w > kMaxWidth) return false; // (recorded before they were halved: again, smaller)
     if (saving_.valid()) saving_.wait();
     loading_ = std::async(std::launch::async, [stem, name = name_, l = std::move(l)]() mutable -> std::optional<Loop> {
     try {

@@ -27,6 +27,6 @@ cat <<'H'
   Shift fast   Alt slow   Enter save   H hide the readout   Cmd+Q quit
 
 H
-GT3R_RACE="$KEYS,music=0,scene=1,scene_edit=1" "$APP" --screen race "$DISC" >/dev/null 2>&1
+GT3R_RACE="$KEYS,music=0,scene=1,scene_edit=1" "$APP" --screen race --visible "$DISC" >/dev/null 2>&1
 F="$HOME/Library/Application Support/GT3RaceEdition/GT3RaceEdition/scene-cam.txt"
 [ -f "$F" ] && { echo "Last saved:"; cat "$F"; echo; }

@@ -602,9 +602,9 @@ public:
         music(app);
 
         const MenuInput& m = app.menu();
-        // Select (Tab) or Backspace: the game closes, as the power button does. (Backspace is also a Triangle key:
-        // not that here.)
-        if (m.pressed(PadButton::Select) || backspace) return app.quit();
+        // Select (Tab) or Backspace: the game closes, as the power button does, on the menu itself only (no panel
+        // open). (Backspace is also a Triangle key: not that here.)
+        if (!open_ && (m.pressed(PadButton::Select) || backspace)) return app.quit();
         if (m.pressed(PadButton::L1)) switch_tab(app, -1);
         if (m.pressed(PadButton::R1)) switch_tab(app, +1);
         if (!open_) {
@@ -1011,7 +1011,7 @@ private:
         return -1;
     }
     void tap(App& app, int id) {
-        if (id == kPowerHit) return app.quit();
+        if (id == kPowerHit) return open_ ? sound(app, "disable") : app.quit(); // (a panel open: not now)
         if (id < 100) {
             if (id == tab_ && open_) return;
             tab_ = id;
@@ -1517,7 +1517,8 @@ private:
 
         // The power button at the right end (closes the game), then the car and the clock.
         // Its key under it, as the tabs' names are under theirs (Select's prompt; Backspace on the keyboard).
-        const float pcx = 1876 + ex_ - 21, pcy = 31;
+        // Only on the menu itself: with a panel open it fades back (unavailable).
+        const float pcx = 1876 + ex_ - 21, pcy = 31, avail = 1 - 0.7f * std::clamp(open_t_.x, 0.0f, 1.0f);
         disc(r, pcx, pcy, 21, false, 1);
         icon(r, sport_icons::kQuit, v.x(pcx), v.y(pcy), v.s(24), Color{20, 20, 20});
         {
@@ -1525,6 +1526,8 @@ private:
             const float kw = ui_font::width(FontFace::Wide, v.s(12), key);
             ui.text_face(FontFace::Wide, v.s(12), v.x(pcx) - kw / 2, v.y(78), key, Color{214, 210, 206});
         }
+        if (avail < 0.99f) // (the bar's colour over it)
+            ui.fill(v.x(pcx - 32), v.y(4), v.s(64), v.s(82), Color{14, 12, 13, u8(255 * (1 - avail) * 0.85f)});
         add_hit(pcx - 30, 0, 60, 88, kPowerHit);
         ui.fill(v.x(pcx - 47), v.y(22), v.s(1), v.s(44), Color{255, 255, 255, 30});
         const float right = pcx - 73; // the clock's right end

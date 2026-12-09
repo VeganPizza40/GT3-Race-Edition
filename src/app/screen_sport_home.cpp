@@ -530,10 +530,13 @@ public:
     void render(App&, Ui& ui) override {
         SDL_Renderer* r = ui.renderer();
         g_pixel = 1.0f / ui_font::pixels_per_unit(r);
+        // The design fills the window's shorter way; the longer way's extra (ex_ across on 21:9, ey_ down on
+        // 16:10 and 4:3) goes between what is anchored left or top and what is anchored right or bottom.
         view_.k = std::min(ui.width() / kDesignW, ui.height() / kDesignH);
-        view_.ox = (ui.width() - kDesignW * view_.k) / 2;
-        view_.oy = (ui.height() - kDesignH * view_.k) / 2;
+        view_.ox = 0, view_.oy = 0;
         view_.w = ui.width() / view_.k, view_.h = ui.height() / view_.k;
+        const float ex = std::max(0.0f, view_.w - kDesignW), ey = std::max(0.0f, view_.h - kDesignH);
+        if (ex != ex_ || ey != ey_) ex_ = ex, ey_ = ey, place_cursor(false); // (a new window shape: the cursor's box moved)
         const View& v = view_;
         hits_.clear();
 
@@ -914,7 +917,7 @@ private:
             rot = Rng{seed * 3 + 1}.next() * 4 - 2.5f;
         } else if (item_count() > 0) {
             const UiRect row = row_rect(item_);
-            b = {row.x - 8, row.y + 7, row.w * (tab_ == kTime ? 0.62f : 0.55f), row.h - 12};
+            b = {row.x - 8, row.y + 7, 1244 * (tab_ == kTime ? 0.62f : 0.55f), row.h - 12};
             seed = u32(tab_ * 101 + item_ * 7 + 3);
             rot = Rng{seed * 3 + 1}.next() * 2.4f - 1.6f;
         } else {
@@ -924,8 +927,11 @@ private:
         shard_.to(b.x, b.y, b.w, b.h, rot, seed, animate && shard_.placed);
     }
     // Layout (design units).
-    static constexpr float kPanelTop = 225, kListW = 1244, kRowH = 66, kHeadH = 40;
-    UiRect row_rect(int i) const { return {44, kPanelTop + kHeadH + float(i - first_) * kRowH, kListW, kRowH}; }
+    static constexpr float kPanelTop = 225, kRowH = 66, kHeadH = 40;
+    float ex_ = 0, ey_ = 0; // the window's width and height past 1920 x 1080 (design units)
+    float list_w() const { return 1244 + ex_; }
+    float col(float c) const { return c >= 700 ? c + ex_ : c; } // a list column: the right-hand ones move right
+    UiRect row_rect(int i) const { return {44, kPanelTop + kHeadH + float(i - first_) * kRowH, list_w(), kRowH}; }
     bool row_shown(int i) const { return i >= first_ && i < first_ + kRows; }
     void scroll_to_item() {
         const int n = item_count();
@@ -934,13 +940,13 @@ private:
         first_ = std::clamp(first_, 0, std::max(0, n - kRows));
     }
     UiRect grid_rect(int i) const {
-        const float w = (1400 - 6) / 4.0f;
+        const float w = (1400 + ex_ * 0.75f - 6) / 4.0f;
         return {44 + float(i % 4) * (w + 2), kPanelTop + float(i / 4) * 192, w, 190};
     }
     UiRect tile_rect(int i) const {
-        const float fr = (1832 - 4) / 3.25f, w0 = fr * 1.25f;
+        const float fr = (1832 + ex_ - 4) / 3.25f, w0 = fr * 1.25f;
         const float x = i == 0 ? 44 : i == 1 ? 44 + w0 + 2 : 44 + w0 + fr + 4;
-        return {x, 892, i == 0 ? w0 : fr, 122};
+        return {x, 892 + ey_, i == 0 ? w0 : fr, 122};
     }
     Style tab_style(int i) const {
         Style s;
@@ -1039,7 +1045,7 @@ private:
         }
 
         // The car and the clock.
-        const float right = 1876 + (v.w - kDesignW) / 2 * 0; // the design's right edge
+        const float right = 1876 + ex_; // the window's right edge, less the margin
         char clock[8];
         const std::time_t now = std::time(nullptr);
         std::strftime(clock, sizeof clock, "%H:%M", std::localtime(&now));
@@ -1131,7 +1137,7 @@ private:
         const View& v = view_;
         std::string s = open_ ? "{Cross} Select    {Triangle} Back    {L1} {R1} Switch tab" : "{Cross} Select    {L1} {R1} Switch tab";
         if (open_ && (tab_ == kRace || tab_ == kChamp)) s += "    {Square} Edit";
-        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054), s, Color{214, 210, 206});
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + ey_), s, Color{214, 210, 206});
     }
     void heading(Ui& ui, float alpha) {
         SDL_Renderer* r = ui.renderer();
@@ -1210,30 +1216,30 @@ private:
         const int n = item_count();
         const int shown = std::min(n, kRows);
         const float list_h = kHeadH + float(std::max(1, shown)) * kRowH;
-        ui.fill(LX, LY, v.s(kListW), v.s(tab_ == kDay ? 0 : list_h), with_alpha(kGlass, alpha));
-        const float CX = 1316, CW = 560;
+        ui.fill(LX, LY, v.s(list_w()), v.s(tab_ == kDay ? 0 : list_h), with_alpha(kGlass, alpha));
+        const float CX = 1316 + ex_, CW = 560;
         auto row_text = [&](int i, float col, const std::string& s, bool name, Color c) {
             if (!row_shown(i)) return;
             const UiRect rr = row_rect(i);
             if (name) {
                 Style st;
                 st.em = v.s(23), st.color = c, st.scale = size_t(i) < grow_.size() ? grow_[size_t(i)].x : 1;
-                label(ui, v.x(rr.x + col), v.y(rr.y + 42), s, st);
+                label(ui, v.x(rr.x + this->col(col)), v.y(rr.y + 42), s, st);
             } else { // squeezed to its column (the next one starts 200 units on)
                 Style st = plain(FontFace::Title, v.s(19), c);
                 st.scale = std::min(1.0f, v.s(col >= 1100 ? 140 : 196) / std::max(1.0f, text_w(st, s)));
-                label(ui, v.x(rr.x + col), v.y(rr.y + 41), s, st);
+                label(ui, v.x(rr.x + this->col(col)), v.y(rr.y + 41), s, st);
             }
         };
         auto head = [&](std::initializer_list<std::pair<float, const char*>> cols) {
-            ui.fill(LX, LY, v.s(kListW), v.s(kHeadH), Color{0, 0, 0, u8(60 * alpha)});
-            for (const auto& [x, t] : cols) ui.text_face(FontFace::Wide, v.s(12), v.x(44 + x), v.y(kPanelTop + 26), t, with_alpha(kFaint, alpha));
-            if (first_ > 0) ui.text_face(FontFace::Wide, v.s(11), v.x(44 + kListW - 130), v.y(kPanelTop + 27), "MORE ABOVE", with_alpha(kAmber, alpha));
+            ui.fill(LX, LY, v.s(list_w()), v.s(kHeadH), Color{0, 0, 0, u8(60 * alpha)});
+            for (const auto& [x, t] : cols) ui.text_face(FontFace::Wide, v.s(12), v.x(44 + col(x)), v.y(kPanelTop + 26), t, with_alpha(kFaint, alpha));
+            if (first_ > 0) ui.text_face(FontFace::Wide, v.s(11), v.x(44 + list_w() - 130), v.y(kPanelTop + 27), "MORE ABOVE", with_alpha(kAmber, alpha));
         };
-        auto line = [&](int i) { ui.fill(LX, v.y(row_rect(i).bottom() - 1), v.s(kListW), v.s(1), with_alpha(kLine, alpha)); };
-        for (int i = first_; i < first_ + shown; ++i) add_hit(44, row_rect(i).y, kListW, kRowH, 100 + i);
+        auto line = [&](int i) { ui.fill(LX, v.y(row_rect(i).bottom() - 1), v.s(list_w()), v.s(1), with_alpha(kLine, alpha)); };
+        for (int i = first_; i < first_ + shown; ++i) add_hit(44, row_rect(i).y, list_w(), kRowH, 100 + i);
         if (first_ + kRows < n)
-            ui.text_face(FontFace::Wide, v.s(11), v.x(44 + kListW - 130), v.y(kPanelTop + list_h + 24), "MORE BELOW", with_alpha(kAmber, alpha));
+            ui.text_face(FontFace::Wide, v.s(11), v.x(44 + list_w() - 130), v.y(kPanelTop + list_h + 24), "MORE BELOW", with_alpha(kAmber, alpha));
         if (tab_ == kRace) {
             head({{24, "RACE"}, {740, "COURSE"}, {950, "FIELD"}, {1100, "LAPS"}});
             for (int i = first_; i < first_ + shown - 1; ++i) line(i);
@@ -1259,7 +1265,7 @@ private:
                 row_text(i, 740, c.next, false, with_alpha(on ? Color{255, 255, 255} : kDim, alpha));
                 row_text(i, 950, std::to_string(c.cars) + " cars", false, with_alpha(kDim, alpha));
                 const UiRect rr = row_rect(i);
-                const float bx = v.x(rr.x + 1100), by = v.y(rr.y + 34), bw = v.s(120);
+                const float bx = v.x(rr.x + col(1100)), by = v.y(rr.y + 34), bw = v.s(120);
                 ui.fill(bx, by, bw, v.s(3), Color{255, 255, 255, u8(36 * alpha)});
                 const float p = c.rounds ? float(c.done) / float(c.rounds) : 0;
                 quad(r, bx, by, bw * p, v.s(3), with_alpha(kRed, alpha), with_alpha(kAmber, alpha), with_alpha(kAmber, alpha), with_alpha(kRed, alpha));
@@ -1294,7 +1300,7 @@ private:
         if (!row_shown(i)) return;
         const View& v = view_;
         const UiRect rr = row_rect(i);
-        float x = v.x(rr.x + 950);
+        float x = v.x(rr.x + col(950));
         const float y = v.y(rr.y + 24);
         for (size_t k = 0; k < classes.size() && k < 2; ++k) x += chip(ui, x, y, classes[k], k == 0, alpha) + v.s(5);
         if (classes.size() > 2) x += chip(ui, x, y, "+" + std::to_string(classes.size() - 2), false, alpha) + v.s(5);
@@ -1306,7 +1312,7 @@ private:
         const UiRect rr = row_rect(i);
         Style st;
         st.em = v.s(24), st.color = with_alpha(kAmber, alpha);
-        label(ui, v.x(rr.x + 1100), v.y(rr.y + 42), s, st);
+        label(ui, v.x(rr.x + col(1100)), v.y(rr.y + 42), s, st);
     }
     void card(Ui& ui, float x, float w, float alpha, const std::string& k, const std::string& title,
               const std::vector<std::pair<std::string, std::string>>& rows, const std::string& button, bool table = false) {

@@ -221,7 +221,13 @@ bool App::init(int argc, char** argv) {
     touch_ui_ = platform::is_mobile() || phone_sim_;
     // Windowless: never shown, never focused, never fullscreen (the picture is the same size as a window's).
     if (windowless_) win_flags = (win_flags & ~SDL_WINDOW_FULLSCREEN) | SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE;
-    window_ = SDL_CreateWindow(edition::kName, phone_sim_ ? 1170 : 1280, phone_sim_ ? 540 : 720, win_flags);
+    int win_w = phone_sim_ ? 1170 : 1280, win_h = phone_sim_ ? 540 : 720;
+    // GT3R_WINDOW_SIZE=<w>x<h>: a windowless run's picture size (checks of other screen shapes, e.g. 2560x1080).
+    if (const char* ws = SDL_getenv("GT3R_WINDOW_SIZE"); windowless_ && ws) {
+        int w = 0, h = 0;
+        if (std::sscanf(ws, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 180 && w <= 7680 && h <= 4320) win_w = w, win_h = h;
+    }
+    window_ = SDL_CreateWindow(edition::kName, win_w, win_h, win_flags);
     if (!window_) {
         LOG_ERROR("Window creation failed: %s", SDL_GetError());
         return false;

@@ -92,6 +92,7 @@ DebugPreset parse_preset(const std::string& s) {
         else if (k == "opitch") p.opitch = float(std::atof(v.c_str()));
         else if (k == "odist") p.odist = float(std::atof(v.c_str()));
         else if (k == "scene") p.scene = v != "0";
+        else if (k == "scene_edit") p.scene_edit = v != "0";
         else if (k == "scene_at") p.scene_at = std::atof(v.c_str());
         else if (k == "scene_cam") p.scene_cam = v;
         else if (k == "scene_pos") p.scene_pos = v;

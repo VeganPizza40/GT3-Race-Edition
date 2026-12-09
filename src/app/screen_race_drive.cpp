@@ -517,6 +517,7 @@ void RaceScreen::update_drive(App& app, double dt) {
         return;
     }
     if (scene_) {
+        if (preset_.scene_edit) update_scene_edit(app, dt);
         update_scene(app, dt);
         return;
     }

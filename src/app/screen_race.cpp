@@ -209,6 +209,7 @@ void RaceScreen::on_event(App& app, const SDL_Event& e) {
         if (stage_ == Stage::Drive) editor_->event(e, editor_scene());
         return;
     }
+    if (scene_ && preset_.scene_edit && scene_edit_event(e)) return; // (the free camera takes the mouse)
     if (stage_ == Stage::Drive) camera_.handle_event(e);
     if (stage_ == Stage::Select) xr_list_.event(e);
     if (quick_ || paused_) menu_pointer_.event(e); // (none while driving)
@@ -277,8 +278,10 @@ void RaceScreen::render(App& app, Ui& ui) {
         ui.footer(ui.touch() ? "Tap to return" : "Press any button to return");
         return;
     }
-    if (stage_ == Stage::Drive) render_drive(app, ui);
-    else if ((from_menu_ || online_) && error_.empty()) render_loading(app, ui);
+    if (stage_ == Stage::Drive) {
+        render_drive(app, ui);
+        if (scene_ && preset_.scene_edit) render_scene_edit(ui);
+    } else if ((from_menu_ || online_) && error_.empty()) render_loading(app, ui);
     else render_select(app, ui);
 }
 

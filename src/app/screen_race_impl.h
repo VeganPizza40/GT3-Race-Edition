@@ -185,6 +185,9 @@ struct DebugPreset {
     // fixed to the player's car (metres from its driver's eye: right, up, back; degrees), without the HUD, while the
     // course's animations (flags, lights, screens) run on.
     bool scene = false;
+    // scene_edit=1: the free camera for framing a scene by hand (screen_race_scene.cpp: keys and mouse move the camera,
+    // its lens and the car; Enter saves the scene's keys).
+    bool scene_edit = false;
     double scene_at = -1;
     std::string scene_cam;
     // scene_pos=<metres along the lap>:<metres left of the centre line>[:<degrees turned left>]: the player's car parked
@@ -931,8 +934,27 @@ private:
     // A home menu scene (DebugPreset::scene): the frozen race, the course's animations running.
     bool scene_ = false;
     sim::VehicleState scene_still_;
+    // The scene's camera (x y z yaw pitch fov roll, scene_cam's) and the car's place (scene_pos's: metres along, metres
+    // left, degrees turned), as the free camera changes them; the car's ride height over the road.
+    float scene_cam_v_[7] = {0, 1.2f, 6, 0, -5, 40, 0};
+    float scene_pos_v_[3] = {0, 0, 0};
+    bool scene_placed_ = false;
+    float scene_ride_ = 0.5f;
+    // The free camera (scene_edit): the keys held last frame (one-shot keys), the readout shown, the last f-number
+    // (depth of field off and on again), the "saved" note's seconds left and text.
+    std::vector<bool> scene_keys_prev_;
+    bool scene_readout_ = true;
+    float scene_last_f_ = 2.8f;
+    float scene_note_t_ = 0;
+    std::string scene_note_;
     void start_scene(App& app);
     void update_scene(App& app, double dt);
+    void place_scene_car();
+    void apply_scene_camera();
+    void update_scene_edit(App& app, double dt);
+    bool scene_edit_event(const SDL_Event& e);
+    void render_scene_edit(Ui& ui);
+    std::string scene_keys() const;
     void start_camera_editor(App& app);
     void update_camera_editor(App& app, double dt);
     void apply_editor_camera();

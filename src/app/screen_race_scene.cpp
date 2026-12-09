@@ -18,28 +18,53 @@ void RaceScreen::start_scene(App& app) {
     warp(app, std::max(0.0, hold + preset_.scene_at));
     scene_still_ = vehicle_->state();
     if (const track::Track* t = track_->runtime(); t && !preset_.scene_pos.empty()) {
-        float s = 0, lat = 0, turn = 0;
-        std::sscanf(preset_.scene_pos.c_str(), "%f:%f:%f", &s, &lat, &turn);
+        std::sscanf(preset_.scene_pos.c_str(), "%f:%f:%f", &scene_pos_v_[0], &scene_pos_v_[1], &scene_pos_v_[2]);
         // The body's height over the road as it stands now (its ride height), kept at the new place.
         const sim::Vec3 was = scene_still_.position;
         const sim::SurfaceHit under = t->probe(was.x, was.z, was.y + 3.0f);
-        const float ride = under.hit ? was.y - under.height : 0.5f;
-        const track::Pose c = t->centre_pose(s);
-        sim::Vec3 p = t->point_at(s, lat);
-        const sim::SurfaceHit h = t->probe(p.x, p.z, p.y + 3.0f);
-        if (h.hit) p.y = h.height;
-        scene_still_.position = {p.x, p.y + ride, p.z};
-        const float yaw = c.yaw + turn * 3.14159265f / 180;
-        scene_still_.orientation = {std::cos(yaw * 0.5f), 0, std::sin(yaw * 0.5f), 0};
-        scene_still_.velocity = {0, 0, 0};
-        LOG_INFO("Scene: the car at %.0f m, %.1f m left, at (%.1f, %.1f, %.1f)", s, lat, p.x, p.y, p.z);
+        scene_ride_ = under.hit ? was.y - under.height : 0.5f;
+        scene_placed_ = true;
+        place_scene_car();
+    } else if (t && preset_.scene_edit) { // (the free camera moves the car from where it stands)
+        scene_pos_v_[0] = track_->distance_of(scene_still_.position);
+        const sim::SurfaceHit under = t->probe(scene_still_.position.x, scene_still_.position.z, scene_still_.position.y + 3.0f);
+        scene_ride_ = under.hit ? scene_still_.position.y - under.height : 0.5f;
     }
     render_state_ = prev_ = scene_still_;
+    if (!preset_.scene_cam.empty())
+        std::sscanf(preset_.scene_cam.c_str(), "%f:%f:%f:%f:%f:%f:%f", &scene_cam_v_[0], &scene_cam_v_[1], &scene_cam_v_[2],
+                    &scene_cam_v_[3], &scene_cam_v_[4], &scene_cam_v_[5], &scene_cam_v_[6]);
+    apply_scene_camera();
+    bind_camera_car(camera_, camera_car_, car_visual_.get());
+    camera_.snap(render_state_);
+    camera_.update(render_state_, vehicle_->setup(), PadState{}, 1.0 / 60.0);
+    preset_.hud = false;
+    silence(app);
+    scene_ = true;
+    LOG_INFO("Scene: the race at %.2f s, camera %s", field_ ? field_->race_time() : race_time_, preset_.scene_cam.c_str());
+}
+
+// The car at scene_pos_v_ (on the road there, facing along it, turned).
+void RaceScreen::place_scene_car() {
+    const track::Track* t = track_->runtime();
+    if (!t) return;
+    const float s = scene_pos_v_[0], lat = scene_pos_v_[1], turn = scene_pos_v_[2];
+    const track::Pose c = t->centre_pose(s);
+    sim::Vec3 p = t->point_at(s, lat);
+    const sim::SurfaceHit h = t->probe(p.x, p.z, p.y + 3.0f);
+    if (h.hit) p.y = h.height;
+    scene_still_.position = {p.x, p.y + scene_ride_, p.z};
+    const float yaw = c.yaw + turn * 3.14159265f / 180;
+    scene_still_.orientation = {std::cos(yaw * 0.5f), 0, std::sin(yaw * 0.5f), 0};
+    scene_still_.velocity = {0, 0, 0};
+    if (!preset_.scene_edit) LOG_INFO("Scene: the car at %.0f m, %.1f m left, at (%.1f, %.1f, %.1f)", s, lat, p.x, p.y, p.z);
+}
+
+// The camera fixed to the car at scene_cam_v_.
+void RaceScreen::apply_scene_camera() {
+    const float* v = scene_cam_v_;
     CustomCamera c;
     c.id = 1, c.name = "Scene", c.mount = CustomCamera::Mount::Body, c.body_roll = 1, c.car = CustomCamera::OwnCar::Shown;
-    float v[7] = {0, 1.2f, 6, 0, -5, 40, 0};
-    if (!preset_.scene_cam.empty())
-        std::sscanf(preset_.scene_cam.c_str(), "%f:%f:%f:%f:%f:%f:%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
     c.offset = {v[0], v[1], v[2]};
     c.yaw = v[3], c.pitch = v[4], c.fov = std::clamp(v[5], CustomCamera::kMinFov, CustomCamera::kMaxFov), c.roll = v[6];
     camera_.set_custom_cameras({c});
@@ -48,13 +73,6 @@ void RaceScreen::start_scene(App& app) {
     camera_.set_intro(false, 1.0f);
     camera_.set_look_back(false);
     camera_.set_look(0, 0);
-    bind_camera_car(camera_, camera_car_, car_visual_.get());
-    camera_.snap(render_state_);
-    camera_.update(render_state_, vehicle_->setup(), PadState{}, 1.0 / 60.0);
-    preset_.hud = false;
-    silence(app);
-    scene_ = true;
-    LOG_INFO("Scene: the race at %.2f s, camera %s", field_ ? field_->race_time() : race_time_, preset_.scene_cam.c_str());
 }
 
 void RaceScreen::update_scene(App&, double dt) {

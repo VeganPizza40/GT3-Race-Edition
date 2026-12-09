@@ -516,6 +516,10 @@ void RaceScreen::update_drive(App& app, double dt) {
         update_camera_editor(app, dt);
         return;
     }
+    if (scene_) {
+        update_scene(app, dt);
+        return;
+    }
     const MenuInput& m = app.menu();
     if (online_ && !online_update(app, dt)) return;
     if (logger_mode_ && update_logger(app, dt)) return;

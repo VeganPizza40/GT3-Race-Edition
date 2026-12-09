@@ -465,6 +465,7 @@ void RaceScreen::begin(App& app) {
     }
     if (preset_.have && !courses_.empty() && !cars_.empty()) start(app);
     if (editor_ && stage_ == Stage::Drive) start_camera_editor(app);
+    if (preset_.scene && !editor_ && stage_ == Stage::Drive) start_scene(app);
     if ((from_menu_ || online_) && stage_ != Stage::Drive) { // (it says why, then back to the menus)
         LOG_WARN("Race: could not start the menu's race: %s", error_.c_str());
         if (error_.empty()) error_ = "The race could not be set up.";

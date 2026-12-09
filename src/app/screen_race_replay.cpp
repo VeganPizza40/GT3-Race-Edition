@@ -687,6 +687,20 @@ void RaceScreen::apply_depth_of_field(render::DrawOptions& o) const {
     // Photo mode: none (its renders' lens makes the photo's depth of field, race::photo_lens); the
     // video export: none (its renders through the replay's lens make it, begin_export_render).
     if (photo_ || export_ || ss_active()) return; // (Super Sampled PS2: its renders' lens too)
+    if (scene_ && preset_.scene_f > 0) { // a home menu scene: a lens of the view's angle, focused on the player's car
+        const render::Vec3 eye = camera_.eye();
+        const float dx = render_state_.position.x - eye.x, dy = render_state_.position.y - eye.y,
+                    dz = render_state_.position.z - eye.z;
+        const float fov = camera_.fovy(); // (radians)
+        render::DrawOptions::DepthOfField& d = o.dof;
+        d.on = true;
+        d.pyramid = dof_pyramid_;
+        d.f_number = preset_.scene_f;
+        d.focal_mm = 12.0f / std::tan(fov / 2); // (35 mm equivalent: 24 mm tall)
+        d.focus = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1.0f);
+        d.far = e.far_clip;
+        return;
+    }
     if (!replay_dof_on()) return;
     render::DrawOptions::DepthOfField& d = o.dof;
     d.on = true;

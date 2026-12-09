@@ -180,6 +180,14 @@ struct DebugPreset {
     int rcam = -1;           // replays (screenshots): this camera mode instead of the replay cameras (2: in-car)
     float lcursor = -1;      // the Analyzer (screenshots): its cursor at this distance (m); lpanel=1: EXPRESSION open
     float oyaw = 0.6f, opitch = 0.25f, odist = 7.0f;
+    // The home menu's scenes (screen_race_scene.cpp): scene=1 freezes the race at scene_at seconds from the start
+    // signal (negative: before it, the field on its grid) and shows it through scene_cam, "x:y:z:yaw:pitch:fov[:roll]"
+    // fixed to the player's car (metres from its driver's eye: right, up, back; degrees), without the HUD, while the
+    // course's animations (flags, lights, screens) run on.
+    bool scene = false;
+    double scene_at = -1;
+    std::string scene_cam;
+    float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };
 
 // The GT3R_RACE debug preset (have = false when the variable is not set).
@@ -902,6 +910,11 @@ private:
     std::unique_ptr<CameraEditor> editor_;
     sim::VehicleState editor_still_; // the frozen moment (render_state_ rocks round it: CameraEditor::rocking)
     double rock_time_ = 0;
+    // A home menu scene (DebugPreset::scene): the frozen race, the course's animations running.
+    bool scene_ = false;
+    sim::VehicleState scene_still_;
+    void start_scene(App& app);
+    void update_scene(App& app, double dt);
     void start_camera_editor(App& app);
     void update_camera_editor(App& app, double dt);
     void apply_editor_camera();

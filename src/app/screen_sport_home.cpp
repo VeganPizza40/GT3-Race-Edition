@@ -24,6 +24,8 @@
 #include "base/config.h"
 #include "base/edition.h"
 #include "base/log.h"
+#include "base/file.h"
+#include "formats/png_reader.h"
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
 #include "game/quick_championship.h"
@@ -960,10 +962,42 @@ private:
     }
 
     // --- drawing ---
+    // A still behind the menu (GT3R_HOME_BG=<png>: framing checks until the recorded scenes play), else none.
+    SDL_Texture* still_ = nullptr;
+    float still_w_ = 0, still_h_ = 0;
+    bool still_tried_ = false;
+    SDL_Texture* still(SDL_Renderer* r) {
+        if (still_tried_) return still_;
+        still_tried_ = true;
+        const char* path = SDL_getenv("GT3R_HOME_BG");
+        if (!path) return nullptr;
+        try {
+            const std::optional<Bytes> bytes = read_host_file(path);
+            if (!bytes) throw std::runtime_error("cannot be read");
+            const PngImage img = decode_png(*bytes);
+            still_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(img.width), int(img.height));
+            if (still_) {
+                SDL_UpdateTexture(still_, nullptr, img.rgba.data(), int(img.width * 4));
+                SDL_SetTextureScaleMode(still_, SDL_SCALEMODE_LINEAR);
+                still_w_ = float(img.width), still_h_ = float(img.height);
+            }
+        } catch (const std::exception& e) {
+            LOG_WARN("Home: background %s: %s", path, e.what());
+        }
+        return still_;
+    }
     void draw_scene(Ui& ui) {
-        // Placeholder until the recorded scenes (step 2): a dark warm gradient with GT3 red at the edges.
         SDL_Renderer* r = ui.renderer();
         const float W = ui.width(), H = ui.height();
+        if (SDL_Texture* t = still(r)) { // covering the window, cropped to its shape; darker under the bars
+            const float k = std::max(W / still_w_, H / still_h_);
+            const SDL_FRect d{(W - still_w_ * k) / 2, (H - still_h_ * k) / 2, still_w_ * k, still_h_ * k};
+            SDL_RenderTexture(r, t, nullptr, &d);
+            quad(r, 0, 0, W, H * 0.22f, Color{0, 0, 0, 130}, Color{0, 0, 0, 130}, Color{0, 0, 0, 0}, Color{0, 0, 0, 0});
+            quad(r, 0, H * 0.62f, W, H * 0.38f, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 170}, Color{0, 0, 0, 170});
+            return;
+        }
+        // Placeholder until the recorded scenes (step 2): a dark warm gradient with GT3 red at the edges.
         quad(r, 0, 0, W, H, Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         quad(r, 0, 0, W * 0.45f, H, Color{120, 30, 6, 70}, Color{120, 30, 6, 0}, Color{120, 30, 6, 0}, Color{120, 30, 6, 50});
         quad(r, W * 0.6f, 0, W * 0.4f, H, Color{120, 30, 6, 0}, Color{120, 30, 6, 40}, Color{120, 30, 6, 30}, Color{120, 30, 6, 0});

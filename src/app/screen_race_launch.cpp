@@ -89,6 +89,10 @@ DebugPreset read_preset() {
         else if (k == "oyaw") p.oyaw = float(std::atof(v.c_str()));
         else if (k == "opitch") p.opitch = float(std::atof(v.c_str()));
         else if (k == "odist") p.odist = float(std::atof(v.c_str()));
+        else if (k == "scene") p.scene = v != "0";
+        else if (k == "scene_at") p.scene_at = std::atof(v.c_str());
+        else if (k == "scene_cam") p.scene_cam = v;
+        else if (k == "scene_f") p.scene_f = float(std::atof(v.c_str()));
     }
     return p;
 }

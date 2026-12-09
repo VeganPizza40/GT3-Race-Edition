@@ -16,11 +16,13 @@
 namespace gt3r::race_screen {
 
 DebugPreset read_preset() {
-    DebugPreset p;
     const char* env = SDL_getenv("GT3R_RACE");
-    if (!env) return p;
+    return env ? parse_preset(env) : DebugPreset{};
+}
+
+DebugPreset parse_preset(const std::string& s) {
+    DebugPreset p;
     p.have = true;
-    std::string s = env;
     size_t pos = 0;
     while (pos < s.size()) {
         size_t end = s.find(',', pos);
@@ -94,6 +96,7 @@ DebugPreset read_preset() {
         else if (k == "scene_cam") p.scene_cam = v;
         else if (k == "scene_pos") p.scene_pos = v;
         else if (k == "scene_lights") p.scene_lights = float(std::atof(v.c_str()));
+        else if (k == "scene_loop") p.scene_loop = std::atof(v.c_str());
         else if (k == "scene_focus") p.scene_focus = float(std::atof(v.c_str()));
         else if (k == "scene_f") p.scene_f = float(std::atof(v.c_str()));
     }

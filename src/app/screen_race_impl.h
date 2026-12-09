@@ -191,12 +191,14 @@ struct DebugPreset {
     // there instead (on the road, facing along it), for scenes away from the grid.
     std::string scene_pos;
     float scene_lights = 0; // scene_lights=<0..1>: the car's lamps lit at least this much (with tod=<hour>: their glows load)
-    float scene_focus = 0; // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
+    float scene_focus = 0;
+    double scene_loop = 0; // scene_loop=<seconds>: the recorded loop's length (0: from the animations) // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
     float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };
 
 // The GT3R_RACE debug preset (have = false when the variable is not set).
 DebugPreset read_preset();
+DebugPreset parse_preset(const std::string& keys); // GT3R_RACE's form
 
 // The course file of a course label (any region's folder), or "".
 std::string course_path(const Vfs& vfs, const std::string& label);
@@ -248,6 +250,13 @@ float hud_top_speed_kmh(const CarSetup& c);
 class RaceScreen : public Screen {
 public:
     RaceScreen() : preset_(read_preset()) {}
+    explicit RaceScreen(DebugPreset p) : preset_(std::move(p)) {}
+    // A home menu scene (screen_race_scene.cpp): frozen and showing, and its last picture read back.
+    bool scene_ready() const { return scene_; }
+    // The cycles a scene's picture may loop in (s), shortest first: scene_loop alone when given, else each running
+    // CLUT animation's, and the shortest they all repeat in when that is under 12 s.
+    std::vector<double> scene_loop_candidates() const;
+    bool read_scene_picture(std::vector<u32>& rgba, int& w, int& h) { return view_ && view_->read_picture(rgba, w, h); }
     explicit RaceScreen(MenuLaunch l);
     // Online battle (docs/dev/ONLINE.md): the session's race; leaving returns to the lobby.
     explicit RaceScreen(const OnlineLaunch& l);

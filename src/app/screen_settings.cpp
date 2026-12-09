@@ -644,6 +644,17 @@ private:
                    app.limit_60fps(), [a](bool v) { a->set_limit_60fps(v); });
         toggle("FPS counter", "Show the frames drawn per second in a corner of the screen.", app.show_fps(),
                [a](bool v) { a->set_show_fps(v); });
+        if (edition::kSportHome) { // [video] menu_background (app/home_scene.h)
+            const bool live = cfg.get("video", "menu_background").value_or("recorded") == "live";
+            choice("Menu background",
+                   "The home menu's moving scene. Recorded: made once on this computer, then played back, almost "
+                   "no work for the GPU. Live: drawn by the 3D engine every frame, as in a race. Turn on the FPS "
+                   "counter to compare.",
+                   {"Recorded", "Live"}, live ? 1 : 0, [a](int i) {
+                       a->config().set("video", "menu_background", i == 1 ? "live" : "recorded");
+                       a->save_config();
+                   });
+        }
 
         // The levels this GPU offers (Mali: off, 4x, 8x), the one in use selected.
         const std::vector<int> levels = app.gpu() ? app.gpu()->msaa_levels() : std::vector<int>{1, 2, 4, 8};

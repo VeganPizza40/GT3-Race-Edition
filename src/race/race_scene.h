@@ -84,6 +84,7 @@ public:
     void restart_animations(float countdown);
     // Advances them (seconds of race steps: 1/60 each; not while paused).
     void animate(float seconds);
+    void clut_periods(std::vector<float>& out) const { cluts_.periods(out); } // (ClutAnimations::periods)
     // Uploads what changed since the last call (once per drawn frame).
     void upload_animations();
     // Their state (ours: photo mode draws them at other times, then puts this back).

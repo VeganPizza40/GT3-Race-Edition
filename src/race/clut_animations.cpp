@@ -1,5 +1,6 @@
 #include "race/clut_animations.h"
 
+#include <cmath>
 namespace gt3r::race {
 
 void ClutAnimations::add(render::GpuModel* model, std::vector<gtm1::ClutSet>&& sets) {
@@ -17,6 +18,21 @@ void ClutAnimations::restart(float countdown) {
 void ClutAnimations::animate(float seconds) {
     for (Model& m : models_)
         for (gtm1::ClutSet& s : m.sets) s.textures.player().update(seconds);
+}
+
+void ClutAnimations::periods(std::vector<float>& out) const {
+    for (const Model& m : models_)
+        for (const gtm1::ClutSet& s : m.sets)
+            for (const Tex1::ClutAnimation& a : s.textures.player().animations()) {
+                if (a.group != 0 || a.mode > 1 || a.frames.size() < 2) continue;
+                float sum = 0;
+                bool held = false;
+                for (const Tex1::ClutAnimation::Frame& f : a.frames) held = held || f.seconds < 0, sum += std::abs(f.seconds);
+                if (held || sum <= 0) continue;
+                // A ping-pong passes its end frames once a cycle and the others twice.
+                if (a.mode == 1) sum = 2 * sum - std::abs(a.frames.front().seconds) - std::abs(a.frames.back().seconds);
+                out.push_back(sum);
+            }
 }
 
 std::vector<ClutPlayer> ClutAnimations::state() const {

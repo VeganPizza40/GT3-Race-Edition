@@ -184,6 +184,7 @@ public:
     void apply_render_scale();
 
     void push(std::unique_ptr<Screen> s) { pending_.push_back(std::move(s)); }
+    bool pushing() const { return !pending_.empty(); } // a screen goes on top after this update
     void pop() { ++pops_; }
     void quit() { quit_ = true; }
     void save_config();
@@ -408,6 +409,20 @@ std::unique_ptr<Screen> make_jukebox_screen();
 std::unique_ptr<Screen> make_quick_race_screen(const std::string& request);
 // Race Edition's home menu (app/screen_sport_home.cpp): replaces the hub.
 std::unique_ptr<Screen> make_sport_home_screen();
+// A home menu scene (race screen, GT3R_RACE keys with scene=1) hosted by a menu: it updates and draws it behind
+// itself; ready once the scene stands, and its last 3D picture read back (top row first, alpha 255).
+class HostedScene {
+public:
+    virtual ~HostedScene() = default;
+    virtual void update(App& app, double dt) = 0;
+    virtual void render(App& app, Ui& ui) = 0;
+    virtual bool ready() const = 0;
+    virtual bool read_picture(std::vector<u32>& rgba, int& w, int& h) = 0;
+    // The cycles the picture may loop in (s), to try shortest first: its course's animations' (scene_loop alone when
+    // given); empty when nothing animates.
+    virtual std::vector<double> loop_candidates() const = 0;
+};
+std::unique_ptr<HostedScene> make_hosted_scene(const std::string& keys);
 std::unique_ptr<Screen> make_mods_screen();
 std::unique_ptr<Screen> make_new_livery_screen(); // a livery template for a car, into a mod (app/screen_new_livery.cpp)
 // Settings; `tab` picks the first page shown (SettingsTab order: 0 General .. 7 Disc & saves).

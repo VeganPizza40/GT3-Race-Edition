@@ -14,6 +14,7 @@
 // Phase 6: course scenes recorded on the player's machine, or live) is a dark red gradient for now.
 
 #include "app/app.h"
+#include "app/home_scene.h"
 #include "app/online_pickers.h"
 #include "app/opponent_grid.h"
 #include "app/screen_registry.h"
@@ -477,9 +478,21 @@ public:
         const int h = hit(pe.x, pe.y);
         if (h < 0) return;
         tap(app, h);
+        if (app.pushing()) scene_.release(app); // (another screen opened: the live scene goes)
     }
 
     void update(App& app, double dt_d) override {
+        struct Leaving { // another screen pushed: the live scene goes (its race's memory, the other's to use)
+            App& app;
+            HomeScene& scene;
+            ~Leaving() {
+                if (app.pushing()) scene.release(app);
+            }
+        } leaving{app, scene_};
+        scene_.update(app, dt_d,
+                      app.config().get("video", "menu_background").value_or("recorded") == "live" ? HomeScene::Mode::Live
+                                                                                                  : HomeScene::Mode::Recorded,
+                      aspect_);
         const float dt = std::min(float(dt_d), 1.0f / 20);
         const u64 now = SDL_GetTicks();
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
@@ -529,8 +542,9 @@ public:
         slash_ += dt;
     }
 
-    void render(App&, Ui& ui) override {
+    void render(App& app, Ui& ui) override {
         SDL_Renderer* r = ui.renderer();
+        aspect_ = ui.width() / ui.height();
         g_pixel = 1.0f / ui_font::pixels_per_unit(r);
         // The design fills the window's shorter way; the longer way's extra (ex_ across on 21:9, ey_ down on
         // 16:10 and 4:3) goes between what is anchored left or top and what is anchored right or bottom.
@@ -542,7 +556,7 @@ public:
         const View& v = view_;
         hits_.clear();
 
-        draw_scene(ui);
+        draw_scene(app, ui);
         const float open = std::clamp(open_t_.x, 0.0f, 1.0f);
         if (open > 0.01f) ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(115 * open)});
 
@@ -986,13 +1000,25 @@ private:
         }
         return still_;
     }
-    void draw_scene(Ui& ui) {
+    // The background scenes (home_scene.h): Tokyo R246, the C-West RAZO Silvia parked by the wall under the 200 m board's
+    // flashing arrows, seen low over its right rear quarter, its lamps lit.
+    HomeScene scene_{"r246_razo",
+                     "course=akasaka,car=razo_silvia_01,music=0,scene=1,scene_pos=3830:3.8,scene_f=1.5,scene_focus=2.4,"
+                     "scene_lights=1,tod=13,scene_cam=1.15:-0.4:3.2:-6.5:2.7:55:-4"};
+    float aspect_ = 16.0f / 9.0f;
+    void draw_scene(App& app, Ui& ui) {
         SDL_Renderer* r = ui.renderer();
         const float W = ui.width(), H = ui.height();
-        if (SDL_Texture* t = still(r)) { // covering the window, cropped to its shape; darker under the bars
+        bool shown = false;
+        if (SDL_Texture* t = still(r)) { // (tests: GT3R_HOME_BG) covering the window, cropped to its shape
             const float k = std::max(W / still_w_, H / still_h_);
             const SDL_FRect d{(W - still_w_ * k) / 2, (H - still_h_ * k) / 2, still_w_ * k, still_h_ * k};
             SDL_RenderTexture(r, t, nullptr, &d);
+            shown = true;
+        } else {
+            shown = scene_.draw(app, ui);
+        }
+        if (shown) { // darker under the bars
             quad(r, 0, 0, W, H * 0.22f, Color{0, 0, 0, 130}, Color{0, 0, 0, 130}, Color{0, 0, 0, 0}, Color{0, 0, 0, 0});
             quad(r, 0, H * 0.62f, W, H * 0.38f, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 170}, Color{0, 0, 0, 170});
             return;

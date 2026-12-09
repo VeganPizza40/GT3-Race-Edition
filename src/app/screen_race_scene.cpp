@@ -6,6 +6,8 @@
 
 #include "app/screen_race_impl.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace gt3r::race_screen {
@@ -64,4 +66,51 @@ void RaceScreen::update_scene(App&, double dt) {
     camera_.update(render_state_, vehicle_->setup(), PadState{}, dt);
 }
 
+std::vector<double> RaceScreen::scene_loop_candidates() const {
+    if (preset_.scene_loop > 0) return {preset_.scene_loop};
+    std::vector<float> p;
+    if (course_scene_) course_scene_->clut_periods(p);
+    wet_.clut_animations().periods(p);
+    billboards_.clut_animations().periods(p);
+    std::vector<double> out;
+    for (float q : p)
+        if (std::none_of(out.begin(), out.end(), [&](double o) { return std::abs(o - q) < 1e-4; })) out.push_back(q);
+    if (out.empty()) return out;
+    // The shortest multiple of the longest cycle every other one divides (to a frame's rounding, 1/120 s).
+    const double longest = *std::max_element(out.begin(), out.end());
+    for (int k = 2; longest * k <= 12.0; ++k) {
+        const double t = longest * k;
+        if (std::all_of(p.begin(), p.end(), [&](float q) { return std::abs(t - std::round(t / q) * q) < 1.0 / 120; })) {
+            out.push_back(t);
+            break;
+        }
+    }
+    std::sort(out.begin(), out.end());
+    std::string list;
+    for (double q : out) list += (list.empty() ? "" : ", ") + std::to_string(q);
+    LOG_INFO("Scene: %zu animations; the loops to try (s): %s", p.size(), list.c_str());
+    return out;
+}
+
+namespace {
+class Hosted final : public HostedScene {
+public:
+    explicit Hosted(const std::string& keys) : race_(parse_preset(keys)) {}
+    void update(App& app, double dt) override { race_.update(app, dt); }
+    void render(App& app, Ui& ui) override { race_.render(app, ui); }
+    bool ready() const override { return race_.scene_ready(); }
+    bool read_picture(std::vector<u32>& rgba, int& w, int& h) override { return race_.read_scene_picture(rgba, w, h); }
+    std::vector<double> loop_candidates() const override { return race_.scene_loop_candidates(); }
+
+private:
+    RaceScreen race_;
+};
+} // namespace
+
 } // namespace gt3r::race_screen
+
+namespace gt3r {
+std::unique_ptr<HostedScene> make_hosted_scene(const std::string& keys) {
+    return std::make_unique<race_screen::Hosted>(keys);
+}
+} // namespace gt3r

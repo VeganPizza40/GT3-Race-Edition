@@ -22,6 +22,9 @@ public:
     // A run's start; `countdown` seconds of start hold (0 without one).
     void restart(float countdown);
     void animate(float seconds);
+    // Ours (the home menu's recorded scenes): each running animation's cycle in seconds (loops and ping-pongs of
+    // group 0 without holds; the start signal and one-shot animations have none), appended to `out`.
+    void periods(std::vector<float>& out) const;
     // Uploads the textures recoloured since the last call.
     void upload();
     // Every animation's state (ours: photo mode puts it back after drawing other times; the next

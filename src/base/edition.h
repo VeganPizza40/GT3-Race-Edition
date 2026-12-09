@@ -25,7 +25,9 @@ inline constexpr const char* kTitleBar = "GT3 RACE EDITION"; // the home menu's 
 //   movies        the game's movies
 //   saveeditor    the GT Mode save
 inline constexpr bool kGameEvents = false; // Quick race lists the game's own events (GT Mode, licences, arcade)
-inline constexpr bool kGameStart = false; // the opening movie and GT3's title menu at startup
+inline constexpr bool kGameStart = false;
+// The car picker's arcade classes page (and the arcade versions of cars only it lists): off, the race classes instead.
+inline constexpr bool kArcadeClasses = false; // the opening movie and GT3's title menu at startup
 inline bool hidden_screen(const char* id) {
     for (const char* h : {"boot", "online", "eventcreator", "movies", "saveeditor"})
         if (std::strcmp(id, h) == 0) return true;

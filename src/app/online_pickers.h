@@ -28,6 +28,7 @@
 #include "app/menu_widgets.h"
 #include "app/online_lobby.h"
 #include "app/ui.h"
+#include "base/edition.h"
 #include "base/bytes.h"
 
 #include <SDL3/SDL_gpu.h>
@@ -223,7 +224,7 @@ private:
     bool has_classes_ = false; // a car in a class list: the class page is offered
     bool has_race_ = false;    // a car with a Race Edition class: its class and theme pages are offered
     bool offered(int view) const {
-        return view == kMakers || (view == kClasses ? has_classes_ : view < kViews && has_race_);
+        return view == kMakers || (view == kClasses ? has_classes_ && edition::kArcadeClasses : view < kViews && has_race_);
     }
     void step_view(int d); // the next page offered (d: +1 / -1)
     void build_race_groups(const std::function<bool(size_t)>& listed);

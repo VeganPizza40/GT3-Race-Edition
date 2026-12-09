@@ -1332,8 +1332,20 @@ void CarPicker::render_cars(App& app, Ui& ui) {
             y += 27;
         };
         char buf[64];
-        if (!c.arcade.empty()) spec("Class", std::string(game::arcade_class_name(c.arcade_class)) + ", arcade car");
-        else spec("Class", c.class_text);
+        // Race Edition: the car's race class and theme (game/race_classes.h); a car without them, GT3's class.
+        const game::CarClassEntry* rce = c.arcade.empty() && c.garage < 0 ? game::race_classes().car(c.label) : nullptr;
+        if (rce) {
+            const game::RaceClasses& rc = game::race_classes();
+            const game::RaceClass* k = rc.find_class(rce->class_id);
+            const game::RaceTheme* t = rc.find_theme(rce->theme_id);
+            const game::RaceClass* series = t ? nullptr : rc.find_class(rce->theme_id);
+            spec("Class", k ? k->name : rce->class_id);
+            spec("Theme", t ? t->name : series ? series->name : rce->theme_id);
+        } else if (!c.arcade.empty()) {
+            spec("Class", std::string(game::arcade_class_name(c.arcade_class)) + ", arcade car");
+        } else {
+            spec("Class", c.class_text);
+        }
         if (sm.year) spec("Year", std::to_string(sm.year));
         spec("Drive", ascii(sm.drive));
         // Power as the game's menus show it: a garage car's computed peak (parts and

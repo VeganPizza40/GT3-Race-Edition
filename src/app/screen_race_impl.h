@@ -190,6 +190,7 @@ struct DebugPreset {
     // scene_pos=<metres along the lap>:<metres left of the centre line>[:<degrees turned left>]: the player's car parked
     // there instead (on the road, facing along it), for scenes away from the grid.
     std::string scene_pos;
+    float scene_focus = 0; // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
     float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };
 

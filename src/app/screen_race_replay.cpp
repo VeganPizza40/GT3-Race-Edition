@@ -697,7 +697,7 @@ void RaceScreen::apply_depth_of_field(render::DrawOptions& o) const {
         d.pyramid = dof_pyramid_;
         d.f_number = preset_.scene_f;
         d.focal_mm = 12.0f / std::tan(fov / 2); // (35 mm equivalent: 24 mm tall)
-        d.focus = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1.0f);
+        d.focus = preset_.scene_focus > 0 ? preset_.scene_focus : std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1.0f);
         d.far = e.far_clip;
         return;
     }

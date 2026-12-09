@@ -220,7 +220,7 @@ class QuickRaceScreen : public Screen {
 public:
     QuickRaceScreen() : script_(read_script()) {}
     // Opened from the home menu on one race or championship (a GT3R_QUICKRACE-style request).
-    explicit QuickRaceScreen(const std::string& request) : script_(read_script(request.c_str())) {}
+    explicit QuickRaceScreen(const std::string& request) : script_(read_script(request.c_str())), from_home_(true) {}
 
     void update(App& app, double dt) override {
         frame_dt_ = float(dt);
@@ -420,6 +420,10 @@ private:
         } else {
             page_ = Page::Events;
             center_row();
+        }
+        if (from_home_ && page_ == Page::Events) { // (opened from the home menu: back to it, not to the old race list)
+            app.save_config();
+            app.pop();
         }
     }
 
@@ -3866,6 +3870,7 @@ private:
     }
 
     Script script_;
+    bool from_home_ = false; // opened from the home menu on one race or championship: leaving it goes back there
     bool init_ = false, in_race_ = false;
     std::string error_, last_result_;
     data::CarDatabase db_;

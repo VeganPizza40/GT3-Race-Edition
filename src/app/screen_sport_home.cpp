@@ -916,12 +916,18 @@ private:
         const bool themes = multi && cfg.get(section, "multi_by").value_or("class") == "theme";
         const std::string mine = game::group_key(cfg.get(section, "car").value_or(""), themes);
         if (!mine.empty()) r.classes.push_back(game::group_name(mine));
-        if (multi)
-            for (int k = 1; k <= 4; ++k) {
-                const std::string g = cfg.get(section, (themes ? "theme" : "class") + std::to_string(k)).value_or("");
+        if (multi && !mine.empty()) { // (as the Classes page has them: the player's group takes my_slot when no slot has it)
+            std::array<std::string, 4> slot{};
+            for (int k = 0; k < 4; ++k) {
+                const std::string g = cfg.get(section, (themes ? "theme" : "class") + std::to_string(k + 1)).value_or("");
                 const bool known = themes ? game::is_theme_key(g) : game::race_classes().find_class(g) != nullptr;
-                if (known && g != mine) r.classes.push_back(game::group_name(g));
+                if (known && std::find(slot.begin(), slot.end(), g) == slot.end()) slot[size_t(k)] = g;
             }
+            if (std::find(slot.begin(), slot.end(), mine) == slot.end())
+                slot[size_t(std::clamp(std::atoi(cfg.get(section, "my_slot").value_or("0").c_str()), 0, 3))] = mine;
+            for (const std::string& g : slot)
+                if (!g.empty() && g != mine) r.classes.push_back(game::group_name(g));
+        }
         return r;
     }
     void read_data(App& app) {
@@ -1564,8 +1570,9 @@ private:
         const UiRect rr = row_rect(i);
         float x = v.x(rr.x + col(950));
         const float y = v.y(rr.y + 24);
-        for (size_t k = 0; k < classes.size() && k < 2; ++k) x += chip(ui, x, y, classes[k], k == 0, alpha) + v.s(5);
-        if (classes.size() > 2) x += chip(ui, x, y, "+" + std::to_string(classes.size() - 2), false, alpha) + v.s(5);
+        // (the player's class, then "+N" for a multiclass race's others: two names overran the laps column)
+        if (!classes.empty()) x += chip(ui, x, y, classes[0], true, alpha) + v.s(5);
+        if (classes.size() > 1) x += chip(ui, x, y, "+" + std::to_string(classes.size() - 1), false, alpha) + v.s(5);
         ui.text_face(FontFace::Title, v.s(19), x + v.s(2), v.y(rr.y + 41), "x" + std::to_string(cars), with_alpha(kInk, alpha));
     }
     void laps(Ui& ui, int i, const std::string& s, float alpha) {

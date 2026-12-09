@@ -14,7 +14,25 @@ void RaceScreen::start_scene(App& app) {
     // The moment: scene_at from the start signal (a standing start's hold counted), never before the race begins.
     const double hold = field_ ? std::max(0.0, -field_->race_time()) : std::max(0.0, tt_hold_);
     warp(app, std::max(0.0, hold + preset_.scene_at));
-    render_state_ = prev_ = scene_still_ = vehicle_->state();
+    scene_still_ = vehicle_->state();
+    if (const track::Track* t = track_->runtime(); t && !preset_.scene_pos.empty()) {
+        float s = 0, lat = 0, turn = 0;
+        std::sscanf(preset_.scene_pos.c_str(), "%f:%f:%f", &s, &lat, &turn);
+        // The body's height over the road as it stands now (its ride height), kept at the new place.
+        const sim::Vec3 was = scene_still_.position;
+        const sim::SurfaceHit under = t->probe(was.x, was.z, was.y + 3.0f);
+        const float ride = under.hit ? was.y - under.height : 0.5f;
+        const track::Pose c = t->centre_pose(s);
+        sim::Vec3 p = t->point_at(s, lat);
+        const sim::SurfaceHit h = t->probe(p.x, p.z, p.y + 3.0f);
+        if (h.hit) p.y = h.height;
+        scene_still_.position = {p.x, p.y + ride, p.z};
+        const float yaw = c.yaw + turn * 3.14159265f / 180;
+        scene_still_.orientation = {std::cos(yaw * 0.5f), 0, std::sin(yaw * 0.5f), 0};
+        scene_still_.velocity = {0, 0, 0};
+        LOG_INFO("Scene: the car at %.0f m, %.1f m left, at (%.1f, %.1f, %.1f)", s, lat, p.x, p.y, p.z);
+    }
+    render_state_ = prev_ = scene_still_;
     CustomCamera c;
     c.id = 1, c.name = "Scene", c.mount = CustomCamera::Mount::Body, c.body_roll = 1, c.car = CustomCamera::OwnCar::Shown;
     float v[7] = {0, 1.2f, 6, 0, -5, 40, 0};

@@ -260,7 +260,7 @@ struct Style {
     FontFace face = FontFace::Heavy; // Barlow Condensed ExtraBold Italic: already slanted and heavy
     float em = 20;
     Color color = kInk;
-    bool oblique = true, outline = true, shadow = true, heavy = true;
+    bool oblique = true, outline = false, shadow = true, heavy = true; // (no outline: the mockup's is under the fill, hidden)
     float scale = 1, rot = 0;
 };
 float text_w(const Style& st, std::string_view s) { return ui_font::width(st.face, st.em, s) * st.scale; }

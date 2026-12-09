@@ -141,6 +141,16 @@ void RaceScreen::update(App& app, double dt) {
             }
         return;
     }
+    // Race Edition's weekend: practice starts by itself from the race menu; a timed session ends after its flag.
+    if (std::exchange(session_over_, false) && free_run_) {
+        end_free_run(app);
+        return;
+    }
+    if (auto_practice_ && prerace_ && quick_ && !free_run_) {
+        auto_practice_ = false;
+        start_free_run(app);
+        return;
+    }
     // A video exporting: the replay waits while each frame is built, then steps exactly its
     // frame's ticks, one update a tick, each tick's sound captured after it
     // (screen_race_export.cpp).

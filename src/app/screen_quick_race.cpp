@@ -227,7 +227,8 @@ public:
                     end_naming(app, r == TextKeyboard::Result::Done);
             return;
         }
-        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes)
+        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes ||
+            page_ == Page::Weekend)
             pointer_actions(app);
         if (naming_) return;
         if (page_ == Page::Cars) update_cars(app);
@@ -235,6 +236,7 @@ public:
         else if (page_ == Page::Custom) update_custom(app);
         else if (page_ == Page::Tires) update_tires(app);
         else if (page_ == Page::Classes) update_classes(app);
+        else if (page_ == Page::Weekend) update_weekend(app);
         else if (page_ == Page::Setup) update_setup(app);
         else update_events(app);
     }
@@ -284,15 +286,17 @@ public:
         if (page_ == Page::Custom) render_custom(app, ui);
         else if (page_ == Page::Tires) render_tires(app, ui);
         else if (page_ == Page::Classes) render_classes(app, ui);
+        else if (page_ == Page::Weekend) render_weekend(app, ui);
         else if (page_ == Page::Setup) render_setup(app, ui);
         else render_events(app, ui);
         if (naming_) render_naming(ui);
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend };
     int tires_sel_ = 0; // the Tyres page's row
     int classes_sel_ = 0; // the Classes page's row (Race Edition)
+    int weekend_sel_ = 0; // the Weekend page's row (Race Edition)
     enum class Row { Car, Colour, Gearbox, Level, Course, Start };
 
     static constexpr float kListY = 26, kRowH = 16, kListW = 318;
@@ -332,7 +336,7 @@ private:
             return;
         }
         int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
-                 : page_ == Page::Classes ? classes_sel_ : custom_sel_;
+                 : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : custom_sel_;
         const int row = h->arg, id = h->id;
         const bool focused = sel == row;
         if (!focused) sel = row, delete_armed_ = false;
@@ -352,12 +356,14 @@ private:
         else if (page_ == Page::Setup) setup_action(app, setup_rows()[size_t(row)], h, cross);
         else if (page_ == Page::Tires) tires_action(app, row, h, cross);
         else if (page_ == Page::Classes) classes_action(app, row, h, cross);
+        else if (page_ == Page::Weekend) weekend_action(app, row, h, cross);
         else custom_action(app, custom_rows()[size_t(row)], h, cross);
     }
 
     void confirm(App& app) {
         if (page_ == Page::Events) choose_row(app);
-        else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_ : custom_sel_, 0, true);
+        else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_
+                      : page_ == Page::Weekend ? weekend_sel_ : custom_sel_, 0, true);
     }
 
     void go_back(App& app) {
@@ -367,7 +373,7 @@ private:
             return;
         }
         picker_sound(app, "cancel");
-        if (page_ == Page::Tires || page_ == Page::Classes) {
+        if (page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend) {
             page_ = Page::Custom;
         } else if (page_ == Page::Custom) {
             leave_custom(app);
@@ -1170,6 +1176,8 @@ private:
             if (oc == kOpponentCarKeys[k]) custom_.opponent_cars = k;
         custom_.bop = cfg.get(section, "bop").value_or("on") != "off";
         custom_.multiclass = cfg.get(section, "multiclass").value_or("off") == "on";
+        custom_.practice_minutes = std::clamp(std::atoi(cfg.get(section, "practice_minutes").value_or("0").c_str()), 0, 120);
+        custom_.qualifying_minutes = std::clamp(std::atoi(cfg.get(section, "qualifying_minutes").value_or("0").c_str()), 0, 120);
         for (int k = 0; k < 3; ++k) custom_.more_classes[size_t(k)] = cfg.get(section, "class" + std::to_string(k + 2)).value_or("");
         any_lineup_.reset();
         grid_.read(cfg, section);
@@ -1192,6 +1200,8 @@ private:
         cfg.set(section, "opponent_cars", kOpponentCarKeys[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]);
         cfg.set(section, "bop", custom_.bop ? "on" : "off");
         cfg.set(section, "multiclass", custom_.multiclass ? "on" : "off");
+        cfg.set(section, "practice_minutes", std::to_string(custom_.practice_minutes));
+        cfg.set(section, "qualifying_minutes", std::to_string(custom_.qualifying_minutes));
         for (int k = 0; k < 3; ++k) cfg.set(section, "class" + std::to_string(k + 2), custom_.more_classes[size_t(k)]);
         grid_.write(cfg, section);
     }
@@ -1661,7 +1671,12 @@ private:
             tires_sel_ = 0;
             picker_sound(app, "ok");
             return;
-        case CRow::Qualifying: custom_.qualifying = !custom_.qualifying; break;
+        case CRow::Qualifying: // the Weekend page
+            if (!cross) return;
+            page_ = Page::Weekend;
+            weekend_sel_ = 0;
+            picker_sound(app, "ok");
+            return;
         case CRow::Grid:
             if (const int who = grid_.action(row.grid, h, cross); who == OpponentGrid::kPlayer) {
                 open_car_page(app, kCustomCar, custom_.car, custom_.paint);
@@ -1917,6 +1932,88 @@ private:
         footer_actions(ui, hint, {{"{Cross}: change", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
     }
 
+    // --- the Weekend page (Race Edition): practice and qualifying before the race (screen_race_weekend.cpp) --------------
+
+    static constexpr int kPracticeMinutes[] = {0, 5, 10, 15, 20, 30, 45, 60};
+    static constexpr int kQualifyingMinutes[] = {-1, 0, 5, 10, 15, 20, 30}; // (-1 off, 0 untimed)
+    static constexpr int kWeekendRows = 2;
+    std::string weekend_summary() const {
+        if (dirt_course(custom_.course)) return "Race only (dirt)";
+        std::string p = custom_.practice_minutes ? "P " + std::to_string(custom_.practice_minutes) + "'" : "";
+        std::string q = !custom_.qualifying ? "" : custom_.qualifying_minutes ? "Q " + std::to_string(custom_.qualifying_minutes) + "'" : "Q";
+        if (p.empty() && q.empty()) return "Race only";
+        return p + (p.empty() || q.empty() ? "" : " + ") + q + " + Race";
+    }
+    std::string weekend_value(int i) const {
+        if (i == 0) return custom_.practice_minutes ? std::to_string(custom_.practice_minutes) + " minutes" : "Off";
+        if (!custom_.qualifying) return "Off";
+        return custom_.qualifying_minutes ? std::to_string(custom_.qualifying_minutes) + " minutes" : "Untimed (GT3's)";
+    }
+    void weekend_action(App& app, int i, int h, bool cross) {
+        if (!h && !cross) return;
+        if (dirt_course(custom_.course)) {
+            picker_sound(app, "cancel");
+            return;
+        }
+        const int d = h < 0 ? -1 : 1;
+        if (i == 0) {
+            const int n = int(std::size(kPracticeMinutes));
+            int at = 0;
+            for (int k = 0; k < n; ++k)
+                if (kPracticeMinutes[k] == custom_.practice_minutes) at = k;
+            custom_.practice_minutes = kPracticeMinutes[(at + d + n) % n];
+        } else {
+            const int n = int(std::size(kQualifyingMinutes)), cur = custom_.qualifying ? custom_.qualifying_minutes : -1;
+            int at = 0;
+            for (int k = 0; k < n; ++k)
+                if (kQualifyingMinutes[k] == cur) at = k;
+            const int v = kQualifyingMinutes[(at + d + n) % n];
+            custom_.qualifying = v >= 0, custom_.qualifying_minutes = std::max(v, 0);
+        }
+        picker_sound(app, "cursor");
+        remember(app);
+    }
+    void update_weekend(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            go_back(app);
+            return;
+        }
+        if (int v = m.vertical()) {
+            weekend_sel_ = (weekend_sel_ + v + kWeekendRows) % kWeekendRows;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) weekend_action(app, weekend_sel_, h, m.pressed(PadButton::Cross));
+    }
+    void render_weekend(App& app, Ui& ui) {
+        (void)app;
+        ui.header("QUICK RACE", saved_name_.empty() ? "Custom race: Weekend" : "Custom race: " + saved_name_ + ": Weekend");
+        const bool dirt = dirt_course(custom_.course);
+        ui.text(kTiresX + 8, kTiresY + 6, dirt ? "GT3 has no practice on dirt: race only" : "The sessions before the race, in order:",
+                colors::kDim);
+        static const char* const kLabels[kWeekendRows] = {"Practice", "Qualifying"};
+        for (int i = 0; i < kWeekendRows; ++i) {
+            const UiRect b = classes_row_rect(i);
+            const bool f = i == weekend_sel_;
+            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 4, 4, colors::kHighlight);
+            hits_.add({b.x, b.y, b.w, b.h - 4}, kHitRow, i);
+            ui.text(b.x + 8, b.y + (b.h - 4 - Ui::kChar) / 2, kLabels[i], dirt ? colors::kDim : f ? colors::kAccent : colors::kText);
+            const float vx = b.x + 150;
+            value_arrows(ui, {vx, b.y + 1, b.right() - vx - 4, b.h - 6}, dirt ? "Off" : weekend_value(i), dirt ? colors::kDim : colors::kText,
+                         hits_, kHitLeft, kHitRight, i, pointer_);
+        }
+        if (!dirt) {
+            float y = classes_row_rect(kWeekendRows).y + 10;
+            const char* steps[] = {"Practice starts when the race loads; leave it from the pause menu at any time.",
+                                   "Then QUALIFY on the race menu: the grid by best laps (once).",
+                                   "A timed session ends at its flag: finish the lap you are on.", "Then START: the race."};
+            for (const char* s : steps) ui.text(kTiresX + 8, y, s, colors::kDim), y += 14;
+        }
+        const std::string hint = weekend_sel_ == 0 ? "Free laps with the whole field: learn the course and the car; no grid from it"
+                                                   : "Sets the grid by best laps. Untimed: as GT3's QUALIFY, until you leave it";
+        footer_actions(ui, hint, {{"{Cross}: change", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+    }
+
     // --- the Tyres page (ours): tire wear, controlled tires, the wear rate -------------------------------------------------
 
     static constexpr int kTiresRows = 3;
@@ -2003,9 +2100,8 @@ private:
         if (row.kind == CRow::TimeSpeed) return "How fast the clock runs in the race: day turns to dusk and night";
         if (row.kind == CRow::Tires) return "{Cross}: tire wear and the tires the cars race on";
         if (row.kind == CRow::Qualifying)
-            return dirt_course(custom_.course)
-                       ? "GT3 has no practice on dirt"
-                       : "A practice before the race (QUALIFY on the race menu): the grid by best laps. Courses with pits only";
+            return dirt_course(custom_.course) ? "GT3 has no practice on dirt"
+                                               : "{Cross}: practice and qualifying before the race. Courses with pits only";
         if (row.kind == CRow::Opponents)
             return custom_.opponent_cars == kOcAny          ? "Opponents race the cars in the lineup"
                    : custom_.opponent_cars == kOcClass      ? "Every opponent races a car of your car's class" + class_note()
@@ -2076,7 +2172,7 @@ private:
                 break;
             case CRow::TimeSpeed: label = "Time speed", value = race::TimeOfDay::speed_name(custom_.tod_speed); break;
             case CRow::Tires: label = "Tires", value = tires_summary(); break;
-            case CRow::Qualifying: label = "Qualifying", value = dirt_course(custom_.course) ? "Off (dirt)" : custom_.qualifying ? "On" : "Off"; break;
+            case CRow::Qualifying: label = "Weekend", value = weekend_summary(); break;
             default: label = "Catch-up", value = custom_.catch_up ? "On" : "Off"; break;
             }
             if (!label.empty()) ui.text(b.x + 6, b.y + (b.h - 2 - Ui::kChar) / 2, label, f ? colors::kAccent : colors::kText);
@@ -2140,6 +2236,8 @@ private:
         rq.time_speed = float(race::TimeOfDay::speed_value(custom_.tod_speed));
         rq.tire_wear = dirt_course(custom_.course) ? -1 : custom_.tire_wear ? 1 : 0; // (ours)
         rq.qualifying = custom_.qualifying && !dirt_course(custom_.course);
+        rq.practice_minutes = dirt_course(custom_.course) ? 0 : custom_.practice_minutes; // (Race Edition: the weekend)
+        rq.qualifying_minutes = custom_.qualifying_minutes;
         rq.bop = custom_.bop; // (Race Edition)
         if (multiclass_on()) rq.classes = multiclass_order(app);
         if (multiclass_on()) LOG_INFO("Quick race: multiclass, %s", classes_summary().c_str());
@@ -2354,6 +2452,7 @@ private:
         if (!s.save.empty()) save_race(app, s.save);
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
         if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
+        if (s.page == "weekend") page_ = Page::Weekend, weekend_sel_ = 0; // (tests: the Weekend page)
         if (s.start) start_custom(app);
     }
 
@@ -2393,6 +2492,8 @@ private:
         bool bop = true;       // (Race Edition: each car's balance of performance in its class, game/race_classes.h)
         // (Race Edition: a multiclass race, race/multiclass.h: the player's car's class and up to three more)
         bool multiclass = false;
+        // (Race Edition: a race weekend's sessions: practice's minutes, 0 none; qualifying's, 0 untimed, with `qualifying`)
+        int practice_minutes = 0, qualifying_minutes = 0;
         std::array<std::string, 3> more_classes{};
     };
     // Race Edition: class and theme are the cars' Race Edition flags (game/race_classes.h); a car without them (a mod car

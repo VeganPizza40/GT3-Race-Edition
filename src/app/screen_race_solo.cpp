@@ -120,7 +120,8 @@ void RaceScreen::exact_solo_step() {
         if (!practice_ready_posted_) { // (after the 3 s the event display is blocked at a moving start: §K3 Title)
             practice_ready_posted_ = true;
             EventDisplay::Message m;
-            m.text = race_text("RACEDISPLAY_ReadyQualify", "Qualifying starts after 1 warm-up lap", true);
+            m.text = session_ == Session::Practice ? std::string("Practice: ") + std::to_string(practice_minutes_) + " minutes"
+                                                   : race_text("RACEDISPLAY_ReadyQualify", "Qualifying starts after 1 warm-up lap", true);
             event_display_[0].after(std::move(m), 3.0f);
         }
         for (const sim::exact::RaceEvent& e : r->events()) {
@@ -129,14 +130,16 @@ void RaceScreen::exact_solo_step() {
             } else if (e.value == 2) {
                 practice_pole_car_ = e.car - 1;
                 const std::string name = e.car == 0 ? car_.name : car_display_name(solo_field_->opponent_label(e.car - 1));
-                const std::string fmt = race_text("RACEDISPLAY_PolePosition", "%s in pole position", true);
+                const std::string fmt = session_ == Session::Practice ? std::string("%s fastest in practice")
+                                                                      : race_text("RACEDISPLAY_PolePosition", "%s in pole position", true);
                 const size_t at = fmt.find("%s");
                 post_info(at == std::string::npos ? fmt : fmt.substr(0, at) + name + fmt.substr(at + 2));
-            } else if (e.value == 3 && e.car == 0) {
+            } else if (e.value == 3 && e.car == 0 && session_ != Session::Practice) {
                 post_info(race_text("RACEDISPLAY_StartQualify", "Start qualifying", true));
             }
         }
         multiclass_practice_step(*solo_field_);
+        weekend_session_step();
         for (const sim::exact::PitEvent& p : r->pit_events())
             if (p.type == 6 && p.car == 0) practice_pit_exit_ = true;
     }

@@ -35,6 +35,7 @@ void RaceScreen::start_free_run(App& app) {
     quick_ = prerace_ = false;
     race_mode_ = false;
     race_laps_ = 0;
+    weekend_session_start(); // (Race Edition: practice or qualifying)
     restart();
 }
 
@@ -44,17 +45,20 @@ void RaceScreen::end_free_run(App& app) {
     // + entry 0x11D8, laps without a course-out: the min of what it had and this practice's).
     if (solo_field_) {
         const ExactBestLaps b = exact_best_laps(*solo_field_);
+        const bool practice = weekend_session_end(); // (Race Edition: practice sets no grid, and qualifying starts clean)
         practice_best_ = b.car;
         if (practice_entry_best_.size() != b.entry.size()) practice_entry_best_.assign(b.entry.size(), race::kPracticeNoTime);
-        for (size_t k = 0; k < b.entry.size(); ++k) practice_entry_best_[k] = std::min(practice_entry_best_[k], b.entry[k]);
-        if (race::practice_regrids(b.car))
+        for (size_t k = 0; k < b.entry.size() && !practice; ++k) practice_entry_best_[k] = std::min(practice_entry_best_[k], b.entry[k]);
+        if (practice) practice_entry_best_.clear();
+        else if (race::practice_regrids(b.car))
             practice_grid_ = multiclass_.active() ? multiclass_.grid(b.car) : race::practice_grid(b.car); // (classes in blocks)
         std::string list;
         for (size_t k = 0; k < b.car.size(); ++k)
             list += (k ? ", " : "") + text::game_text_to_utf8(race::menu_time_text(b.car[k]), hud_.fonts().jis()) +
                     (k < practice_grid_.size() ? " (slot " + std::to_string(practice_grid_[k] + 1) + ")" : "");
-        LOG_INFO("Race: free practice ended, best laps %s%s", list.c_str(),
-                 race::practice_regrids(b.car) ? "; the grid by them" : "; no lap by the player, the grid kept");
+        LOG_INFO("Race: %s ended, best laps %s%s", practice ? "practice" : "free practice", list.c_str(),
+                 practice ? "; the grid kept (practice)"
+                 : race::practice_regrids(b.car) ? "; the grid by them" : "; no lap by the player, the grid kept");
     }
     free_run_ = false;
     race_mode_ = true;
@@ -92,7 +96,7 @@ bool RaceScreen::menu_before_run() const {
     const std::string& m = launch_.request.mode;
     if (m == "single_race" && concept_menus()) return true;
     // Ours, Quick race's custom race: GT mode's race menu first with Qualifying (its QUALIFY) or free tires (its SETTING).
-    if (m == "single_race" && (launch_.request.qualifying || race_free_tires_)) return true; // (ours: Quick race's custom race with qualifying)
+    if (m == "single_race" && (launch_.request.qualifying || race_free_tires_ || launch_.request.practice_minutes > 0)) return true; // (ours: Quick race's custom race with qualifying)
     return m == "go_race" || m == "go_machine_test" || m == "go_license" || m == "go_free_run" ||
            m == "time_trial" || m == "free_run";
 }
@@ -266,6 +270,8 @@ void RaceScreen::update_quick_menu_items() {
     race::QuickMenuItems q = qm_items_;
     q.visit(run_kind(), launch_.request.car_parts.has_value() || race_free_tires_, dirt_course()); // (free tires: SETTING)
     if (race_free_tires_ && !launch_.request.qualifying) q.free_run_locked = true; // (no QUALIFY without Qualifying)
+    if (practice_minutes_ > 0 && (qualifying_done_ || (practice_done_ && !launch_.request.qualifying)))
+        q.free_run_locked = true; // (Race Edition: a weekend's sessions once each)
     quick_menu_.set_items(q);
 }
 

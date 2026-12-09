@@ -100,6 +100,9 @@ struct GameRequest {
     // fastest first (2..4; empty: one class). The HUD's position and gaps count the player's class (race/multiclass.h).
     std::vector<std::string> classes;
     bool bop = false;        // Race Edition, Quick race's custom race: each car's balance of performance (game/race_classes.h)
+    // Race Edition, Quick race's custom race: a race weekend's sessions (screen_race_weekend.cpp): practice's minutes (0 none;
+    // it starts by itself) and qualifying's (0: untimed, as GT3's QUALIFY; with `qualifying`).
+    int practice_minutes = 0, qualifying_minutes = 0;
     bool qualifying = false; // ours, Quick race's custom race: GT mode's pre-race menu first, with its QUALIFY practice
     // Ours, Quick race's custom race with tire wear: the player's tire set (a tire type, game::tire_type_name; -1 the car's
     // own) and each opponent's (`opponents` order). Controlled tires: every car on its arcade set (10); off, `free_tires`:

@@ -1434,6 +1434,19 @@ private:
     PassingOrder passing_;
     // Race Edition's multiclass races (race/multiclass.h, screen_race_multiclass.cpp): the request's classes, each
     // entry's class, the race gaps per class, and qualifying's class poles (kept for the visit, as the session best).
+    // Race Edition's race weekend (screen_race_weekend.cpp): the free sessions before the race. Practice (timed, first, by
+    // itself; no grid from it) then qualifying (timed, or untimed as GT3's; once, it sets the grid).
+    enum class Session { None, Practice, Qualifying };
+    Session session_ = Session::None;
+    int practice_minutes_ = 0, qualifying_minutes_ = 0;
+    bool practice_done_ = false, qualifying_done_ = false, auto_practice_ = false;
+    double session_limit_s_ = -1; // the session's length (s; < 0 untimed)
+    int session_calls_ = 0;       // the time calls posted ("5 minutes left", "1 minute left", the flag)
+    double flag_at_s_ = -1;       // the chequered flag's time (s; < 0 not out)
+    bool session_over_ = false;   // the session ends: end_free_run at the next update
+    void weekend_session_start();
+    void weekend_session_step();
+    bool weekend_session_end(); // whether the practice ended (no grid from it)
     std::vector<std::string> race_classes_;
     race::Multiclass multiclass_;
     std::array<PassingOrder, race::Multiclass::kMaxClasses> class_passing_{};

@@ -18,10 +18,17 @@ Up to **4 race classes** in one race (classes from `CLASSES.md`), like an endura
 - **Results and the race menu's list.** Each car with its class and class place ("GT300 P2"), in the overall order.
 - **Single-class races** are unchanged.
 
-## 5.2 Race weekend
+## 5.2 Race weekend (done 2026-12-09)
 
-Practice → qualifying → race as one event: practice with the field on track, a timed qualifying session (minutes, not
-laps), then the race from the qualifying grid; the results of each session kept.
+The custom race's **Weekend** row (was Qualifying) opens a page: **Practice** (off, 5-60 minutes) and **Qualifying** (off,
+untimed as GT3's QUALIFY, or 5-30 minutes).
+
+- **Practice** starts by itself when the race loads, the whole field on track; it sets no grid and its times show on
+  the race menu's list. Leave it from the pause menu at any time.
+- **Qualifying** is the race menu's QUALIFY, once: the grid by best laps (in multiclass, by class then lap time).
+- **Timed sessions** call "5 minutes left" and "1 minute left" on the event display, then the chequered flag: the lap
+  the player is on finishes the session (3 minutes after the flag at most, for a car left in the pits).
+- Then START: the race from the qualifying grid.
 
 ## 5.3 Rules and penalties
 

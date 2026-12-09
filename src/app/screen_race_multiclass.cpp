@@ -101,7 +101,7 @@ void RaceScreen::multiclass_practice_step(const RaceField& f) {
         if (!class_poles_.lap(entry, cls, c.split_ms, counts)) continue;
         if (cls == mine) practice_pole_car_ = x.car;
         const std::string name = x.car == -1 ? car_.name : car_display_name(f.opponent_label(x.car));
-        post_info(name + " on " + multiclass_.name(cls) + " pole");
+        post_info(session_ == Session::Practice ? name + " fastest in " + multiclass_.name(cls) : name + " on " + multiclass_.name(cls) + " pole");
     }
 }
 

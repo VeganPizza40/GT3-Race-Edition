@@ -602,6 +602,7 @@ public:
         if (m.pressed(PadButton::L1)) switch_tab(app, -1);
         if (m.pressed(PadButton::R1)) switch_tab(app, +1);
         if (!open_) {
+            if (m.pressed(PadButton::Triangle)) return replay_intro(app); // back to the start screen
             if (focus_tiles_) {
                 if (int hz = m.horizontal()) move_tile(app, hz);
                 if (m.vertical() < 0) focus_tiles_ = false, sound(app, "cursor"), place_cursor(true);
@@ -732,6 +733,14 @@ private:
             dst->rgba = std::move(*src), dst->w = logo_.w, dst->h = logo_.h;
         intro_white_.rgba = logo_.rgba, intro_white_.w = logo_.w, intro_white_.h = logo_.h;
         for (size_t i = 0; i < intro_white_.rgba.size(); i += 4) intro_white_.rgba[i] = intro_white_.rgba[i + 1] = intro_white_.rgba[i + 2] = 255;
+    }
+    // Triangle on the menu: the start screen again, from the top (getacar, the logo), the scenes already playing.
+    void replay_intro(App& app) {
+        sound(app, "cancel");
+        intro_ = true, intro_music_ = false, intro_ready_ = false;
+        intro_t_ = 0, intro_wait_ = 0;
+        intro_press_ = 0, intro_bg_ = 0, intro_leave_ = -1;
+        slash_ = 1;
     }
     bool intro_can_start() const { return intro_ready_ && intro_t_ >= intro::kCrash + 0.6 && intro_leave_ < 0; }
     void leave_intro(App& app) {
@@ -987,6 +996,7 @@ private:
     }
 
 
+    static constexpr int kPowerHit = 300; // the power button (top right): closes the game
     // --- input helpers ---
     int hit(float x, float y) const {
         for (auto it = hits_.rbegin(); it != hits_.rend(); ++it)
@@ -994,6 +1004,7 @@ private:
         return -1;
     }
     void tap(App& app, int id) {
+        if (id == kPowerHit) return app.quit();
         if (id < 100) {
             if (id == tab_ && open_) return;
             tab_ = id;
@@ -1497,8 +1508,13 @@ private:
             add_hit(x, 0, 132, 88, i);
         }
 
-        // The car and the clock.
-        const float right = 1876 + ex_; // the window's right edge, less the margin
+        // The power button at the right end (closes the game), then the car and the clock.
+        const float pcx = 1876 + ex_ - 21;
+        disc(r, pcx, 31, 21, false, 1);
+        icon(r, sport_icons::kQuit, v.x(pcx), v.y(31), v.s(24), Color{20, 20, 20});
+        add_hit(pcx - 30, 0, 60, 70, kPowerHit);
+        ui.fill(v.x(pcx - 47), v.y(22), v.s(1), v.s(44), Color{255, 255, 255, 30});
+        const float right = pcx - 73; // the clock's right end
         char clock[8];
         const std::time_t now = std::time(nullptr);
         std::strftime(clock, sizeof clock, "%H:%M", std::localtime(&now));

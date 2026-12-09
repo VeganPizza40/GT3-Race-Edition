@@ -128,6 +128,7 @@ struct CustomSummary {
 };
 
 struct Script {
+    bool focus_start = false;
     bool have = false, start = false;
     std::string event, car, page, course, race, save;
     int paint = -1, mt = -1, level = -1, laps = -1, place = -1, catchup = -1, order = -1, wear = -1, ctire = -1, wmode = -1, qualify = -1;
@@ -199,6 +200,7 @@ Script read_script(const char* text = nullptr) {
                 at = slash + 1;
             }
         } else if (k == "start") s.start = true;
+        else if (k == "focus") s.focus_start = v == "start"; // (the home menu: the race's page, on Start race)
     }
     return s;
 }
@@ -1189,6 +1191,7 @@ private:
             }
             group_pick_undo_.reset();
             apply_opponent_cars(app);
+            if (r == CarPicker::Result::Chosen) place_at_back_of_class(app);
             remember(app);
             picking_ = kSetupCar;
             return;
@@ -2037,6 +2040,17 @@ private:
                 slot_keys() = placed;
                 return;
             }
+    }
+    // The player at the back of its group's block on the grid (the groups in blocks, the fastest first: multiclass_order).
+    void place_at_back_of_class(App& app) {
+        if (!multiclass_on()) return;
+        const std::vector<std::string> order = multiclass_order(app);
+        const auto rank = [&](const std::string& g) { return int(std::find(order.begin(), order.end(), g) - order.begin()); };
+        const int mine = rank(my_class());
+        int place = 0;
+        for (int k = 0; k < grid_.shown(); ++k)
+            if (rank(group_of_label(grid_.car(k).label)) <= mine) ++place;
+        grid_.set_player_place(place);
     }
     // The car picker on a group's cars only: the player races in the group (slot `slot`) with the car chosen.
     void open_group_pick(App& app, int slot) {
@@ -3843,6 +3857,11 @@ private:
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
         if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
         if (s.page == "weekend") page_ = Page::Weekend, weekend_sel_ = 0; // (tests: the Weekend page)
+        if (s.focus_start) {
+            const auto rows = custom_rows();
+            for (size_t k = 0; k < rows.size(); ++k)
+                if (rows[k].kind == CRow::Start) custom_sel_ = int(k);
+        }
         if (s.start) start_custom(app);
     }
 

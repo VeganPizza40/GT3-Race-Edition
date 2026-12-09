@@ -4,7 +4,7 @@
 // "SPORT" in its place) and six tabs as GT3-style round icon buttons: Race, Championship, Time Trial, Track
 // Day | Settings, Extras; three tiles at the bottom (continue the championship, the last race, time
 // trial). A tab opens its panel over the dimmed scene: Race and Championship list the saved custom races
-// and championships (Cross starts one, Square opens it in Quick race), Settings and Extras are tiles that
+// and championships (Cross opens one in Quick race, on its Start button), Settings and Extras are tiles that
 // open the existing screens. One torn red shard marks what is selected: it springs to each item and
 // morphs into that item's own shape (one of six torn templates, jittered by the item), with a squash,
 // a flash and a fading ghost of where it was; the selected text springs larger. Opening a panel wipes a
@@ -306,7 +306,6 @@ public:
                 if (int vt = m.vertical()) move_item(app, vt);
             }
             if (m.pressed(PadButton::Cross) && n > 0) activate(app, false);
-            if (m.pressed(PadButton::Square) && n > 0) activate(app, true);
             if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) close_panel(app);
         }
 
@@ -766,25 +765,25 @@ private:
             return open_panel(app);
         }
         if (t == 1) {
-            if (!races_.empty()) return app.push(make_quick_race_screen(races_.front().request));
+            if (!races_.empty()) return app.push(make_quick_race_screen(races_.front().request + ",focus=start"));
             tab_ = kRace;
             return open_panel(app);
         }
         if (auto s = registered("race")) app.push(std::move(s));
     }
-    // Cross: start (a race, a championship's next round) or open; Square (`edit`): open it in Quick race.
-    void activate(App& app, bool edit) {
+    // Cross: open it (a race or a championship: its page in Quick race, on its Start button; a tile: its screen).
+    void activate(App& app, bool edit = false) {
+        (void)edit; // (tests' edit= hook; Cross and it open the same now)
         switch (tab_) {
         case kRace:
             sound(app, "ok");
             if (item_ >= int(races_.size())) return app.push(make_quick_race_screen("page=custom"));
-            app.push(make_quick_race_screen(races_[size_t(item_)].request + (edit ? "" : ",start")));
+            app.push(make_quick_race_screen(races_[size_t(item_)].request + ",focus=start")); // (its page first, on Start race)
             return;
         case kChamp:
             sound(app, "ok");
             if (item_ >= int(champs_.size())) return app.push(make_quick_race_screen("champ=new"));
-            if (champs_[size_t(item_)].finished || edit) app.push(make_quick_race_screen("champ=" + champs_[size_t(item_)].section));
-            else app.push(make_quick_race_screen("champ=" + champs_[size_t(item_)].section + ",start"));
+            app.push(make_quick_race_screen("champ=" + champs_[size_t(item_)].section)); // (its page, on Start)
             return;
         case kTime:
             sound(app, "ok");
@@ -1400,7 +1399,6 @@ private:
     void draw_prompts(Ui& ui) {
         const View& v = view_;
         std::string s = open_ ? "{Cross} Select    {Triangle} Back    {L1} {R1} Switch tab" : "{Cross} Select    {L1} {R1} Switch tab";
-        if (open_ && (tab_ == kRace || tab_ == kChamp)) s += "    {Square} Edit";
         ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + ey_), s, Color{214, 210, 206});
     }
     void heading(Ui& ui, float alpha) {

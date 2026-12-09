@@ -53,10 +53,25 @@ void RaceScreen::place_scene_car() {
     sim::Vec3 p = t->point_at(s, lat);
     const sim::SurfaceHit h = t->probe(p.x, p.z, p.y + 3.0f);
     if (h.hit) p.y = h.height;
+    const sim::Vec3 was_p = scene_still_.position;
+    const sim::Quat was_q = scene_still_.orientation;
     scene_still_.position = {p.x, p.y + scene_ride_, p.z};
     const float yaw = c.yaw + turn * 3.14159265f / 180;
     scene_still_.orientation = {std::cos(yaw * 0.5f), 0, std::sin(yaw * 0.5f), 0};
     scene_still_.velocity = {0, 0, 0};
+    // The wheels' contact points go with the car, on the road under them: the car's light is the road's there (its
+    // shade, or on a night course the lamps it names under the front-left wheel); left behind, a night car moved off
+    // the grid was lit by the grid's lamps, far off, and showed black.
+    auto rotate = [](const sim::Quat& q, const sim::Vec3& v) { // q v q*
+        const sim::Vec3 u{q.x, q.y, q.z};
+        return v + u.cross(u.cross(v) + v * q.w) * 2.0f;
+    };
+    const sim::Quat inv{was_q.w, -was_q.x, -was_q.y, -was_q.z};
+    for (sim::WheelState& w : scene_still_.wheels) {
+        sim::Vec3 at = scene_still_.position + rotate(scene_still_.orientation, rotate(inv, w.contact - was_p));
+        if (const sim::SurfaceHit g = t->probe(at.x, at.z, at.y + 2.0f); g.hit) at.y = g.height;
+        w.contact = at;
+    }
     if (!preset_.scene_edit) LOG_INFO("Scene: the car at %.0f m, %.1f m left, at (%.1f, %.1f, %.1f)", s, lat, p.x, p.y, p.z);
 }
 

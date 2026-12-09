@@ -1,3 +1,4 @@
+#include <cstdio>
 // render_drive(): the 3D views (1P, 2P split, original 4:3 frame), the draw items
 // (course, cars, ghost, smoke, pylons), reflections (env cube, wet road), mirrors, sun and
 // lamp glows, the HUD data, and the results / licence / time-trial overlays over the race.
@@ -1116,6 +1117,26 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     if (photo_add && view_->pixel_width() > 0 && view_->pixel_height() > 0) // (clip space: 2 across the picture)
         proj = render::translate({2.0f * photo.sample.dx / float(view_->pixel_width()),
                                   2.0f * photo.sample.dy / float(view_->pixel_height()), 0}) * proj;
+    // Test only: GT3R_TOPDOWN="cx,cz,half,height" draws the course straight down from `height`
+    // metres over (cx, cz) with an orthographic lens `half` metres across from the middle to the
+    // left and right edges (+z to the right, +x up), no fog, far plane or draw distance (aerial maps for tools).
+    if (const char* td = SDL_getenv("GT3R_TOPDOWN")) {
+        float cx = 0, cz = 0, half = 200, h = 3000;
+        std::sscanf(td, "%f,%f,%f,%f", &cx, &cz, &half, &h);
+        const render::Vec3 top{cx, h, cz};
+        render::Mat4 tp;
+        tp.m.fill(0);
+        const float zn = 1, zf = h + 2000, aspect = rect.w / rect.h;
+        tp.at(0, 0) = 1 / half;
+        tp.at(1, 1) = aspect / half;
+        tp.at(2, 2) = 1 / (zf - zn); // reversed depth: 1 at -zn, 0 at -zf
+        tp.at(2, 3) = zf / (zf - zn);
+        tp.at(3, 3) = 1;
+        render::DrawOptions ot = o;
+        ot.fog = false, ot.far_clip = 0, ot.draw_distance = 0, ot.guard_near = 0, ot.frustum_cull = false;
+        ot.trail = 0, ot.dissolve = 0, ot.snapshot = false, ot.keep_last = false;
+        view_->draw(ui.renderer(), rect, render::look_at(top, {cx, 0, cz}, {1, 0, 0}), tp, top, items_, ot);
+    } else
     view_->draw(ui.renderer(), rect, camera_.view(), proj, eye, items_, ov);
     if (photo_add && export_) end_export_render(); // (the frame's own placement and car again)
     else if (photo_add && ss) end_ss_render();

@@ -1,9 +1,11 @@
 #include "formats/course/course_model.h"
 
 #include "formats/model/coplanar_overlays.h"
+#include "formats/model/gltf.h"
 #include "formats/model/gtm1.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace gt3r::course {
 
@@ -133,6 +135,13 @@ scene::Model build_course_model(ByteSpan data, const CourseModelOptions& opt, co
     model.name = name;
     auto add = [&](int slot, const char* label) {
         ByteSpan s = file.section(data, slot);
+        if (s.size() >= 4 && std::memcmp(s.data(), "glTF", 4) == 0) { // a mod course's scenery
+            GlbOptions go;
+            go.course = true;
+            go.max_texture_dim = 4096;
+            append_model(model, load_glb(s, go, label));
+            return;
+        }
         if (s.empty() || !gtm1::Gtm1::is_gtm1(s)) return;
         size_t sets = clut_sets ? clut_sets->size() : 0;
         int base = int(model.textures.size());

@@ -891,6 +891,16 @@ replacement for a disc course in `files/` alone), and so is one starting `L_` (t
 sections' labels, which the course lists leave out). Online battle does not offer these courses: the
 other players may not have them.
 
+The scenery (slot 1) can be a binary glTF (`.glb`) instead of a GTM1 model, for a course built
+outside the game. It is drawn pre-lit: each vertex's colour (times the material's base colour and
+its PNG texture) is what shows, with no lighting on top. Its axes are those of a mod car's model:
+a point (x, y, z) of the course (the road's frame, metres, Y up) is stored as (-x, y, -z), as GT4
+Revisited's mod courses store theirs, so the same `.glb` serves both. Each glTF primitive becomes
+a piece the renderer culls on its own, so split a big course into tiles (a primitive per texture
+per tile of a few hundred metres). Materials with alphaMode MASK are cut out, BLEND blended;
+textures up to 4096 x 4096. The road, AI lines and the rest are the GT3 sections as on the disc;
+there are no visibility lists, so the whole scenery in view is drawn.
+
 ## Adding events
 
 GT Mode events of your own: one or more races, each on a course of the disc with

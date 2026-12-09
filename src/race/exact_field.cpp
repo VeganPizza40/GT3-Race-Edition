@@ -733,8 +733,12 @@ public:
             LOG_INFO("Race (exact): %.3f ms per race step (%d cars, last 600 steps)", step_ms_ / 600.0, race_->size());
             step_ms_ = 0;
         }
-        static const bool debug = SDL_getenv("GT3R_EXACT_DEBUG") != nullptr;
-        if (debug && steps_ % 120 == 0)
+        static const int debug_every = [] {
+            const char* e = SDL_getenv("GT3R_EXACT_DEBUG");
+            return e ? std::max(1, std::atoi(e) > 1 ? std::atoi(e) : 120) : 0;
+        }();
+        static const bool debug = debug_every != 0;
+        if (debug && steps_ % debug_every == 0)
             for (int i = 0; i < race_->size(); ++i) {
                 const ex::Car& c = race_->cars()[size_t(i)];
                 LOG_INFO("exact car %d: pos (%.1f %.1f %.1f) %.1f km/h gear %d laps %d base %d sector %d progress %.1f rank %d "
@@ -742,6 +746,16 @@ public:
                          i, c.pos.x.host(), c.pos.y.host(), c.pos.z.host(), c.speed.host() * 3.6f, int(c.gear), int(c.laps),
                          int(c.lap_base), int(c.sector), c.f3e4.host(), int(c.rank), int(c.control), int(c.driver_kind),
                          int(c.finished), int(race_->start_count()), race_->flow().clock);
+            }
+        if (debug && debug_every < 120 && steps_ % debug_every == 0)
+            for (int i = 0; i < race_->size(); ++i) {
+                const ex::Car& c = race_->cars()[size_t(i)];
+                LOG_INFO("exact ai %d: line %d next %d kind %d v_cur %.1f v_next %.1f status %d state %d seg %d %d %d %d "
+                         "miss %d%d%d%d",
+                         i, int(c.ai.line), int(c.ai.next), int(c.ai.next_kind), c.ai.v_cur.host() * 3.6f,
+                         c.ai.v_next.host() * 3.6f, int(c.ai.status), int(c.ai.state), int(c.g[0].seg), int(c.g[1].seg),
+                         int(c.g[2].seg), int(c.g[3].seg), int(c.g[0].miss), int(c.g[1].miss), int(c.g[2].miss),
+                         int(c.g[3].miss));
             }
         // Hits: the walls' and the cars' impulses on each car this step.
         for (CarView& v : cars_) v.wall = v.car = 0;

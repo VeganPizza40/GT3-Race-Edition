@@ -54,6 +54,11 @@ struct GlbOptions {
     // The layer of a file of several (export_glb_layers) whose nodes are loaded; empty: the nodes outside any layer
     // and the "scenery" layer (a course's other layers, such as the road reflection, are not part of its scenery).
     std::string layer;
+    // Course scenery (mod courses, docs/MODDING.md "Adding courses"): the same half turn about Y as a car (a
+    // course frame point (x, y, z) is stored as (-x, y, -z), as GT4 Revisited's mod courses store it), pre-lit
+    // (the vertex colours, unlit), no reflection passes, and one mesh per glTF primitive (so the renderer culls
+    // each piece on its own).
+    bool course = false;
 };
 
 // Mesh "body" (all materials), plus "body_env" (reflection passes) when

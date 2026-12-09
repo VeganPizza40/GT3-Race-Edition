@@ -12,6 +12,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <unordered_map>
 #include <optional>
 #include <array>
 #include <cstdlib>
@@ -497,6 +498,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
         if (role == Role::BrakeLamp) p.material.lamp_emission[0] = 1.2f, p.material.lamp_emission[1] = 0.25f;
         p.material.shininess = role == Role::Paint ? 24 : role == Role::Glass || role == Role::Metal ? 48 : 8 + 40 * (1 - rough);
         if (mat["extensions"].has("KHR_materials_unlit")) p.flags |= scene::kUnlit; // (vertex colours only)
+        if (opt.course) p.flags |= scene::kUnlit, p.material = {};
         if (ours) { // the draw state as exported, exactly (the texture and the geometry are this file's)
             const u32 first_index = p.first_index, count = p.index_count;
             p = state;
@@ -515,7 +517,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
 
         // Reflection pass (paint, glass and metal), like GT3's car env-map packets.
         // (Not over a cut-out: the pass would fill its holes.)
-        if (opt.reflections && !explicit_env && (role == Role::Paint || role == Role::Glass || role == Role::Metal) && !mask &&
+        if (opt.reflections && !explicit_env && !opt.course && (role == Role::Paint || role == Role::Glass || role == Role::Metal) && !mask &&
             p.index_count) {
             u32 efirst = u32(env.vertices.size());
             float w = role == Role::Glass ? 0.55f : role == Role::Metal ? 0.45f : 0.32f;
@@ -565,6 +567,26 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
     }
     if (body.indices.empty()) throw FormatError("glTF: no triangles");
     if (opt.livery && parts) apply_livery(model, body, *parts, opt);
+    if (opt.course) {
+        // One mesh per primitive, holding only its own vertices.
+        for (const scene::Primitive& p : body.primitives) {
+            scene::Mesh m;
+            m.name = body.name + "/" + std::to_string(model.meshes.size());
+            std::unordered_map<u32, u32> remap;
+            for (u32 k = p.first_index; k < p.first_index + p.index_count; ++k) {
+                u32 i = body.indices[k];
+                auto [it, fresh] = remap.try_emplace(i, u32(m.vertices.size()));
+                if (fresh) m.vertices.push_back(body.vertices[i]);
+                m.indices.push_back(it->second);
+            }
+            scene::Primitive q = p;
+            q.first_index = 0;
+            m.primitives.push_back(q);
+            model.meshes.push_back(std::move(m));
+        }
+        model.compute_bounds();
+        return model;
+    }
     model.meshes.push_back(std::move(body));
     if (!env.indices.empty()) model.meshes.push_back(std::move(env));
     model.compute_bounds();

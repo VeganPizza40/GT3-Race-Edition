@@ -11,6 +11,7 @@
 #include "track/track.h"
 #include "vfs/vfs.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -312,8 +313,13 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
         track::Track::from_course_file(*data, id);
         const course::CourseFile cf = course::CourseFile::parse(*data);
         const ByteSpan scenery = cf.section(*data, course::kSlotScenery);
-        if (scenery.empty() || !gtm1::Gtm1::is_gtm1(scenery)) throw FormatError("no GTM1 scenery");
-        gtm1::Gtm1::parse(scenery);
+        if (scenery.size() >= 20 && std::memcmp(scenery.data(), "glTF", 4) == 0) {
+            // Binary glTF scenery (a mod course): read in full when a race loads it.
+            if (rd32(scenery, 4) != 2) throw FormatError("glTF scenery: only version 2 is supported");
+        } else {
+            if (scenery.empty() || !gtm1::Gtm1::is_gtm1(scenery)) throw FormatError("no GTM1 or glTF scenery");
+            gtm1::Gtm1::parse(scenery);
+        }
     } catch (const std::exception& e) {
         return fail(path + " is not a course file the game can race on (" + e.what() + ")");
     }

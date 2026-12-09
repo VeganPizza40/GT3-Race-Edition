@@ -80,6 +80,28 @@ const RaceTheme* RaceClasses::find_theme(std::string_view id) const {
     return nullptr;
 }
 
+std::string group_key(const CarClassEntry& e, bool themes) {
+    if (!themes) return e.class_id;
+    return e.theme_id.empty() ? std::string() : std::string(kThemeKey) + e.theme_id;
+}
+
+std::string group_key(std::string_view label, bool themes) {
+    const CarClassEntry* e = race_classes().car(label);
+    return e ? group_key(*e, themes) : std::string();
+}
+
+std::string group_name(std::string_view key) {
+    const RaceClasses& rc = race_classes();
+    if (is_theme_key(key)) {
+        const std::string_view id = key.substr(kThemeKey.size());
+        if (const RaceTheme* t = rc.find_theme(id)) return t->name;
+        if (const RaceClass* c = rc.find_class(id)) return c->name;
+        return std::string(id);
+    }
+    const RaceClass* c = rc.find_class(key);
+    return c ? c->name : std::string(key);
+}
+
 const CarClassEntry* RaceClasses::car(std::string_view label) const {
     auto it = std::lower_bound(cars_.begin(), cars_.end(), label, [](const auto& a, std::string_view l) { return a.first < l; });
     return it != cars_.end() && it->first == label ? &it->second : nullptr;

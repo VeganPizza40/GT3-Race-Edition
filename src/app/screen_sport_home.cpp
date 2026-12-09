@@ -912,13 +912,17 @@ private:
             r.qualifying = std::atoi(cfg.get(section, "qualifying_minutes").value_or("0").c_str());
         r.practice = std::atoi(cfg.get(section, "practice_minutes").value_or("0").c_str());
         r.tod = race::TimeOfDay::time_name(race::TimeOfDay::time_index(cfg.get(section, "time_of_day").value_or("track")));
-        const game::RaceClasses& rc = game::race_classes();
-        if (const game::CarClassEntry* ce = rc.car(cfg.get(section, "car").value_or("")))
-            if (const game::RaceClass* k = rc.find_class(ce->class_id)) r.classes.push_back(k->name);
-        if (cfg.get(section, "multiclass").value_or("off") == "on")
-            for (int k = 2; k <= 4; ++k)
-                if (const game::RaceClass* c = rc.find_class(cfg.get(section, "class" + std::to_string(k)).value_or("")))
-                    r.classes.push_back(c->name);
+        // (the player's group first; a multiclass race's others: its classes, or themes with Race by, game::group_key)
+        const bool multi = cfg.get(section, "multiclass").value_or("off") == "on";
+        const bool themes = multi && cfg.get(section, "multi_by").value_or("class") == "theme";
+        const std::string mine = game::group_key(cfg.get(section, "car").value_or(""), themes);
+        if (!mine.empty()) r.classes.push_back(game::group_name(mine));
+        if (multi)
+            for (int k = 1; k <= 4; ++k) {
+                const std::string g = cfg.get(section, (themes ? "theme" : "class") + std::to_string(k)).value_or("");
+                const bool known = themes ? game::is_theme_key(g) : game::race_classes().find_class(g) != nullptr;
+                if (known && g != mine) r.classes.push_back(game::group_name(g));
+            }
         return r;
     }
     void read_data(App& app) {

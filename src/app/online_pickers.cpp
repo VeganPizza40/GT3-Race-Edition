@@ -1021,7 +1021,7 @@ CarPicker::Result CarPicker::footer_action(App& app, int which) {
         in_group_ = on_groups_button_ = false;
         break;
     case kToggleFilter:
-        if (!allowed_) break;
+        if (!allowed_ || !lock_label_.empty()) break;
         allowed_only_ = !allowed_only_;
         picker_sound(app, "ok");
         regroup(app);
@@ -1354,7 +1354,6 @@ void CarPicker::render_cars(App& app, Ui& ui) {
     turntable_.draw(app, SDL_FRect{70, 40, 430, 222}, *db_, c, paint, *art_);
 
     // Name and maker (an arcade car: its class's logo).
-    const data::Car* dc = db_->car(c.label);
     std::string name = c.name.rfind("Garage: ", 0) == 0 ? c.name.substr(8) : c.name;
     if (!art_->maker_logo(app, c.maker, SDL_FRect{12, 24, 96, 32}))
         ui.text(16, 34, title_case(c.maker), colors::kDim);
@@ -1726,7 +1725,11 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
         }
         ui.text_face(FontFace::Wide, v.s(11), v.x(tx + 14), v.y(ty - 6), "L1 / R1", kFaint);
     }
-    if (allowed_) {
+    if (!lock_label_.empty()) {
+        const std::string f = "ONLY " + upper_ascii(lock_label_) + " CARS";
+        const float w = ui_font::width(FontFace::Wide, v.s(12), f);
+        ui.text_face(FontFace::Wide, v.s(12), v.x(1876 + sx) - w, v.y(ty - 6), f, kAmber);
+    } else if (allowed_) {
         const std::string f = std::string("{Square} ONLY CARS THIS LOBBY ALLOWS: ") + (allowed_only_ ? "ON" : "OFF");
         const float w = ui_font::width(FontFace::Wide, v.s(12), Ui::expand_prompts(f));
         ui.text_face(FontFace::Wide, v.s(12), v.x(1876 + sx) - w, v.y(ty - 6), f, kDim);
@@ -1737,7 +1740,8 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     left += "{Triangle} Back";
     if (has_classes_ || has_race_) left += "    {L1} {R1} Makers \xc2\xb7 Race classes \xc2\xb7 Themes";
     if (groups_.empty()) {
-        const std::string msg = filtering() ? "No car on this page meets this lobby's rules." : "No cars here.";
+        const std::string msg = !lock_label_.empty() ? "No " + lock_label_ + " cars on this page: try another ({L1} {R1})."
+                                : filtering() ? "No car on this page meets this lobby's rules." : "No cars here.";
         ui.text_face(FontFace::Body, v.s(22), v.x(44), v.y(360), msg, kInk);
         sport_tiles_.clear();
         sport_prompts(ui, v, sy, left);
@@ -1991,7 +1995,7 @@ void CarPicker::render_sport_cars(App& app, Ui& ui) {
     }
     std::string left = "{Cross} Choose    {Triangle} Back    {Circle} All " + std::string(kViewLower[view_]) +
                        "    {Left/Right} Car    {Up/Down} Colour";
-    if (allowed_) left += allowed_only_ ? "    {Square} All cars" : "    {Square} Allowed only";
+    if (allowed_ && lock_label_.empty()) left += allowed_only_ ? "    {Square} All cars" : "    {Square} Allowed only";
     sport_prompts(ui, v, sy, left, "{L1} {R1} \xc3\x97" "10");
 }
 

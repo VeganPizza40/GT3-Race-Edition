@@ -188,7 +188,7 @@ Script read_script(const char* text = nullptr) {
             }
         else if (k == "order") s.order = std::atoi(v.c_str());
         else if (k == "ocars") s.ocars = std::atoi(v.c_str());
-        else if (k == "classes") s.classes = v; // (Race Edition: multiclass, the other classes' keys joined by '+'; "off")
+        else if (k == "classes") s.classes = v; // (Race Edition: multiclass, the other groups' keys joined by '+' (themes: theme:<id>); "off")
         else if (k == "race") s.race = v;
         else if (k == "champ") s.champ = v;
         else if (k == "save") s.save = v;
@@ -331,7 +331,9 @@ private:
     // The championship page's layout (the custom race's is custom_layout()).
     static constexpr float kLeftX = 8, kLeftH = 16, kGridR = 632;
     static constexpr float kButtonY = 316, kButtonH = 24;
-    static constexpr int kSetupCar = -1, kCustomCar = -2; // what the car page chooses, or an opponent's (0 ..)
+    static constexpr int kSetupCar = -1, kCustomCar = -2, kGroupCar = -3; // what the car page chooses, or an opponent's (0 ..)
+    int group_pick_slot_ = 0;          // kGroupCar: the Classes page's slot whose group the player's car is picked from
+    std::optional<std::string> group_pick_undo_; // ... and the slot's group before (the player changed its own: a cancel restores it)
     enum Hit { kHitRow, kHitLeft, kHitRight, kHitButton, kHitFooter };
     enum Foot { kFootChoose, kFootBack };
 
@@ -1175,7 +1177,22 @@ private:
     void update_cars(App& app) {
         CarPicker::Result r = car_picker_.update(app);
         if (r == CarPicker::Result::None) return;
-        page_ = picking_ == kSetupCar ? Page::Setup : Page::Custom;
+        page_ = picking_ == kSetupCar ? Page::Setup : picking_ == kGroupCar ? Page::Classes : Page::Custom;
+        if (picking_ == kGroupCar) { // (the Classes page: the player into a group, with one of its cars)
+            car_picker_.lock_filter("");
+            if (r == CarPicker::Result::Chosen) {
+                custom_.car = car_picker_.car();
+                custom_.paint = car_picker_.paint();
+                custom_.my_slot = group_pick_slot_;
+            } else if (group_pick_undo_) {
+                slot_keys()[size_t(group_pick_slot_)] = *group_pick_undo_;
+            }
+            group_pick_undo_.reset();
+            apply_opponent_cars(app);
+            remember(app);
+            picking_ = kSetupCar;
+            return;
+        }
         if (r == CarPicker::Result::Chosen) {
             if (picking_ == kSetupCar) {
                 car_ = car_picker_.car();
@@ -1222,7 +1239,13 @@ private:
         custom_.multiclass = cfg.get(section, "multiclass").value_or("off") == "on";
         custom_.practice_minutes = std::clamp(std::atoi(cfg.get(section, "practice_minutes").value_or("0").c_str()), 0, 120);
         custom_.qualifying_minutes = std::clamp(std::atoi(cfg.get(section, "qualifying_minutes").value_or("0").c_str()), 0, 120);
-        for (int k = 0; k < 3; ++k) custom_.more_classes[size_t(k)] = cfg.get(section, "class" + std::to_string(k + 2)).value_or("");
+        // (class1 .. 4, theme1 .. 4; before Race by, class2 .. 4 only: class 1 the player's car's, my_slot 0)
+        custom_.by_theme = cfg.get(section, "multi_by").value_or("class") == "theme";
+        custom_.my_slot = std::clamp(std::atoi(cfg.get(section, "my_slot").value_or("0").c_str()), 0, 3);
+        for (int k = 0; k < 4; ++k) {
+            custom_.class_slots[size_t(k)] = cfg.get(section, "class" + std::to_string(k + 1)).value_or("");
+            custom_.theme_slots[size_t(k)] = cfg.get(section, "theme" + std::to_string(k + 1)).value_or("");
+        }
         any_lineup_.reset();
         grid_.read(cfg, section);
     }
@@ -1246,7 +1269,14 @@ private:
         cfg.set(section, "multiclass", custom_.multiclass ? "on" : "off");
         cfg.set(section, "practice_minutes", std::to_string(custom_.practice_minutes));
         cfg.set(section, "qualifying_minutes", std::to_string(custom_.qualifying_minutes));
-        for (int k = 0; k < 3; ++k) cfg.set(section, "class" + std::to_string(k + 2), custom_.more_classes[size_t(k)]);
+        cfg.set(section, "multi_by", custom_.by_theme ? "theme" : "class");
+        const std::array<std::string, 4> placed = slots();
+        const int mine = my_slot_now();
+        cfg.set(section, "my_slot", std::to_string(mine >= 0 ? mine : custom_.my_slot));
+        for (int k = 0; k < 4; ++k) {
+            cfg.set(section, "class" + std::to_string(k + 1), custom_.by_theme ? custom_.class_slots[size_t(k)] : placed[size_t(k)]);
+            cfg.set(section, "theme" + std::to_string(k + 1), custom_.by_theme ? placed[size_t(k)] : custom_.theme_slots[size_t(k)]);
+        }
         grid_.write(cfg, section);
     }
 
@@ -1837,36 +1867,74 @@ private:
     }
 
     // --- the Classes page (Race Edition): a multiclass race, race/multiclass.h ----------------------------------------------
+    // Up to four groups in four slots: race classes, or themes (Race by; game::group_key). The player races in its car's
+    // group, chosen on the page by picking one of a group's cars; the slot its group takes when no slot has it: my_slot.
 
-    // The player's car's race class ("" none: no multiclass), and the race's classes: it, then the others chosen.
-    std::string my_class() const {
-        const game::CarClassEntry* e = race_entry(custom_.car);
-        return e ? e->class_id : std::string();
+    std::array<std::string, 4>& slot_keys() { return custom_.by_theme ? custom_.theme_slots : custom_.class_slots; }
+    const std::array<std::string, 4>& slot_keys() const { return custom_.by_theme ? custom_.theme_slots : custom_.class_slots; }
+    std::string group_of(int car) const {
+        const game::CarClassEntry* e = race_entry(car);
+        return e ? game::group_key(*e, custom_.by_theme) : std::string();
     }
+    std::string group_of_label(const std::string& label) const { return game::group_key(label, custom_.by_theme); }
+    // The player's car's group ("" none: no multiclass).
+    std::string my_class() const { return group_of(custom_.car); }
+    // The slots as the race has them: each a group with cars (else ""), once; the player's group in its slot.
+    std::array<std::string, 4> slots() const {
+        std::array<std::string, 4> out{};
+        const std::string mine = my_class();
+        for (size_t k = 0; k < 4; ++k) {
+            const std::string& g = slot_keys()[k];
+            if (g.empty() || game::is_theme_key(g) != custom_.by_theme || std::find(out.begin(), out.end(), g) != out.end()) continue;
+            if (g == mine || !class_cars(g).empty()) out[k] = g;
+        }
+        if (!mine.empty() && std::find(out.begin(), out.end(), mine) == out.end()) out[size_t(std::clamp(custom_.my_slot, 0, 3))] = mine;
+        return out;
+    }
+    int my_slot_now() const {
+        const std::string mine = my_class();
+        if (mine.empty()) return -1;
+        const std::array<std::string, 4> placed = slots();
+        return int(std::find(placed.begin(), placed.end(), mine) - placed.begin());
+    }
+    // The race's groups: the player's, then the others in slot order.
     std::vector<std::string> chosen_classes() const {
         std::vector<std::string> out;
         const std::string mine = my_class();
         if (mine.empty()) return out;
         out.push_back(mine);
-        for (const std::string& c : custom_.more_classes)
-            if (!c.empty() && game::race_classes().find_class(c) && std::find(out.begin(), out.end(), c) == out.end())
-                out.push_back(c);
+        for (const std::string& c : slots())
+            if (!c.empty() && c != mine) out.push_back(c);
         return out;
     }
     bool multiclass_on() const { return custom_.multiclass && chosen_classes().size() > 1; }
-    static std::string class_name(const std::string& id) {
-        const game::RaceClass* c = game::race_classes().find_class(id);
-        return c ? c->name : id;
+    // The groups to choose from (with cars): the classes; or the themes, then the race series (a race car's theme).
+    std::vector<std::string> group_options() const {
+        std::vector<std::string> out;
+        const game::RaceClasses& rc = game::race_classes();
+        if (custom_.by_theme) {
+            for (const game::RaceTheme& t : rc.themes()) out.push_back(std::string(game::kThemeKey) + t.id);
+            for (const game::RaceClass& c : rc.classes())
+                if (c.group != "road") out.push_back(std::string(game::kThemeKey) + c.id);
+        } else {
+            for (const game::RaceClass& c : rc.classes()) out.push_back(c.id);
+        }
+        const std::string mine = my_class();
+        std::erase_if(out, [&](const std::string& g) { return g != mine && class_cars(g).empty(); });
+        return out;
     }
+    const char* group_word() const { return custom_.by_theme ? "theme" : "class"; }
+    std::string group_word_cap() const { return custom_.by_theme ? "Theme" : "Class"; }
+    static std::string class_name(const std::string& id) { return game::group_name(id); }
     static std::string short_class_name(const std::string& id) {
         std::string n = class_name(id);
         if (size_t p = n.find(" ("); p != std::string::npos) n.resize(p);
         return n;
     }
     std::string classes_summary() const {
-        if (!multiclass_on()) return custom_.multiclass ? "Multiclass: add a class" : "One class";
+        if (!multiclass_on()) return custom_.multiclass ? std::string("Multiclass: add a ") + group_word() : "One class";
         std::string s;
-        for (const std::string& c : chosen_classes()) s += (s.empty() ? "" : " + ") + short_class_name(c);
+        for (const std::string& c : chosen_classes()) s += (s.empty() ? "" : " vs ") + short_class_name(c);
         return s;
     }
     // A class's cars on the list (no garage or arcade cars), the player's car left out.
@@ -1875,7 +1943,7 @@ private:
         for (int i = 0; i < int(cars_.size()); ++i) {
             const PickerCar& c = cars_[size_t(i)];
             if (i == custom_.car || c.garage >= 0 || !c.arcade.empty()) continue;
-            if (const game::CarClassEntry* e = game::race_classes().car(c.label); e && e->class_id == id) out.push_back(i);
+            if (group_of(i) == id) out.push_back(i);
         }
         return out;
     }
@@ -1907,9 +1975,9 @@ private:
             std::vector<double> sum(cls.size(), 0);
             std::vector<int> n(cls.size(), 0);
             auto add = [&](const std::string& label) {
-                const game::CarClassEntry* e = game::race_classes().car(label);
-                if (!e) return;
-                const auto it = std::find(cls.begin(), cls.end(), e->class_id);
+                const std::string key = group_of_label(label);
+                if (key.empty()) return;
+                const auto it = std::find(cls.begin(), cls.end(), key);
                 if (it == cls.end()) return;
                 const std::optional<sim::exact::Equipment> eq = race::exact_equipment(db_, race::ExactCarSource{label});
                 if (!eq) return;
@@ -1935,8 +2003,7 @@ private:
         const auto data = custom_.fastest_first && app.vfs() ? race::exact_program_data(*app.vfs()) : nullptr;
         for (int k = 0; k < n; ++k) {
             const std::string& label = grid_.car(k).label;
-            if (const game::CarClassEntry* e = game::race_classes().car(label))
-                if (auto it = std::find(order.begin(), order.end(), e->class_id); it != order.end()) rank[size_t(k)] = int(it - order.begin());
+            if (auto it = std::find(order.begin(), order.end(), group_of_label(label)); it != order.end()) rank[size_t(k)] = int(it - order.begin());
             if (data)
                 if (const auto eq = race::exact_equipment(db_, race::ExactCarSource{label})) fig[size_t(k)] = race::exact_grid_figure(db_, *data, *eq, power_hp_);
         }
@@ -1949,11 +2016,46 @@ private:
         return o;
     }
 
-    static constexpr int kClassesRows = 4; // Multiclass, Class 2 .. 4
-    UiRect classes_row_rect(int i) const { return {kTiresX, kTiresY + 26 + float(i) * kTiresH, kTiresW, kTiresH}; }
+    static constexpr int kClassesRows = 6; // Multiclass, Race by, Class (Theme) 1 .. 4
+    UiRect classes_row_rect(int i) const { return {kTiresX, kTiresY + 26 + float(i) * kTiresH, kTiresW, kTiresH}; } // (a round's page)
     bool classes_row_greyed(int i) const {
         if (my_class().empty()) return true;
         return i > 0 && !custom_.multiclass;
+    }
+    // A second group to race with when there is one group (the next one listed after the player's).
+    void fill_second_group() {
+        if (chosen_classes().size() >= 2) return;
+        std::array<std::string, 4> placed = slots();
+        const std::string mine = my_class();
+        for (const std::string& g : group_options())
+            if (g != mine) {
+                for (std::string& at : placed)
+                    if (at.empty()) {
+                        at = g;
+                        break;
+                    }
+                slot_keys() = placed;
+                return;
+            }
+    }
+    // The car picker on a group's cars only: the player races in the group (slot `slot`) with the car chosen.
+    void open_group_pick(App& app, int slot) {
+        const std::string g = slot_keys()[size_t(slot)];
+        int start = my_class() == g ? custom_.car : -1;
+        if (start < 0) {
+            const std::vector<int> cars = class_cars(g);
+            start = cars.empty() ? custom_.car : cars.front();
+        }
+        picking_ = kGroupCar;
+        group_pick_slot_ = slot;
+        assign_classes(dirt_course(custom_.course));
+        const std::string race = champ_edit_ && champ_at_ >= 0 ? champ().name : saved_name_.empty() ? "Custom race" : saved_name_;
+        car_picker_.set_sport(true, race + " \xe2\x80\xba " + group_word_cap() + " " + std::to_string(slot + 1) + ": " + class_name(g));
+        car_picker_.lock_filter(short_class_name(g));
+        car_picker_.open(app, art_, db_, cars_, start, start == custom_.car ? custom_.paint : 0, [](int, int) { return std::string(); },
+                         [this, g](int i) { return group_of(i) == g; });
+        page_ = Page::Cars;
+        picker_sound(app, "ok");
     }
     void classes_action(App& app, int i, int h, bool cross) {
         if (!h && !cross) return;
@@ -1963,25 +2065,37 @@ private:
         }
         if (i == 0) {
             custom_.multiclass = !custom_.multiclass;
-            if (custom_.multiclass && chosen_classes().size() < 2) // (a second class to start from: the next one listed)
-                for (const game::RaceClass& c : game::race_classes().classes())
-                    if (c.id != my_class() && !class_cars(c.id).empty()) {
-                        custom_.more_classes[0] = c.id;
-                        break;
-                    }
-        } else { // the classes with cars, and None for classes 3 and 4
-            std::vector<std::string> opts;
-            if (i > 1) opts.push_back("");
-            for (const game::RaceClass& c : game::race_classes().classes()) {
-                if (c.id == my_class() || class_cars(c.id).empty()) continue;
-                bool taken = false;
-                for (int k = 0; k < 3; ++k) taken = taken || (k != i - 1 && custom_.more_classes[size_t(k)] == c.id);
-                if (!taken) opts.push_back(c.id);
+            if (custom_.multiclass) fill_second_group();
+        } else if (i == 1) {
+            custom_.by_theme = !custom_.by_theme;
+            fill_second_group();
+        } else {
+            const int slot = i - 2, mine = my_slot_now();
+            std::array<std::string, 4> placed = slots();
+            if (cross && !placed[size_t(slot)].empty()) { // race in this group: choose one of its cars
+                slot_keys() = placed;
+                open_group_pick(app, slot);
+                return;
             }
-            std::string& cur = custom_.more_classes[size_t(i - 1)];
-            auto it = std::find(opts.begin(), opts.end(), cur);
+            // The groups with cars not in another slot, and None but for the player's slot.
+            std::vector<std::string> opts;
+            if (slot != mine) opts.push_back("");
+            for (const std::string& g : group_options())
+                if (g == placed[size_t(slot)] || std::find(placed.begin(), placed.end(), g) == placed.end()) opts.push_back(g);
+            const auto it = std::find(opts.begin(), opts.end(), placed[size_t(slot)]);
             const int n = int(opts.size()), at = it == opts.end() ? -1 : int(it - opts.begin());
-            if (n) cur = opts[size_t(((at < 0 ? 0 : at + (h < 0 ? -1 : 1)) + n) % n)];
+            if (n < 2 && at >= 0) {
+                picker_sound(app, "cancel");
+                return;
+            }
+            const std::string old = placed[size_t(slot)];
+            placed[size_t(slot)] = opts[size_t(((at < 0 ? 0 : at + (h < 0 ? -1 : 1)) + n) % n)];
+            slot_keys() = placed;
+            if (slot == mine) { // the player's own group changed: a car of the new one (cancelled: as it was)
+                group_pick_undo_ = old;
+                open_group_pick(app, slot);
+                return;
+            }
         }
         apply_opponent_cars(app);
         picker_sound(app, "cursor");
@@ -2012,20 +2126,33 @@ private:
         if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) classes_action(app, classes_sel_, h, m.pressed(PadButton::Cross));
     }
     std::string classes_hint(int i) const {
-        if (my_class().empty()) return "Your car has no race class: one class only";
-        if (classes_row_greyed(i)) return "Turn Multiclass on to add classes";
-        return i == 0 ? "Up to four classes in one race: your position and the gaps count your class only"
-                      : "A class to race with yours: its cars share the opponents";
+        if (my_class().empty()) return std::string("Your car has no race ") + group_word() + ": one class only";
+        if (classes_row_greyed(i)) return "Turn Multiclass on to race classes or themes against each other";
+        if (i == 0) return "Up to four groups in one race: your position and the gaps count yours only";
+        if (i == 1)
+            return custom_.by_theme ? "Groups by theme (Tuner vs American Muscle): Balance levels each theme's cars"
+                                    : "Groups by race class (GT500 vs GT300)";
+        const int slot = i - 2;
+        const std::array<std::string, 4> placed = slots();
+        if (slot == my_slot_now()) return std::string("You race in this ") + group_word() + ": {Cross} change car, {Left/Right} pick another";
+        if (placed[size_t(slot)].empty()) return std::string("{Left/Right} a ") + group_word() + " to add";
+        return std::string("{Cross} race in this ") + group_word() + ": choose one of its cars";
     }
     void render_classes(App& app, Ui& ui) {
         std::vector<SubRow> rows;
-        for (int i = 0; i < kClassesRows; ++i) {
-            std::string value = i == 0 ? (custom_.multiclass ? "On" : "Off") : custom_.more_classes[size_t(i - 1)];
-            if (i > 0) value = value.empty() ? "None" : short_class_name(value);
-            rows.push_back({i == 0 ? "Multiclass" : "Class " + std::to_string(i + 1), value, classes_row_greyed(i)});
+        const std::array<std::string, 4> placed = slots();
+        const int mine_at = custom_.multiclass ? my_slot_now() : -1;
+        rows.push_back({"Multiclass", custom_.multiclass ? "On" : "Off", classes_row_greyed(0)});
+        rows.push_back({"Race by", custom_.by_theme ? "Themes" : "Classes", classes_row_greyed(1)});
+        for (int k = 0; k < 4; ++k) {
+            const std::string& g = placed[size_t(k)];
+            rows.push_back({group_word_cap() + " " + std::to_string(k + 1), g.empty() ? "None" : short_class_name(g), classes_row_greyed(k + 2), k == mine_at});
         }
         const std::string mine = my_class();
-        const std::string sub = mine.empty() ? "Your car has no race class: one class only" : "Class 1 is your car\xe2\x80\x99s: " + class_name(mine);
+        const std::string sub = mine.empty() ? std::string("Your car has no race ") + group_word() + ": one class only"
+                              : custom_.multiclass ? "You race in " + std::string(group_word()) + " " + std::to_string(my_slot_now() + 1) + ": " +
+                                                         short_class_name(mine) + " \xc2\xb7 " + cars_[size_t(custom_.car)].name
+                                                   : "Your car\xe2\x80\x99s " + std::string(group_word()) + ": " + class_name(mine);
         const UiRect box = render_sub(app, ui, "Classes", sub, rows, classes_sel_, classes_hint(classes_sel_));
         render_classes_card(app, ui, box);
     }
@@ -2146,7 +2273,7 @@ private:
         std::vector<std::string> cls(size_t(OpponentGrid::kMaxCars) + 1);
         cls[0] = my_class();
         for (int k = 0; k < OpponentGrid::kMaxCars; ++k)
-            if (const game::CarClassEntry* e = race_entry(grid_.car(k).car)) cls[size_t(k) + 1] = e->class_id;
+            cls[size_t(k) + 1] = group_of(grid_.car(k).car);
         return cls;
     }
     std::string entrant_name(int e) const {
@@ -2674,6 +2801,7 @@ private:
     struct SubRow {
         std::string name, value;
         bool greyed = false;
+        bool you = false; // (the Classes page: the player's group, tagged YOU)
     };
     static constexpr float kSubRowH = 56, kSubHead = 44, kSubHelp = 50;
     float sub_set_w() const { return 720 + sx_ * 0.25f; }
@@ -2717,6 +2845,12 @@ private:
             ns.em = v.s(28), ns.scale = on ? 1.12f : 1;
             ns.color = row.greyed ? (on ? Color{255, 255, 255, 150} : kFaint) : on ? Color{255, 255, 255} : kCream;
             label(ui, X + v.s(22), Y + v.s(38), row.name, ns);
+            if (row.you) {
+                const float nx = X + v.s(22) + text_w(ns, row.name) + v.s(12);
+                const float yw = ui_font::width(FontFace::Wide, v.s(10), "YOU") + v.s(12);
+                ui.fill(nx, Y + v.s(19), yw, v.s(18), on ? Color{255, 255, 255} : kRed);
+                ui.text_face(FontFace::Wide, v.s(10), nx + v.s(6), Y + v.s(33), "YOU", on ? kRed : Color{255, 255, 255});
+            }
             const float vw = v.s(300), vx = X + W - v.s(22) - vw;
             const Color vc = row.greyed ? (on ? Color{255, 255, 255, 150} : kFaint) : on ? Color{255, 255, 255} : kInk;
             const float tw = ui_font::width(FontFace::Body, v.s(20), row.value);
@@ -2749,9 +2883,16 @@ private:
         ui.text_face(FontFace::Wide, v.s(11), v.x(b.x + 30), v.y(b.y + 40), upper(cap), kFaint);
         Style bs;
         bs.em = v.s(42), bs.color = dim ? kFaint : kCream;
+        if (const float w = text_w(bs, big), room = v.s(b.w - 60); w > room) bs.em *= room / w; // (a long "A vs B vs C vs D")
         label(ui, v.x(b.x + 30), v.y(b.y + 92), big, bs);
         ui.text_face(FontFace::Body, v.s(17), v.x(b.x + 30), v.y(b.y + 124), note, kDim);
         return b.y + 150;
+    }
+    // `s` cut to `w` with "..." when wider.
+    static std::string fit_text(FontFace f, float em, std::string s, float w) {
+        if (ui_font::width(f, em, s) <= w) return s;
+        while (!s.empty() && ui_font::width(f, em, s + "...") > w) s.pop_back();
+        return s + "...";
     }
     // Right-aligned text.
     static void text_right(Ui& ui, FontFace f, float em, float right, float baseline, const std::string& s, Color c) {
@@ -2864,8 +3005,10 @@ private:
         using namespace sport;
         const View& v = sv_;
         const std::string mine = my_class();
+        const std::string word = group_word();
         if (mine.empty()) {
-            sub_titles(ui, b, "The grid by class", "One class", "Your car has no race class, so it races one class: choose another car for a multiclass race.", true);
+            sub_titles(ui, b, "The grid by " + word, "One class",
+                       "Your car has no race " + word + ", so it races one class: choose another car for a multiclass race.", true);
             return;
         }
         const bool multi = multiclass_on();
@@ -2876,8 +3019,7 @@ private:
             if (order[c] == mine) count[c] = 1, pic[c] = &cars_[size_t(custom_.car)];
         for (int k = 0; k < grid_.shown(); ++k) {
             const auto& g = grid_.car(k);
-            const game::CarClassEntry* e = game::race_classes().car(g.label);
-            const size_t c = multi ? size_t(e ? std::find(order.begin(), order.end(), e->class_id) - order.begin() : order.size()) : 0;
+            const size_t c = multi ? size_t(std::find(order.begin(), order.end(), group_of_label(g.label)) - order.begin()) : 0;
             if (c >= order.size()) continue;
             ++count[c];
             if (!pic[c] && g.car >= 0 && size_t(g.car) < cars_.size()) pic[c] = &cars_[size_t(g.car)];
@@ -2888,11 +3030,16 @@ private:
             const auto it = std::find(order.begin(), order.end(), id);
             return it == order.end() ? kFaint : kClassCol[size_t(it - order.begin()) % 4];
         };
-        const std::string big = order.size() == 1 ? std::string("One class")
-                                                  : std::to_string(order.size()) + " classes, " + std::to_string(total) + " cars";
+        std::string big = "One class";
+        if (order.size() > 1) {
+            big.clear();
+            for (const std::string& g : order) big += (big.empty() ? "" : " vs ") + short_class_name(g);
+        }
         const std::string note = order.size() == 1 ? "Multiclass off: the whole field races for one set of positions."
-                                                   : "Each class races for its own positions; Balance (BoP) still evens out cars within a class.";
-        float y = sub_titles(ui, b, "The grid by class \xc2\xb7 fastest class first", big, note, false) + 6;
+                                 : !custom_.by_theme ? "Each class races for its own positions; Balance (BoP) evens out cars within a class."
+                                 : custom_.bop ? "Each theme races for its own positions. A theme mixes classes, so Balance (BoP) brings its cars level."
+                                               : "Each theme races for its own positions. Balance is off: a theme's quickest class has the edge.";
+        float y = sub_titles(ui, b, "The grid by " + word + " \xc2\xb7 fastest first", big, note, false) + 6;
         // The grid, pole at the left.
         const float sx = b.x + 30, sw = b.w - 60, gap = 4;
         float x = sx;
@@ -2910,15 +3057,23 @@ private:
         ui.text_face(FontFace::Wide, v.s(10), v.x(sx), v.y(y), "POLE", kFaint);
         text_right(ui, FontFace::Wide, v.s(10), v.x(sx + sw), v.y(y), "BACK OF THE GRID", kFaint);
         y += 22;
-        // Each class: yours, then the three others (or "not in this race").
+        // Each slot's group (or "not in this race"); the focused slot outlined, with what Cross does there.
         static const char* const kGroup[4] = {"1ST", "2ND", "3RD", "4TH"};
         const float rowh = std::min(96.0f, (b.bottom() - y - 8) / 4);
+        const std::array<std::string, 4> placed = slots();
+        const int mine_at = my_slot_now();
         for (int k = 0; k < 4; ++k) {
-            const std::string id = k == 0 ? mine : custom_.multiclass ? custom_.more_classes[size_t(k - 1)] : std::string();
+            const std::string id = custom_.multiclass || k == mine_at ? placed[size_t(k)] : std::string();
             const auto it = std::find(order.begin(), order.end(), id);
             const bool in = !id.empty() && it != order.end();
             const float Y = y + float(k) * rowh, cy = Y + rowh / 2;
             ui.fill(v.x(b.x), v.y(Y + rowh) - v.s(1), v.s(b.w), v.s(1), kLine);
+            const bool foc = custom_.multiclass && classes_sel_ == k + 2;
+            if (foc) {
+                const float X = v.x(b.x + 4), YY = v.y(Y + 2), W = v.s(b.w - 8), H = v.s(rowh - 4), t = v.s(2);
+                ui.fill(X, YY, W, t, kRed), ui.fill(X, YY + H - t, W, t, kRed), ui.fill(X, YY, t, H, kRed), ui.fill(X + W - t, YY, t, H, kRed);
+            }
+            if (custom_.multiclass) hits_.add({v.x(b.x), v.y(Y), v.s(b.w), v.s(rowh)}, kHitRow, k + 2);
             const float sk = 6;
             const Color sc = in ? col_of(id) : Color{255, 255, 255, 50};
             poly(ui.renderer(), {{v.x(b.x + 30 + sk), v.y(cy - 30)}, {v.x(b.x + 44 + sk), v.y(cy - 30)}, {v.x(b.x + 44 - sk), v.y(cy + 30)},
@@ -2928,7 +3083,7 @@ private:
             Style ns;
             ns.em = v.s(26), ns.color = in ? kCream : kFaint;
             if (!in) {
-                label(ui, v.x(tx), v.y(cy - 2), "Class " + std::to_string(k + 1), ns);
+                label(ui, v.x(tx), v.y(cy - 2), group_word_cap() + " " + std::to_string(k + 1), ns);
                 ui.text_face(FontFace::Wide, v.s(10), v.x(tx), v.y(cy + 20), "NOT IN THIS RACE", kFaint);
                 continue;
             }
@@ -2936,15 +3091,20 @@ private:
             if (pic[at]) art_.car_icon(app, car_icon_name(*pic[at]), SDL_FRect{v.x(b.x + 66), v.y(cy - 38), v.s(150), v.s(76)});
             const std::string name = class_name(id);
             label(ui, v.x(tx), v.y(cy - 2), name, ns);
-            if (k == 0) {
+            if (k == mine_at) {
                 const float nx = v.x(tx) + text_w(ns, name) + v.s(10);
                 const float yw = ui_font::width(FontFace::Wide, v.s(10), "YOU") + v.s(12);
                 ui.fill(nx, v.y(cy - 20), yw, v.s(18), Color{255, 255, 255});
                 ui.text_face(FontFace::Wide, v.s(10), nx + v.s(6), v.y(cy - 6), "YOU", kRed);
             }
-            const std::string facts = "CLASS " + std::to_string(k + 1) + " \xc2\xb7 " + std::to_string(class_cars(id).size()) + " CARS TO CHOOSE FROM" +
-                                      (order.size() > 1 ? std::string(" \xc2\xb7 STARTS IN THE ") + kGroup[at] + " GROUP" : "");
-            ui.text_face(FontFace::Wide, v.s(10), v.x(tx), v.y(cy + 20), facts, kDim);
+            std::string facts = k == mine_at ? "YOUR CAR: " + upper(cars_[size_t(custom_.car)].name)
+                                             : std::to_string(class_cars(id).size()) + " CARS TO CHOOSE FROM";
+            if (order.size() > 1) facts += std::string(" \xc2\xb7 STARTS IN THE ") + kGroup[at] + " GROUP";
+            ui.text_face(FontFace::Wide, v.s(10), v.x(tx), v.y(cy + 20), fit_text(FontFace::Wide, v.s(10), facts, v.x(b.right() - 150) - v.x(tx)), kDim);
+            if (foc)
+                ui.text_face(FontFace::Wide, v.s(10), v.x(tx), v.y(cy + 36),
+                             k == mine_at ? "{Cross} CHANGE CAR \xe2\x80\xba" : "{Cross} RACE IN THIS " + upper(std::string(word)) + " \xe2\x80\xba",
+                             Color{255, 255, 255});
             Style cs;
             cs.em = v.s(30), cs.color = kAmber;
             const std::string n = std::to_string(count[at]);
@@ -3664,11 +3824,13 @@ private:
         custom_defaults(app);
         if (!s.classes.empty()) {
             custom_.multiclass = s.classes != "off";
-            custom_.more_classes = {};
+            custom_.by_theme = game::is_theme_key(s.classes);
+            custom_.my_slot = 0;
+            slot_keys() = {};
             size_t at = 0;
-            for (int k = 0; k < 3 && custom_.multiclass && at <= s.classes.size(); ++k) {
+            for (int k = 1; k < 4 && custom_.multiclass && at <= s.classes.size(); ++k) {
                 const size_t e = std::min(s.classes.find('+', at), s.classes.size());
-                custom_.more_classes[size_t(k)] = s.classes.substr(at, e - at);
+                slot_keys()[size_t(k)] = s.classes.substr(at, e - at);
                 at = e + 1;
             }
             apply_opponent_cars(app);
@@ -3718,11 +3880,13 @@ private:
         int wear_mode = 0; // (ours: race::WearMode)
         int opponent_cars = 0; // (ours: Opponents vehicle, kOpponentCarKeys: any car, the player's car's class, theme, both, model)
         bool bop = true;       // (Race Edition: each car's balance of performance in its class, game/race_classes.h)
-        // (Race Edition: a multiclass race, race/multiclass.h: the player's car's class and up to three more)
-        bool multiclass = false;
+        // (Race Edition: a multiclass race, race/multiclass.h: up to four groups, race classes or themes (`by_theme`), in four
+        // slots each; the player in its car's, `my_slot` the slot its group takes when no slot has it)
+        bool multiclass = false, by_theme = false;
+        int my_slot = 0;
         // (Race Edition: a race weekend's sessions: practice's minutes, 0 none; qualifying's, 0 untimed, with `qualifying`)
         int practice_minutes = 0, qualifying_minutes = 0;
-        std::array<std::string, 3> more_classes{};
+        std::array<std::string, 4> class_slots{}, theme_slots{};
     };
     // Race Edition: class and theme are the cars' Race Edition flags (game/race_classes.h); a car without them (a mod car
     // without a class) goes by GT3's class letter for Same class, and by Any for Same theme.

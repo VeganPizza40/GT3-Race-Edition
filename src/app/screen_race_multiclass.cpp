@@ -13,11 +13,8 @@ namespace gt3r::race_screen {
 
 namespace {
 
-// A car's class key: its Race Edition class; a car without one, "".
-std::string class_key(const std::string& label) {
-    const game::CarClassEntry* e = game::race_classes().car(label);
-    return e ? e->class_id : std::string();
-}
+// A car's group key: its Race Edition class, or its theme in a race by themes (game::group_key); a car without one, "".
+std::string class_key(const std::string& label, bool themes) { return game::group_key(label, themes); }
 
 } // namespace
 
@@ -25,12 +22,12 @@ void RaceScreen::setup_multiclass(const RaceField& f) {
     multiclass_ = {};
     for (PassingOrder& p : class_passing_) p.reset();
     if (race_classes_.size() < 2) return;
-    std::vector<std::string> keys{class_key(car_.label)};
-    for (int k = 0; k < f.opponents(); ++k) keys.push_back(class_key(f.opponent_label(k)));
+    const bool themes = game::is_theme_key(race_classes_.front());
+    std::vector<std::string> keys{class_key(car_.label, themes)};
+    for (int k = 0; k < f.opponents(); ++k) keys.push_back(class_key(f.opponent_label(k), themes));
     std::vector<std::string> names;
     for (const std::string& c : race_classes_) {
-        const game::RaceClass* rc = game::race_classes().find_class(c);
-        std::string n = rc ? rc->name : c; // ("Road A (performance)": "Road A", short on the HUD)
+        std::string n = game::group_name(c); // ("Road A (performance)": "Road A", short on the HUD)
         if (size_t p = n.find(" ("); p != std::string::npos) n.resize(p);
         names.push_back(n);
     }

@@ -13,6 +13,8 @@
 #include "game/data/mod_event_def.h"
 #include "game/gt_mode.h"
 #include "render/deferred_uploads.h"
+#include "race/exact_setup.h"
+#include "sim/exact/params_build.h"
 #include "sim/exact/race_flow.h"
 #include "sim/exact/race_record.h"
 
@@ -32,6 +34,45 @@ void apply_class_bop(ExactCarSource& s) {
     s.ballast_kg = e->ballast_kg, s.power_pm = e->power_pm;
     LOG_INFO("Race: %s balanced for %s: %+d kg, power %.1f%%", s.label.c_str(), e->class_id.c_str(), int(e->ballast_kg),
              double(e->power_pm) / 10.0);
+}
+
+// Race Edition: a race by themes' balance of performance. A theme mixes classes (a Tuner may be a Road C car or a Road X
+// one), so each theme's cars are brought level with each other instead of with their classes: each car's showroom mass
+// over power to the theme's median, a faster car by a power limit (to 85%) then ballast (to 150 kg), a slower one by up to
+// 8% more power. By entry (`cars` and `keys`: the player, then the opponents); a car without a theme stays as built.
+std::vector<std::pair<s16, u16>> theme_balance(const data::CarDatabase& db, const sim::exact::ProgramData& d,
+                                               const std::vector<ExactCarSource>& cars, const std::vector<std::string>& keys) {
+    const size_t n = cars.size();
+    std::vector<std::pair<s16, u16>> out(n, {s16(0), u16(1000)});
+    std::vector<double> mass(n, 0), power(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        if (keys[i].empty()) continue;
+        const std::optional<sim::exact::Equipment> eq = race::exact_equipment(db, cars[i]);
+        if (!eq) continue;
+        const sim::exact::Showroom s = sim::exact::showroom_build(db, d, *eq);
+        mass[i] = double(s.mass()), power[i] = double(sim::exact::shown_power(s.peak.ps, false));
+    }
+    std::map<std::string, std::vector<double>> figures;
+    for (size_t i = 0; i < n; ++i)
+        if (power[i] > 0 && mass[i] > 0) figures[keys[i]].push_back(mass[i] / power[i]);
+    for (size_t i = 0; i < n; ++i) {
+        if (power[i] <= 0 || mass[i] <= 0) continue;
+        std::vector<double> f = figures[keys[i]];
+        std::sort(f.begin(), f.end());
+        const double target = f.size() % 2 ? f[f.size() / 2] : (f[f.size() / 2 - 1] + f[f.size() / 2]) / 2;
+        const double r = target / (mass[i] / power[i]); // (> 1: the car is quicker than the theme's median)
+        double pm = 1.0, kg = 0.0;
+        if (r > 1.0) {
+            pm = std::max(1.0 / r, 0.85);
+            kg = std::min(mass[i] * (r * pm - 1.0), 150.0);
+        } else {
+            pm = std::min(1.0 / r, 1.08);
+        }
+        out[i] = {s16(std::lround(kg)), u16(std::lround(pm * 1000))};
+        LOG_INFO("Race: %s balanced for %s: %+d kg, power %.1f%%", cars[i].label.c_str(), keys[i].c_str(), int(out[i].first),
+                 double(out[i].second) / 10.0);
+    }
+    return out;
 }
 
 } // namespace
@@ -661,7 +702,8 @@ ExactFieldOptions RaceScreen::exact_options(App& app) {
     o.course_file = course_bytes_;
     o.course = courses_[size_t(course_sel_)].label;
     o.player.car = launch_source_.value_or(ExactCarSource{cars_[size_t(car_sel_)].label});
-    if (race_bop_) apply_class_bop(o.player.car); // (Race Edition)
+    if (race_bop_ && !theme_bop_.empty()) o.player.car.ballast_kg = theme_bop_[0].first, o.player.car.power_pm = theme_bop_[0].second;
+    else if (race_bop_) apply_class_bop(o.player.car); // (Race Edition)
     o.player.pedal_style = controls_.config().automatic ? 0 : 1;
     o.player.wheel = app.input().wheel_steering(0);
     o.player.asm_on = !aids_options_apply_ || asm_on_;
@@ -708,11 +750,21 @@ bool RaceScreen::build_vehicle(App& app) {
         cfg.tire_wear = race_tire_wear_;
         cfg.tire_scrub_in = race_spec_.mode == race::WearMode::Original;
         cfg.opponent_sources = race_opponent_sources_;
+        theme_bop_.clear();
         if (race_bop_) { // Race Edition: every opponent with a class on its balance of performance
             cfg.opponent_sources.resize(race_opponents_.size());
-            for (size_t i = 0; i < race_opponents_.size(); ++i) {
+            for (size_t i = 0; i < race_opponents_.size(); ++i)
                 if (cfg.opponent_sources[i].label.empty()) cfg.opponent_sources[i].label = race_opponents_[i];
-                apply_class_bop(cfg.opponent_sources[i]);
+            if (!race_classes_.empty() && game::is_theme_key(race_classes_.front())) { // (a race by themes: level each theme)
+                std::vector<ExactCarSource> cars{launch_source_.value_or(ExactCarSource{cars_[size_t(car_sel_)].label})};
+                cars.insert(cars.end(), cfg.opponent_sources.begin(), cfg.opponent_sources.end());
+                std::vector<std::string> keys;
+                for (const ExactCarSource& c : cars) keys.push_back(game::group_key(c.label, true));
+                theme_bop_ = theme_balance(db_, *exact_data_, cars, keys);
+                for (size_t i = 0; i < cfg.opponent_sources.size(); ++i)
+                    cfg.opponent_sources[i].ballast_kg = theme_bop_[i + 1].first, cfg.opponent_sources[i].power_pm = theme_bop_[i + 1].second;
+            } else {
+                for (ExactCarSource& s : cfg.opponent_sources) apply_class_bop(s);
             }
         }
         cfg.player_slot = race_player_slot_;

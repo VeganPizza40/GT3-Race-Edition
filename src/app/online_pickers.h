@@ -187,6 +187,14 @@ public:
     void set_page(const std::string& key);
     bool allowed_only() const { return allowed_only_; }
     void set_allowed_only(bool on) { allowed_only_ = on; }
+    // Only the allowed cars, with no way to show the others (Quick race: a multiclass race's class or theme, `label` its
+    // name, shown over the pages); "" lifts it (allowed only as it was before).
+    void lock_filter(std::string label) {
+        if (!label.empty() && lock_label_.empty()) unlocked_only_ = allowed_only_;
+        if (label.empty() && !lock_label_.empty()) allowed_only_ = unlocked_only_;
+        lock_label_ = std::move(label);
+        if (!lock_label_.empty()) allowed_only_ = true;
+    }
 
     // Race Edition: drawn in Gran Turismo 3: Sport's look (app/sport_look.h, over the home menu), `context` the heading's
     // line ("Custom race > Your car").
@@ -225,6 +233,8 @@ private:
     void render_sport_groups(App& app, Ui& ui);
     void render_sport_cars(App& app, Ui& ui);
     int sport_vertical(int from, int v) const; // the tile a row up or down (the rows break at each heading)
+    std::string lock_label_; // lock_filter
+    bool unlocked_only_ = false;
     bool sport_ = false;
     std::string sport_context_;
     std::vector<std::pair<int, int>> sport_tiles_; // each tile's row and column as last drawn

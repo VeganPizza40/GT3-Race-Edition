@@ -97,7 +97,7 @@ struct GameRequest {
     bool no_rubber_band = false;
     int tire_wear = -1;   // ours, Quick race's custom race: -1 the event's, 0 off, 1 on (race::FieldConfig::tire_wear)
     // Race Edition, Quick race's custom race: a multiclass race's class keys (game/race_classes.h) in grid order, the
-    // fastest first (2..4; empty: one class). The HUD's position and gaps count the player's class (race/multiclass.h).
+    // fastest first (2..4; empty: one class); a race by themes, theme keys (game::group_key: "theme:<id>"). The HUD's position and gaps count the player's class (race/multiclass.h).
     std::vector<std::string> classes;
     bool bop = false;        // Race Edition, Quick race's custom race: each car's balance of performance (game/race_classes.h)
     // Race Edition, Quick race's custom race: a race weekend's sessions (screen_race_weekend.cpp): practice's minutes (0 none;

@@ -44,6 +44,16 @@ private:
     std::vector<std::pair<std::string, CarClassEntry>> cars_; // sorted by label
 };
 
+// A multiclass race's groups (Race Edition): race classes, or themes ("Tuner vs American Muscle"). A theme group's key is
+// "theme:" and the theme's id (a race car's theme is its class's id: its series).
+inline constexpr std::string_view kThemeKey = "theme:";
+inline bool is_theme_key(std::string_view key) { return key.substr(0, kThemeKey.size()) == kThemeKey; }
+// A car's group key in a race by classes or by themes; "" none.
+std::string group_key(const CarClassEntry& e, bool themes);
+std::string group_key(std::string_view label, bool themes);
+// A group's name (a class's or a theme's; a race series theme: its class's name), the key itself when unknown.
+std::string group_name(std::string_view key);
+
 // The game's classes: `user_file` (the data folder's classes.ini) when it exists and reads, else the built-in file.
 // Loaded once, on first use, or again with reload().
 const RaceClasses& race_classes();

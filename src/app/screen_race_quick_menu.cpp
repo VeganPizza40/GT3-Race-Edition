@@ -96,7 +96,8 @@ bool RaceScreen::menu_before_run() const {
     const std::string& m = launch_.request.mode;
     if (m == "single_race" && concept_menus()) return true;
     // Ours, Quick race's custom race: GT mode's race menu first with Qualifying (its QUALIFY) or free tires (its SETTING).
-    if (m == "single_race" && (launch_.request.qualifying || race_free_tires_ || launch_.request.practice_minutes > 0)) return true; // (ours: Quick race's custom race with qualifying)
+    if (m == "single_race" && (launch_.request.qualifying || race_free_tires_ || launch_.request.practice_minutes > 0 ||
+                                 launch_.request.champ_round > 0)) return true; // (ours: Quick race's custom race with qualifying)
     return m == "go_race" || m == "go_machine_test" || m == "go_license" || m == "go_free_run" ||
            m == "time_trial" || m == "free_run";
 }

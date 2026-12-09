@@ -35,7 +35,7 @@ untimed as GT3's QUALIFY, or 5-30 minutes).
 Not for offline races: the AI could not follow them, and against the AI cutting the track only cheats the player out of
 a good race. Track limits, contact and pit-lane penalties and flags belong to a future online mode (not planned yet).
 
-## 5.4 Championships (plan agreed 2026-12-09)
+## 5.4 Championships (done 2026-12-09)
 
 A series of rounds with one field, points per finish and standings between rounds. GT3's own championship rounds
 (GT mode) already work in the race: the points before the round on the race menu, the round's points and the totals on
@@ -51,7 +51,7 @@ A **Championships** list on Quick race next to the saved custom races: New, then
   (count, skill, cars picked as the custom race picks them). The same cars and drivers every round, as a real series.
 - **Each round's settings** default to the series' (weekend sessions, time of day, tyre wear, BoP) and can be changed
   per round (a night round, a longer endurance finale).
-- **Points:** F1's, 25-18-15-12-10-8-6-4-2-1 for the top ten (in multiclass, per class). No bonus points.
+- **Points:** MotoGP's, 25-20-16-13-11-10-9-8-7-6-5-4-3-2-1 for the top 15 (in multiclass, per class). No bonus points. Ties: most wins, then best finish.
 
 ### Running it
 
@@ -70,6 +70,6 @@ dropped worst results, other points systems.
 
 ### Decisions
 
-1. F1 points (25-18-15-12-10-8-6-4-2-1), no bonuses.
+1. MotoGP points, top 15 (changed from F1's), no bonuses.
 2. The field is fixed for the whole series.
 3. A retirement scores no points.

@@ -41,6 +41,7 @@
 
 #include "race/time_of_day.h"
 #include "base/edition.h"
+#include "game/quick_championship.h"
 #include "game/race_classes.h"
 #include "race/tire_strategy.h"
 #include "app/app.h"
@@ -115,6 +116,7 @@ struct Category {
 
 constexpr const char* kCustomSection = "quickrace_custom"; // the last custom race
 constexpr const char* kSavedSection = "quickrace_race";    // + a number: a saved one
+constexpr const char* kChampSection = "quickrace_champ";   // + a number: a championship (Race Edition)
 constexpr int kMaxLaps = 99;
 
 // A custom race as the list shows it (its section of config.ini).
@@ -130,6 +132,7 @@ struct Script {
     int paint = -1, mt = -1, level = -1, laps = -1, place = -1, catchup = -1, order = -1, wear = -1, ctire = -1, wmode = -1, qualify = -1;
     int ocars = -1; // (ours) Opponents vehicle: 0 any, 1 same class, 2 same model
     std::string classes;
+    std::string champ; // (Race Edition: a championship by name or section; with start, its next round)
     std::vector<int> plan; // plan=<start>.<stop1>.<stop2>.<stop3> (tests): the player's tire plan
     std::vector<std::vector<int>> oplans; // oplan=<plan>/<plan>/... (tests): the opponents' (in order)
     std::vector<OpponentGrid::Car> grid;
@@ -185,6 +188,7 @@ Script read_script() {
         else if (k == "ocars") s.ocars = std::atoi(v.c_str());
         else if (k == "classes") s.classes = v; // (Race Edition: multiclass, the other classes' keys joined by '+'; "off")
         else if (k == "race") s.race = v;
+        else if (k == "champ") s.champ = v;
         else if (k == "save") s.save = v;
         else if (k == "grid") {
             for (size_t at = 0; at <= v.size() && int(s.grid.size()) < OpponentGrid::kMaxCars;) {
@@ -217,7 +221,9 @@ public:
         if (in_race_) { // back from the race
             in_race_ = false;
             app.menu().suppress();
-            took_result(menu::flow::take_game_result());
+            const std::optional<menu::flow::GameResult> res = menu::flow::take_game_result();
+            champ_result(app, res);
+            took_result(res);
         }
         if (script_.have) run_script(app);
         if (naming_) {
@@ -228,7 +234,7 @@ public:
             return;
         }
         if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes ||
-            page_ == Page::Weekend)
+            page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound)
             pointer_actions(app);
         if (naming_) return;
         if (page_ == Page::Cars) update_cars(app);
@@ -237,6 +243,8 @@ public:
         else if (page_ == Page::Tires) update_tires(app);
         else if (page_ == Page::Classes) update_classes(app);
         else if (page_ == Page::Weekend) update_weekend(app);
+        else if (page_ == Page::Champ) update_champ(app);
+        else if (page_ == Page::ChampRound) update_champ_round(app);
         else if (page_ == Page::Setup) update_setup(app);
         else update_events(app);
     }
@@ -287,13 +295,15 @@ public:
         else if (page_ == Page::Tires) render_tires(app, ui);
         else if (page_ == Page::Classes) render_classes(app, ui);
         else if (page_ == Page::Weekend) render_weekend(app, ui);
+        else if (page_ == Page::Champ) render_champ(app, ui);
+        else if (page_ == Page::ChampRound) render_champ_round(app, ui);
         else if (page_ == Page::Setup) render_setup(app, ui);
         else render_events(app, ui);
         if (naming_) render_naming(ui);
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound };
     int tires_sel_ = 0; // the Tyres page's row
     int classes_sel_ = 0; // the Classes page's row (Race Edition)
     int weekend_sel_ = 0; // the Weekend page's row (Race Edition)
@@ -336,7 +346,8 @@ private:
             return;
         }
         int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
-                 : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : custom_sel_;
+                 : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
+                 : page_ == Page::ChampRound ? champ_round_sel_ : custom_sel_;
         const int row = h->arg, id = h->id;
         const bool focused = sel == row;
         if (!focused) sel = row, delete_armed_ = false;
@@ -357,13 +368,16 @@ private:
         else if (page_ == Page::Tires) tires_action(app, row, h, cross);
         else if (page_ == Page::Classes) classes_action(app, row, h, cross);
         else if (page_ == Page::Weekend) weekend_action(app, row, h, cross);
+        else if (page_ == Page::Champ) champ_action(app, row, h, cross);
+        else if (page_ == Page::ChampRound) champ_round_action(app, row, h, cross);
         else custom_action(app, custom_rows()[size_t(row)], h, cross);
     }
 
     void confirm(App& app) {
         if (page_ == Page::Events) choose_row(app);
         else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_
-                      : page_ == Page::Weekend ? weekend_sel_ : custom_sel_, 0, true);
+                      : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
+                      : page_ == Page::ChampRound ? champ_round_sel_ : custom_sel_, 0, true);
     }
 
     void go_back(App& app) {
@@ -375,8 +389,14 @@ private:
         picker_sound(app, "cancel");
         if (page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend) {
             page_ = Page::Custom;
+        } else if (page_ == Page::Custom && champ_edit_) { // (the series' settings: back to its page)
+            end_series_edit(app);
         } else if (page_ == Page::Custom) {
             leave_custom(app);
+        } else if (page_ == Page::ChampRound) {
+            page_ = Page::Champ;
+        } else if (page_ == Page::Champ) {
+            leave_champ(app);
         } else {
             page_ = Page::Events;
             center_row();
@@ -484,6 +504,7 @@ private:
             custom_defaults(app);
             write_custom(app.config(), kCustomSection);
             read_saved(app);
+            read_champs(app);
         }
         build_rows();
         // The last choices.
@@ -505,6 +526,9 @@ private:
             rows_.push_back({-1, -1, -1});
             rows_.push_back({-1, -1, 0});
             for (size_t k = 0; k < saved_.size(); ++k) rows_.push_back({-1, -1, int(k) + 1});
+            rows_.push_back({-1, -1, -1, -2}); // (Race Edition: the championships)
+            rows_.push_back({-1, -1, -1, 0});
+            for (size_t k = 0; k < champs_.size(); ++k) rows_.push_back({-1, -1, -1, int(k) + 1});
         }
         // Race Edition (base/edition.h): the custom races only; the game's own events (GT Mode's leagues,
         // licences, arcade) stay loaded (a custom race starts from one) but are not listed.
@@ -515,7 +539,7 @@ private:
         }
     }
 
-    bool selectable(int r) const { return rows_[size_t(r)].event >= 0 || rows_[size_t(r)].custom >= 0; }
+    bool selectable(int r) const { return rows_[size_t(r)].event >= 0 || rows_[size_t(r)].custom >= 0 || rows_[size_t(r)].champ >= 0; }
 
     // Every event, by category: the GT Mode leagues in their menus' order, the licence tests,
     // the machine tests, then arcade mode's single race classes and time trials.
@@ -791,6 +815,7 @@ private:
         ptrdiff_t category;
         int event;  // -1 = the category's heading, or a custom race
         int custom; // 0 the custom race, n a saved one (saved_[n - 1]), -1 = none
+        int champ = -1; // (Race Edition) 0 a new championship, n one (champs_[n - 1]), -2 their heading, -1 none
     };
 
     void step_row(int d) {
@@ -828,7 +853,8 @@ private:
     }
 
     void choose_row(App& app) {
-        if (rows_[size_t(row_)].custom >= 0) open_custom(app);
+        if (const int c = rows_[size_t(row_)].champ; c >= 0) open_champ(app, c == 0 ? new_champ(app) : champs_[size_t(c - 1)].section);
+        else if (rows_[size_t(row_)].custom >= 0) open_custom(app);
         else choose_event(app);
     }
 
@@ -848,17 +874,20 @@ private:
             const ListRow& r = rows_[size_t(list_first_ + i)];
             float y = kListY + float(i) * kRowH;
             if (!selectable(list_first_ + i)) {
-                ui.text(12, y + 4, r.category < 0 ? "Custom Races" : categories_[size_t(r.category)].title, colors::kAccent);
+                ui.text(12, y + 4, r.champ == -2 ? "Championships" : r.category < 0 ? "Custom Races" : categories_[size_t(r.category)].title,
+                        colors::kAccent);
                 continue;
             }
             bool sel = list_first_ + i == row_;
             if (sel) ui.fill_round(8, y, kListW - 8, kRowH - 1, 3, colors::kHighlight);
             hits_.add({8, y, kListW - 8, kRowH}, kHitRow, list_first_ + i);
-            const std::string name = r.custom == 0 ? "New custom race" : r.custom > 0 ? saved_[size_t(r.custom - 1)].name : events_[size_t(r.event)].name;
+            const std::string name = r.champ == 0 ? "New championship" : r.champ > 0 ? champ_list_name(champs_[size_t(r.champ - 1)].c)
+                                   : r.custom == 0 ? "New custom race" : r.custom > 0 ? saved_[size_t(r.custom - 1)].name : events_[size_t(r.event)].name;
             ui.text(24, y + 4, Ui::clip(name, kListW - 30), sel ? colors::kAccent : colors::kText);
         }
         ui.scrollbar(UiRect{8, kListY, kListW - 6, kListRows * kRowH}, float(rows_.size()) * kRowH, float(list_first_) * kRowH);
-        if (const int c = rows_[size_t(row_)].custom; c >= 0) render_custom_info(app, ui, c ? saved_[size_t(c - 1)] : last_custom_);
+        if (const int c = rows_[size_t(row_)].champ; c >= 0) render_champ_info(app, ui, c);
+        else if (const int c = rows_[size_t(row_)].custom; c >= 0) render_custom_info(app, ui, c ? saved_[size_t(c - 1)] : last_custom_);
         else render_info(app, ui, true);
         footer_actions(ui, "{Up/Down}: event   {L1}/{R1} or {Left/Right}: category", {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}},
                        hits_, kHitFooter, pointer_);
@@ -1302,6 +1331,7 @@ private:
     // The custom races changed: the list again, the cursor on that saved race ("" = on the custom race).
     void refresh_list(App& app, const std::string& section) {
         read_saved(app);
+        read_champs(app);
         build_rows();
         select_custom(section);
         center_row();
@@ -1465,8 +1495,8 @@ private:
             rows.push_back({CRow::Grid, r, {kGridX, y, kGridR - kGridX, grid_.row_h(r)}});
             y += grid_.row_h(r);
         }
-        rows.push_back({CRow::Save, -1, {kLeftX, kButtonY, 112, kButtonH}});
-        if (!saved_section_.empty()) rows.push_back({CRow::Delete, -1, {kLeftX + 118, kButtonY, 114, kButtonH}});
+        if (!champ_edit_) rows.push_back({CRow::Save, -1, {kLeftX, kButtonY, 112, kButtonH}});
+        if (!saved_section_.empty() && !champ_edit_) rows.push_back({CRow::Delete, -1, {kLeftX + 118, kButtonY, 114, kButtonH}});
         rows.push_back({CRow::Start, -1, {kGridR - 200, kButtonY, 200, kButtonH}});
         return rows;
     }
@@ -1701,7 +1731,8 @@ private:
             }
             return;
         case CRow::Start:
-            if (cross) start_custom(app);
+            if (cross && champ_edit_) end_series_edit(app);
+            else if (cross) start_custom(app);
             return;
         }
         picker_sound(app, "cursor");
@@ -1932,6 +1963,519 @@ private:
         footer_actions(ui, hint, {{"{Cross}: change", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
     }
 
+    // --- championships (Race Edition, game/quick_championship.h) ------------------------------------------------------------
+    // A series of custom races with one field: the series' settings are a custom race's (the car, the lineup, the classes, the
+    // weekend ...) in its [quickrace_champ<n>] section; each round its own course, laps and time of day. Entrant 0 is the
+    // player, k + 1 the lineup's car k.
+
+    struct ChampEntry {
+        std::string section;
+        game::QuickChampionship c;
+    };
+    std::vector<ChampEntry> champs_;
+    int champ_at_ = -1; // the championship on its page (champs_), -1 none
+    int champ_sel_ = 0, champ_round_ = 0, champ_round_sel_ = 0;
+    bool champ_edit_ = false;      // the custom race page edits the series' settings
+    bool champ_pick_ = false;      // the course picker chooses a round's course
+    std::string champ_running_;    // the championship whose round is racing
+    std::vector<int> champ_entry_; // the round's opponents (the request's order): each one's entrant
+    std::string champ_note_;       // the page's last message
+
+    game::QuickChampionship& champ() { return champs_[size_t(champ_at_)].c; }
+    const game::QuickChampionship& champ() const { return champs_[size_t(champ_at_)].c; }
+    std::string champ_section() const { return champs_[size_t(champ_at_)].section; }
+
+    void read_champs(App& app) {
+        const std::string at = champ_at_ >= 0 ? champ_section() : std::string();
+        champs_.clear();
+        champ_at_ = -1;
+        for (const IniDocument::Section& sec : app.config().sections())
+            if (sec.name.rfind(kChampSection, 0) == 0) {
+                ChampEntry e{sec.name, {}};
+                e.c.read(app.config(), sec.name);
+                if (e.c.name.empty()) continue;
+                if (sec.name == at) champ_at_ = int(champs_.size());
+                champs_.push_back(std::move(e));
+            }
+    }
+
+    void save_champ(App& app) {
+        champ().write(app.config(), champ_section());
+        app.save_config();
+    }
+
+    static std::string champ_list_name(const game::QuickChampionship& c) {
+        if (c.finished()) return c.name + "  (finished)";
+        return c.name + "  (round " + std::to_string(c.done() + 1) + " of " + std::to_string(c.rounds.size()) + ")";
+    }
+
+    // A new championship: the last custom race's settings, its course the first round.
+    std::string new_champ(App& app) {
+        IniDocument& cfg = app.config();
+        int last = 0;
+        for (const IniDocument::Section& sec : cfg.sections())
+            if (sec.name.rfind(kChampSection, 0) == 0)
+                last = std::max(last, std::atoi(sec.name.c_str() + std::string(kChampSection).size()));
+        const std::string section = kChampSection + std::to_string(last + 1);
+        read_custom(cfg, kCustomSection);
+        custom_defaults(app);
+        write_custom(cfg, section);
+        game::QuickChampionship c;
+        c.name = "Championship " + std::to_string(last + 1);
+        c.rounds = {{custom_.course, custom_.laps, -1}};
+        c.write(cfg, section);
+        app.save_config();
+        LOG_INFO("Quick race: new championship (%s)", section.c_str());
+        return section;
+    }
+
+    void open_champ(App& app, const std::string& section) {
+        champ_at_ = -1;
+        read_champs(app);
+        for (size_t i = 0; i < champs_.size(); ++i)
+            if (champs_[i].section == section) champ_at_ = int(i);
+        if (champ_at_ < 0) return;
+        read_custom(app.config(), section);
+        custom_defaults(app);
+        page_ = Page::Champ;
+        champ_sel_ = int(champ_items().size()) - 1; // on Start
+        delete_armed_ = false;
+        champ_note_.clear();
+        picker_sound(app, "ok");
+    }
+
+    void leave_champ(App& app) {
+        const std::string section = champ_at_ >= 0 ? champ_section() : std::string();
+        remember(app);
+        app.save_config();
+        champ_at_ = -1;
+        read_custom(app.config(), kCustomSection); // (the custom race as it was)
+        custom_defaults(app);
+        page_ = Page::Events;
+        delete_armed_ = false;
+        refresh_list(app, "");
+        for (size_t r = 0; r < rows_.size(); ++r)
+            if (rows_[r].champ > 0 && champs_[size_t(rows_[r].champ - 1)].section == section) row_ = int(r);
+        center_row();
+    }
+
+    void end_series_edit(App& app) {
+        champ_edit_ = false;
+        remember(app);
+        app.save_config();
+        page_ = Page::Champ;
+        picker_sound(app, "ok");
+    }
+
+    // The lineup's cars in the race (car k: entrant k + 1), and each entrant's class in a multiclass series (else none).
+    std::vector<int> champ_entrants() const {
+        std::vector<int> e{0};
+        for (int at = 0; at < grid_.shown(); ++at)
+            e.push_back(grid_.who(OpponentGrid::kLineup + (at < grid_.player_place() ? at : at + 1)) + 1);
+        return e;
+    }
+    std::vector<std::string> entrant_classes() const {
+        if (!multiclass_on()) return {};
+        std::vector<std::string> cls(size_t(OpponentGrid::kMaxCars) + 1);
+        cls[0] = my_class();
+        for (int k = 0; k < OpponentGrid::kMaxCars; ++k)
+            if (const game::CarClassEntry* e = race_entry(grid_.car(k).car)) cls[size_t(k) + 1] = e->class_id;
+        return cls;
+    }
+    std::string entrant_name(int e) const {
+        return e == 0 ? "You: " + cars_[size_t(custom_.car)].name : cars_[size_t(grid_.car(e - 1).car)].name;
+    }
+
+    // The next round: the series' race on the round's course, laps and time.
+    void start_champ_round(App& app) {
+        game::QuickChampionship& c = champ();
+        if (c.finished()) {
+            champ_note_ = "The championship is over: Restart to race it again";
+            picker_sound(app, "cancel");
+            return;
+        }
+        if (c.rounds.size() < 2) {
+            champ_note_ = "A championship has 2 rounds at least: add one";
+            picker_sound(app, "cancel");
+            return;
+        }
+        for (size_t i = size_t(c.done()); i < c.rounds.size(); ++i)
+            if (const int limit = course_grid_limit(app, c.rounds[i].course); limit < grid_.shown()) {
+                champ_note_ = "Round " + std::to_string(i + 1) + ": " + course_name(c.rounds[i].course) + "'s grid takes " +
+                              std::to_string(limit) + " opponents (the series has " + std::to_string(grid_.shown()) + ")";
+                picker_sound(app, "cancel");
+                return;
+            }
+        const game::ChampRound& r = c.rounds[size_t(c.done())];
+        custom_.course = r.course, custom_.laps = r.laps;
+        if (r.tod >= 0) custom_.tod = r.tod;
+        fit_wear_mode();
+        champ_running_ = champ_section();
+        picker_sound(app, "ok");
+        start_custom(app);
+    }
+
+    // A round raced: its points (a retirement scores none; a round left from the race menu before START does not count).
+    void champ_result(App& app, const std::optional<menu::flow::GameResult>& r) {
+        const std::string section = std::exchange(champ_running_, std::string());
+        if (section.empty()) return;
+        read_custom(app.config(), section); // (the series' own settings again)
+        custom_defaults(app);
+        if (champ_at_ < 0 || champ_section() != section) return;
+        if (!r || !r->started) {
+            champ_note_ = "The round was not raced";
+            return;
+        }
+        std::vector<int> order;
+        for (int i : r->order) order.push_back(i < 0 ? 0 : size_t(i) < champ_entry_.size() ? champ_entry_[size_t(i)] : -1);
+        game::QuickChampionship& c = champ();
+        const std::vector<std::string> cls = entrant_classes();
+        const int before = c.points_of(0);
+        c.score(order, cls, !r->finished || r->abandoned);
+        save_champ(app);
+        const game::ChampResult& x = c.results.back();
+        champ_note_ = "Round " + std::to_string(c.done()) + ": " +
+                      (x.player_place ? OpponentGrid::ordinal(x.player_place) + (cls.empty() ? "" : " in class") + ", +" +
+                                            std::to_string(c.points_of(0) - before) + " pts"
+                                      : std::string("retired, no points"));
+        if (c.finished()) {
+            const std::vector<int> st = c.standings(OpponentGrid::kMaxCars + 1, cls, cls.empty() ? "" : cls[0]);
+            if (!st.empty()) champ_note_ += st[0] == 0 ? "   You are the champion!" : "   Champion: " + entrant_name(st[0]);
+        }
+        std::string list;
+        for (int e : order) list += (list.empty() ? "" : " ") + std::to_string(e);
+        LOG_INFO("Quick race: championship \"%s\" round %d scored (order %s%s): %s", c.name.c_str(), c.done(), list.c_str(),
+                 !r->finished || r->abandoned ? ", the player retired" : "", champ_note_.c_str());
+    }
+
+    // The championship's page: the series, the rounds, the buttons at the left; the standings at the right.
+    enum class ChItem { Series, Round, Add, Restart, Delete, Start };
+    struct ChampItem {
+        ChItem kind;
+        int round;
+        UiRect r;
+    };
+    static constexpr float kChampY = 60, kChampW = kListW - kLeftX, kStandX = 330;
+    std::vector<ChampItem> champ_items() const {
+        std::vector<ChampItem> v;
+        const game::QuickChampionship& c = champ();
+        float y = kChampY;
+        v.push_back({ChItem::Series, -1, {kLeftX, y, kChampW, kLeftH}});
+        y += kLeftH + 4;
+        for (size_t i = 0; i < c.rounds.size(); ++i, y += kLeftH) v.push_back({ChItem::Round, int(i), {kLeftX, y, kChampW, kLeftH}});
+        if (int(c.rounds.size()) < game::kChampMaxRounds) v.push_back({ChItem::Add, -1, {kLeftX, y, kChampW, kLeftH}});
+        v.push_back({ChItem::Restart, -1, {kLeftX, kButtonY, 100, kButtonH}});
+        v.push_back({ChItem::Delete, -1, {kLeftX + 106, kButtonY, 100, kButtonH}});
+        v.push_back({ChItem::Start, -1, {kGridR - 200, kButtonY, 200, kButtonH}});
+        return v;
+    }
+
+    void champ_action(App& app, int i, int h, bool cross) {
+        const std::vector<ChampItem> items = champ_items();
+        if (i < 0 || i >= int(items.size())) return;
+        const ChampItem& it = items[size_t(i)];
+        game::QuickChampionship& c = champ();
+        auto refuse = [&](const std::string& why) {
+            champ_note_ = why;
+            picker_sound(app, "cancel");
+        };
+        auto twice = [&](auto&& then) { // (Restart, Delete: they cannot be undone)
+            if (!cross) return;
+            if (!std::exchange(delete_armed_, !delete_armed_)) {
+                picker_sound(app, "cursor");
+                return;
+            }
+            then();
+        };
+        switch (it.kind) {
+        case ChItem::Series:
+            if (!cross) return;
+            if (c.started()) return refuse("The car and the field are fixed once the series has started");
+            champ_edit_ = true;
+            page_ = Page::Custom;
+            custom_sel_ = 0;
+            picker_sound(app, "ok");
+            return;
+        case ChItem::Round:
+            if (it.round < c.done()) return refuse("Round " + std::to_string(it.round + 1) + " has been raced");
+            if (cross) {
+                page_ = Page::ChampRound;
+                champ_round_ = it.round, champ_round_sel_ = 0;
+                delete_armed_ = false;
+                picker_sound(app, "ok");
+                return;
+            }
+            if (h) {
+                int& laps = c.rounds[size_t(it.round)].laps;
+                laps = (laps - 1 + h + kMaxLaps) % kMaxLaps + 1;
+                save_champ(app);
+                picker_sound(app, "cursor");
+            }
+            return;
+        case ChItem::Add:
+            if (!cross) return;
+            c.rounds.push_back({c.rounds.empty() ? custom_.course : c.rounds.back().course, c.rounds.empty() ? custom_.laps : c.rounds.back().laps, -1});
+            save_champ(app);
+            champ_note_ = "Round " + std::to_string(c.rounds.size()) + " added: {Cross} on it to choose its course";
+            picker_sound(app, "ok");
+            return;
+        case ChItem::Restart:
+            twice([&] {
+                c.restart();
+                save_champ(app);
+                champ_note_ = "Restarted: every entrant on 0 points";
+                picker_sound(app, "ok");
+            });
+            return;
+        case ChItem::Delete:
+            twice([&] {
+                const std::string section = champ_section();
+                std::erase_if(app.config().sections(), [&](const IniDocument::Section& s) { return s.name == section; });
+                app.save_config();
+                LOG_INFO("Quick race: deleted championship %s", section.c_str());
+                champ_at_ = -1;
+                read_custom(app.config(), kCustomSection);
+                custom_defaults(app);
+                page_ = Page::Events;
+                refresh_list(app, "");
+                picker_sound(app, "ok");
+            });
+            return;
+        case ChItem::Start:
+            if (cross) start_champ_round(app);
+            return;
+        }
+    }
+
+    void update_champ(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            go_back(app);
+            return;
+        }
+        const int n = int(champ_items().size());
+        if (int v = m.vertical()) {
+            champ_sel_ = (champ_sel_ + v + n) % n;
+            delete_armed_ = false;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) champ_action(app, champ_sel_, h, m.pressed(PadButton::Cross));
+    }
+
+    std::string round_text(const game::ChampRound& r) const {
+        std::string s = course_name(r.course) + ", " + std::to_string(r.laps) + (r.laps == 1 ? " lap" : " laps");
+        if (r.tod >= 0) s += ", " + std::string(race::TimeOfDay::time_name(r.tod));
+        return s;
+    }
+
+    void render_champ(App& app, Ui& ui) {
+        refresh_grid_order(app);
+        const game::QuickChampionship& c = champ();
+        ui.header("QUICK RACE", "Championship: " + c.name);
+        const std::vector<std::string> cls = entrant_classes();
+        std::string field = std::to_string(grid_.shown() + 1) + " cars";
+        if (!cls.empty()) field += ", " + classes_summary();
+        ui.text(kLeftX + 4, 28, Ui::clip(cars_[size_t(custom_.car)].name + "   " + field, kChampW - 8), colors::kText);
+        ui.text(kLeftX + 4, 42, Ui::clip("MotoGP points, top 15" + std::string(cls.empty() ? "" : " in each class") + "   " + weekend_summary(),
+                                         kChampW - 8), colors::kDim);
+        const std::vector<ChampItem> items = champ_items();
+        for (size_t i = 0; i < items.size(); ++i) {
+            const ChampItem& it = items[i];
+            const UiRect& b = it.r;
+            const bool f = int(i) == champ_sel_;
+            if (it.kind == ChItem::Restart || it.kind == ChItem::Delete || it.kind == ChItem::Start) {
+                std::string label = it.kind == ChItem::Restart ? "Restart" : it.kind == ChItem::Delete ? "Delete"
+                                  : c.finished() ? "Finished" : "Start round " + std::to_string(c.done() + 1);
+                if (it.kind != ChItem::Start && f && delete_armed_) label = "Press again";
+                ui.button(b, label, f, false, it.kind == ChItem::Start);
+                hits_.add(b, kHitButton, int(i));
+                continue;
+            }
+            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 2, 4, colors::kHighlight);
+            hits_.add({b.x, b.y, b.w, b.h - 2}, kHitRow, int(i));
+            const float ty = b.y + (b.h - 2 - Ui::kChar) / 2;
+            if (it.kind == ChItem::Series) {
+                ui.text(b.x + 6, ty, "Series settings", f ? colors::kAccent : colors::kText);
+                ui.text(b.x + 120, ty, c.started() ? "Fixed (the series has started)" : "Car, field, classes, weekend", colors::kDim);
+            } else if (it.kind == ChItem::Add) {
+                ui.text(b.x + 6, ty, "+ Add a round", f ? colors::kAccent : colors::kDim);
+            } else {
+                const int k = it.round;
+                const bool done = k < c.done(), next = k == c.done();
+                ui.text(b.x + 6, ty, "R" + std::to_string(k + 1), next ? colors::kAccent : f ? colors::kAccent : done ? colors::kDim : colors::kText);
+                const std::string text = round_text(c.rounds[size_t(k)]);
+                if (done) {
+                    const game::ChampResult& x = c.results[size_t(k)];
+                    ui.text(b.x + 30, ty, Ui::clip(text, b.w - 100), colors::kDim);
+                    ui.text(b.right() - 64, ty, x.player_place ? OpponentGrid::ordinal(x.player_place) : std::string("Retired"),
+                            x.player_place == 1 ? colors::kGood : colors::kText);
+                } else if (f) {
+                    value_arrows(ui, {b.x + 26, b.y + 1, b.w - 28, b.h - 4}, text, colors::kText, hits_, kHitLeft, kHitRight, int(i), pointer_);
+                } else {
+                    ui.text(b.x + 30, ty, Ui::clip(text, b.w - 36), colors::kText);
+                }
+            }
+        }
+        if (!champ_note_.empty()) ui.text(kLeftX + 4, kButtonY - 16, Ui::clip(champ_note_, kGridR - kLeftX - 8), colors::kGood);
+        // The standings: each class's (the player's first), by points.
+        float y = 28;
+        ui.text(kStandX, y, c.started() ? "Standings after round " + std::to_string(c.done()) : "Standings", colors::kAccent);
+        y += 14;
+        const std::vector<int> entrants = champ_entrants();
+        const std::vector<std::string> which = cls.empty() ? std::vector<std::string>{""} : chosen_classes();
+        for (const std::string& w : which) {
+            if (!cls.empty()) {
+                ui.text(kStandX, y, short_class_name(w), colors::kDim);
+                y += 12;
+            }
+            int pos = 0;
+            for (int e : c.standings(OpponentGrid::kMaxCars + 1, cls, w)) {
+                if (std::find(entrants.begin(), entrants.end(), e) == entrants.end()) continue;
+                if (y > kButtonY - 30) break;
+                const auto col = e == 0 ? colors::kAccent : colors::kText;
+                ui.text(kStandX, y, std::to_string(++pos), colors::kDim);
+                ui.text(kStandX + 18, y, Ui::clip(entrant_name(e), 236), col);
+                const std::string pts = std::to_string(c.points_of(e));
+                ui.text(kGridR - 6 - float(pts.size()) * 6, y, pts, col);
+                y += 11;
+            }
+            y += 4;
+        }
+        const ChampItem& at = items[size_t(std::clamp(champ_sel_, 0, int(items.size()) - 1))];
+        const std::string hint = at.kind == ChItem::Series  ? "{Cross}: your car, the opponents, the classes, the weekend"
+                               : at.kind == ChItem::Round   ? "{Left/Right}: laps   {Cross}: course, laps and time of day"
+                               : at.kind == ChItem::Add     ? "{Cross}: one more round (12 at most)"
+                               : at.kind == ChItem::Restart ? "Every entrant back to 0 points, from round 1 (press twice)"
+                               : at.kind == ChItem::Delete  ? "Delete this championship (press twice)"
+                                                            : "Race the next round: 25-20-16-13-11-10-9-8-7-6-5-4-3-2-1";
+        footer_actions(ui, hint, {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+    }
+
+    // A championship on the list's panel: its first round's course, the rounds and the leader.
+    void render_champ_info(App& app, Ui& ui, int c) {
+        const float x = 330, w = 302;
+        if (c == 0) {
+            ui.text(x, 162, "New championship", colors::kAccent);
+            for (float y = 178; const std::string& l : Ui::wrap("A series of races with one field and MotoGP points (top 15; "
+                                                                "per class in multiclass). It starts from your last custom race.", w))
+                ui.text(x, y, l, colors::kText), y += 11;
+            return;
+        }
+        const game::QuickChampionship& ch = champs_[size_t(c - 1)].c;
+        if (!ch.rounds.empty()) course_art(app, ui, ch.rounds[size_t(std::min(ch.done(), int(ch.rounds.size()) - 1))].course, SDL_FRect{x, 28, w, 128});
+        float y = 162;
+        ui.text(x, y, Ui::clip(ch.name, w), colors::kAccent);
+        y += 14;
+        for (size_t i = 0; i < ch.rounds.size() && y < 300; ++i, y += 11) {
+            const bool done = int(i) < ch.done();
+            ui.text(x, y, "R" + std::to_string(i + 1), done ? colors::kDim : colors::kText);
+            ui.text(x + 26, y, Ui::clip(round_text(ch.rounds[i]), w - 80), done ? colors::kDim : colors::kText);
+            if (done) {
+                const int p = ch.results[i].player_place;
+                ui.text(x + w - 48, y, p ? OpponentGrid::ordinal(p) : std::string("Ret"), p == 1 ? colors::kGood : colors::kText);
+            }
+        }
+        ui.text(x, y + 4, "Your points: " + std::to_string(ch.points_of(0)), colors::kGood);
+    }
+
+    // A round's page: its course, laps and time of day, and Remove.
+    static constexpr int kRoundRows = 4;
+    void champ_round_action(App& app, int i, int h, bool cross) {
+        game::QuickChampionship& c = champ();
+        game::ChampRound& r = c.rounds[size_t(champ_round_)];
+        const int d = h < 0 ? -1 : 1;
+        switch (i) {
+        case 0: {
+            auto it = std::find_if(courses_.begin(), courses_.end(), [&](const PickerCourse& p) { return p.label == r.course; });
+            const int n = int(courses_.size()), at = it == courses_.end() ? 0 : int(it - courses_.begin());
+            if (cross) {
+                course_picker_.set_labels(c.name + ": round " + std::to_string(champ_round_ + 1), "{Triangle}: back");
+                course_picker_.open(courses_, at, [this](const std::string& l) { return course_length(l); });
+                champ_pick_ = true;
+                page_ = Page::Courses;
+                picker_sound(app, "ok");
+                return;
+            }
+            if (!h) return;
+            r.course = courses_[size_t((at + d + n) % n)].label;
+            break;
+        }
+        case 1:
+            if (!h) return;
+            r.laps = (r.laps - 1 + d + kMaxLaps) % kMaxLaps + 1;
+            break;
+        case 2: {
+            if (!h) return;
+            const int n = race::TimeOfDay::kTimes + 1; // (-1: the series')
+            r.tod = (r.tod + 1 + d + n) % n - 1;
+            break;
+        }
+        default: // Remove (twice)
+            if (!cross) return;
+            if (c.rounds.size() < 2) {
+                champ_note_ = "A championship keeps one round at least";
+                picker_sound(app, "cancel");
+                return;
+            }
+            if (!std::exchange(delete_armed_, !delete_armed_)) {
+                picker_sound(app, "cursor");
+                return;
+            }
+            c.rounds.erase(c.rounds.begin() + champ_round_);
+            save_champ(app);
+            champ_note_ = "Round " + std::to_string(champ_round_ + 1) + " removed";
+            page_ = Page::Champ;
+            champ_sel_ = std::min(champ_sel_, int(champ_items().size()) - 1);
+            picker_sound(app, "ok");
+            return;
+        }
+        save_champ(app);
+        picker_sound(app, "cursor");
+    }
+
+    void update_champ_round(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            go_back(app);
+            return;
+        }
+        if (int v = m.vertical()) {
+            champ_round_sel_ = (champ_round_sel_ + v + kRoundRows) % kRoundRows;
+            delete_armed_ = false;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) champ_round_action(app, champ_round_sel_, h, m.pressed(PadButton::Cross));
+    }
+
+    void render_champ_round(App& app, Ui& ui) {
+        const game::QuickChampionship& c = champ();
+        const game::ChampRound& r = c.rounds[size_t(champ_round_)];
+        ui.header("QUICK RACE", c.name + ": round " + std::to_string(champ_round_ + 1));
+        course_art(app, ui, r.course, SDL_FRect{kTiresX, 28, kTiresW, 64});
+        static const char* const kLabels[kRoundRows] = {"Course", "Laps", "Time of day", ""};
+        for (int i = 0; i < kRoundRows; ++i) {
+            const UiRect b = classes_row_rect(i + 1);
+            const bool f = i == champ_round_sel_;
+            if (i == 3) {
+                ui.button(b, f && delete_armed_ ? "Press again" : "Remove this round", f, c.rounds.size() < 2, false);
+                hits_.add(b, kHitButton, i);
+                continue;
+            }
+            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 4, 4, colors::kHighlight);
+            hits_.add({b.x, b.y, b.w, b.h - 4}, kHitRow, i);
+            ui.text(b.x + 8, b.y + (b.h - 4 - Ui::kChar) / 2, kLabels[i], f ? colors::kAccent : colors::kText);
+            const std::string value = i == 0 ? course_name(r.course) : i == 1 ? std::to_string(r.laps)
+                                    : r.tod < 0 ? "The series' (" + std::string(race::TimeOfDay::time_name(custom_.tod)) + ")"
+                                                : std::string(race::TimeOfDay::time_name(r.tod));
+            const float vx = b.x + 150;
+            value_arrows(ui, {vx, b.y + 1, b.right() - vx - 4, b.h - 6}, value, colors::kText, hits_, kHitLeft, kHitRight, i, pointer_);
+        }
+        const std::string hint = champ_round_sel_ == 0 ? "{Cross}: choose from every course   {Left/Right}: the next"
+                               : champ_round_sel_ == 3 ? "Takes the round out of the series (press twice)"
+                                                       : "{Left/Right}: change";
+        footer_actions(ui, hint, {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+    }
+
     // --- the Weekend page (Race Edition): practice and qualifying before the race (screen_race_weekend.cpp) --------------
 
     static constexpr int kPracticeMinutes[] = {0, 5, 10, 15, 20, 30, 45, 60};
@@ -2133,7 +2677,8 @@ private:
     void render_custom(App& app, Ui& ui) {
         refresh_grid_order(app);
         clamp_grid_scroll(); // (the lineup may have shrunk)
-        ui.header("QUICK RACE", saved_name_.empty() ? "Custom race" : "Custom race: " + saved_name_);
+        ui.header("QUICK RACE", champ_edit_ && champ_at_ >= 0 ? champ().name + ": the series (car, field, weekend)"
+                                : saved_name_.empty() ? "Custom race" : "Custom race: " + saved_name_);
         grid_.set_player(custom_.car, custom_.paint);
         const std::vector<CustomRow> rows = custom_rows();
         for (size_t i = 0; i < rows.size(); ++i) {
@@ -2146,7 +2691,7 @@ private:
                 continue;
             }
             if (r.kind == CRow::Save || r.kind == CRow::Delete || r.kind == CRow::Start) {
-                std::string label = r.kind == CRow::Save ? "Save race" : r.kind == CRow::Start ? "Start race" : "Delete race";
+                std::string label = r.kind == CRow::Save ? "Save race" : r.kind == CRow::Start ? (champ_edit_ ? "Done" : "Start race") : "Delete race";
                 if (r.kind == CRow::Delete && delete_armed_) label = "Press again";
                 ui.button(b, label, f, false, r.kind == CRow::Start);
                 hits_.add(b, kHitButton, int(i));
@@ -2201,6 +2746,13 @@ private:
     void update_courses(App& app) {
         CoursePicker::Result r = course_picker_.update(app);
         if (r == CoursePicker::Result::None) return;
+        if (std::exchange(champ_pick_, false)) { // (Race Edition: a championship round's course)
+            page_ = Page::ChampRound;
+            if (r != CoursePicker::Result::Chosen || champ_at_ < 0) return;
+            champ().rounds[size_t(champ_round_)].course = courses_[size_t(course_picker_.course())].label;
+            save_champ(app);
+            return;
+        }
         page_ = Page::Custom;
         if (r != CoursePicker::Result::Chosen) return;
         custom_.course = courses_[size_t(course_picker_.course())].label;
@@ -2222,8 +2774,10 @@ private:
         rq.car_color = custom_.paint;
         rq.transmission = custom_.manual ? 1 : 0;
         refresh_grid_order(app);
+        champ_entry_.clear();
         for (int at = 0; at < grid_.shown(); ++at) { // (in the lineup's order: with Fastest first, the grid's)
             const int k = grid_.who(OpponentGrid::kLineup + (at < grid_.player_place() ? at : at + 1));
+            champ_entry_.push_back(k + 1); // (a championship's entrant: the lineup's car k)
             const OpponentGrid::Car& g = grid_.car(k);
             rq.opponents.push_back(g.label);
             rq.opponent_paints.push_back(g.paint);
@@ -2287,6 +2841,14 @@ private:
         }
         rq.grid_by_power = custom_.fastest_first;
         rq.player_slot = grid_.player_place();
+        if (!champ_running_.empty() && champ_at_ >= 0) { // (Race Edition: a championship's round, its points so far)
+            const game::QuickChampionship& c = champ();
+            rq.champ_round = c.done() + 1, rq.champ_rounds = int(c.rounds.size()), rq.champ_last = rq.champ_round == rq.champ_rounds;
+            rq.champ_table.assign(std::begin(game::kChampPoints), std::end(game::kChampPoints));
+            rq.champ_points.push_back(c.points_of(0));
+            for (int e : champ_entry_) rq.champ_points.push_back(c.points_of(e));
+            LOG_INFO("Quick race: championship \"%s\", round %d of %d", c.name.c_str(), rq.champ_round, rq.champ_rounds);
+        }
         rq.big_field = true;
         LOG_INFO("Quick race: custom race at %s, %d laps, with %s%s%s%s", custom_.course.c_str(), custom_.laps, rq.car.c_str(),
                  rq.tire_wear == 1 ? (std::string(", tire wear ") + race::wear_mode_name(race::WearMode(rq.wear_mode))).c_str() : "",
@@ -2364,8 +2926,9 @@ private:
 
     void remember(App& app) {
         IniDocument& cfg = app.config();
-        cfg.set("quickrace", "event", rows_[size_t(row_)].custom >= 0 ? "custom" : event().id);
-        if (has_custom_) write_custom(cfg, kCustomSection);
+        cfg.set("quickrace", "event", rows_[size_t(row_)].custom >= 0 || rows_[size_t(row_)].champ >= 0 ? "custom" : event().id);
+        // (a championship's page: its series' settings, not while a round races with its own course and laps)
+        if (has_custom_ && champ_running_.empty()) write_custom(cfg, champ_at_ >= 0 ? champ_section() : std::string(kCustomSection));
         cfg.set("quickrace", "car_page", car_picker_.page_key());
         if (own_car_ && car_ >= 0) {
             cfg.set("quickrace", "car", car_key(cars_[size_t(car_)]));
@@ -2381,6 +2944,13 @@ private:
         Script s = script_;
         script_.have = false;
         if (!error_.empty()) return;
+        if (has_custom_ && !s.champ.empty()) { // (tests: a championship's page; with start, its next round)
+            read_champs(app);
+            for (const ChampEntry& e : std::vector<ChampEntry>(champs_))
+                if (e.c.name == s.champ || e.section == s.champ) open_champ(app, e.section);
+            if (s.start && champ_at_ >= 0) start_champ_round(app);
+            return;
+        }
         if (has_custom_ && (s.page == "custom" || s.page == "tires" || !s.race.empty() || !s.grid.empty())) {
             run_custom_script(app, s);
             return;

@@ -38,7 +38,7 @@ bool RaceScreen::presence(App&, PresenceText& t) {
     else if (two_player_) kind = "2P battle";
     else if (mode == "go_machine_test") kind = "Machine test";
     else if (championship())
-        kind = "GT Mode championship, round " + std::to_string(launch_.request.champ_round) + " of " +
+        kind = (launch_.request.practice ? "Championship, round " : "GT Mode championship, round ") + std::to_string(launch_.request.champ_round) + " of " +
                std::to_string(launch_.request.champ_rounds);
     else if (launch_.request.practice) kind = "Quick race";
     else if (solo_free_run()) kind = gt ? "GT Mode free run" : "Free run";

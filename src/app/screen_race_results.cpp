@@ -68,9 +68,36 @@ std::vector<ResultRow> RaceScreen::result_menu_rows() const {
 
 std::vector<ResultRow> RaceScreen::result_panel_rows(race::ResultPage page) const {
     std::vector<ResultRow> rows = result_rows(true);
+    // Race Edition's multiclass: each car scores by its place in its class, and the totals come class by class.
+    auto round_points = [&](size_t i) {
+        int place = int(i);
+        if (multiclass_.active()) {
+            place = 0;
+            for (size_t j = 0; j < i; ++j) place += multiclass_.of_car(rows[j].car) == multiclass_.of_car(rows[i].car);
+        }
+        return race::championship_points(place, launch_.request.champ_table);
+    };
     if (page == race::ResultPage::Points) { // the round's points by place (0x1756F0)
-        for (size_t i = 0; i < rows.size(); ++i)
-            rows[i].time = race::result_points_text('+', race::championship_points(int(i), launch_.request.champ_table), lang_);
+        for (size_t i = 0; i < rows.size(); ++i) rows[i].time = race::result_points_text('+', round_points(i), lang_);
+    } else if (page == race::ResultPage::TotalPoints && multiclass_.active()) {
+        std::vector<int> totals;
+        std::vector<size_t> order;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const size_t e = size_t(rows[i].car + 1);
+            totals.push_back((rows[i].car >= -1 && e < launch_.request.champ_points.size() ? launch_.request.champ_points[e] : 0) +
+                             round_points(i));
+            order.push_back(i);
+        }
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            const int ca = multiclass_.of_car(rows[a].car), cb = multiclass_.of_car(rows[b].car);
+            return ca != cb ? ca < cb : totals[a] > totals[b];
+        });
+        std::vector<ResultRow> sorted;
+        for (size_t i : order) {
+            sorted.push_back(rows[i]);
+            sorted.back().time = race::result_points_text(' ', totals[i], lang_);
+        }
+        rows = std::move(sorted);
     } else if (page == race::ResultPage::TotalPoints) { // the totals, highest first (0x175790)
         const std::vector<int>& before_round = launch_.request.champ_points; // the player first, then the opponents
         std::vector<int> before;

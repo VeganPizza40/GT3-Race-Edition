@@ -263,8 +263,9 @@ void CourseScene::restart_animations(float countdown) {
     moving_changed_ = true;
 }
 
-void CourseScene::animate(float seconds) {
+void CourseScene::animate(float seconds, bool parts) {
     cluts_.animate(seconds);
+    if (!parts) return;
     for (Moving* m : {&scenery_moving_, &backdrop_moving_})
         for (gtm1::AnimatedNodes& a : m->nodes) a.update(seconds);
     moving_changed_ = moving_changed_ || seconds != 0;

@@ -55,7 +55,10 @@ private:
         int frames = 1;
         double step = 1.0 / 60;            // seconds a frame
         std::vector<u32> base;             // w x h
-        std::vector<u32> strip;            // bw x (bh * frames), the frames' rectangles top to bottom
+        std::vector<u32> strip;            // cw() x (ch() * frames), the frames' rectangles top to bottom
+        int shrink = 1;                    // the cells' pixels are shrink x shrink of the picture's (long loops)
+        int cw() const { return (bw + shrink - 1) / shrink; }
+        int ch() const { return (bh + shrink - 1) / shrink; }
     };
     std::string dir(App& app) const;
     // The saved recording read and decoded on another thread (its files are large: the menu keeps moving):
@@ -69,6 +72,19 @@ private:
     void begin_attempt();
     void record_frame(App& app);
     void finish_recording(App& app);
+    void done_recording(App& app); // loop_ made: saved, played
+    // No candidate loops cleanly: the scene's own cycle, found by watching it (search_frame: the frame most like the
+    // first, up to kSearch s, and every pixel that changes), then recorded straight into its cells (direct_frame).
+    void begin_search();
+    void search_frame(App& app, std::vector<u32>& px, int w, int h);
+    void direct_frame(App& app, std::vector<u32>& px, int w, int h);
+    bool searched_ = false, searching_ = false, direct_ = false;
+    int search_n_ = 0, search_best_n_ = 0;
+    long search_best_ = 0;
+    std::vector<u8> mask_; // pixels that change (the search's)
+    bool hold_step_ = false; // (rewound: the next update draws the marked moment, no step)
+    Loop pending_;         // the direct recording's loop as it fills
+    int direct_n_ = 0, direct_j_ = 0, direct_keep_ = 0;
     void free_textures();
 
     std::string name_, keys_;
@@ -107,8 +123,8 @@ private:
 };
 
 // The home menu's scenes in turn: each shown kHold seconds, the next crossfading in over the last kFade of them.
-// Recorded: the scenes not recorded yet are recorded first, one at a time (one race loaded at once), the menu showing
-// each as it records. Live: the scene in view runs live and the turns stop (another course would take a moment to
+// Recorded: each plays as soon as it is loaded (or recorded), the first first; the others load or record one at a
+// time behind the ones that play (one race loaded at once) and join the turns when ready. Live: the scene in view runs live and the turns stop (another course would take a moment to
 // load); back on Recorded they go on.
 class HomeScenes {
 public:
@@ -126,6 +142,7 @@ private:
     size_t current_ = 0;
     int busy_ = -1;     // the scene recording (or loading to), else -1
     double shown_ = 0;  // seconds the current scene has been shown
+    int next_playing(size_t from) const; // the next that plays after `from`, else -1
 };
 
 } // namespace gt3r

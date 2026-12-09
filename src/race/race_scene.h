@@ -82,8 +82,8 @@ public:
     // plays them. A run's start: back to their start, then the start signal for a countdown of
     // `countdown` seconds (0 without one).
     void restart_animations(float countdown);
-    // Advances them (seconds of race steps: 1/60 each; not while paused).
-    void animate(float seconds);
+    // Advances them (seconds of race steps: 1/60 each; not while paused). `parts` false: the moving nodes held.
+    void animate(float seconds, bool parts = true);
     void clut_periods(std::vector<float>& out) const { cluts_.periods(out); } // (ClutAnimations::periods)
     // Uploads what changed since the last call (once per drawn frame).
     void upload_animations();

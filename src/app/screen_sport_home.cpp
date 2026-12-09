@@ -1383,7 +1383,8 @@ private:
     // the run-off before the tyre wall, its lamps lit, seen long-lens from in front, the running chevrons and the
     // grandstand soft behind it; the same contrast and colour as R246.
     // Special Stage Route 11 at night (framed with the free camera): the Castrol Mugen NSX side-on, long-lens, the Ferris
-    // wheel lit up and soft behind it; the same contrast and colour.
+    // wheel lit up and soft behind it; the same contrast and colour. The wheel is held still (it turns too slowly to
+    // see, and never loops): its lights' own cycle, 10.5 s, loops.
     HomeScenes scene_{{
         {"r246_razo", "course=akasaka,car=razo_silvia_01,music=0,scene=1,scene_pos=3830:3.8,scene_f=1.0,scene_focus=1.4,"
                       "scene_lights=1,tod=13,scene_contrast=0.04:0.22,scene_saturation=1.2,"
@@ -1391,7 +1392,8 @@ private:
         {"seattle_c5r", "course=seattle,car=corvette_cr5_00,music=0,scene=1,scene_pos=500.97:13.31:-69.85,scene_f=5.6,"
                         "scene_focus=9,scene_lights=1,tod=18,scene_contrast=0.04:0.22,scene_saturation=1.2,"
                         "scene_cam=4.24:-0.92:-9.72:-153.95:4.58:15:-0.01"},
-        {"route11_nsx", "course=route11,car=castrol_nsx_00,music=0,scene=1,scene_pos=4091.97:13.72:-66.03,scene_f=2.8,"
+        {"route11_nsx", "course=route11,car=castrol_nsx_00,music=0,scene=1,scene_still_parts=1,"
+                        "scene_pos=4091.97:13.72:-66.03,scene_f=2.8,"
                         "scene_focus=24.3,scene_lights=1,scene_contrast=0.04:0.22,scene_saturation=1.2,"
                         "scene_cam=-23.71:-0.07:-5.41:100.49:1.19:15:-0.01"},
     }};

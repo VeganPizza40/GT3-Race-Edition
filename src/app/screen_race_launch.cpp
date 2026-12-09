@@ -103,6 +103,7 @@ DebugPreset parse_preset(const std::string& s) {
             if (const size_t c = v.find(':'); c != std::string::npos) p.scene_contrast_white = float(std::atof(v.c_str() + c + 1));
         }
         else if (k == "scene_saturation") p.scene_saturation = float(std::atof(v.c_str()));
+        else if (k == "scene_still_parts") p.scene_still_parts = v != "0";
         else if (k == "scene_focus") p.scene_focus = float(std::atof(v.c_str()));
         else if (k == "scene_f") p.scene_f = float(std::atof(v.c_str()));
     }

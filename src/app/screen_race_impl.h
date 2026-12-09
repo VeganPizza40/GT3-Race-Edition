@@ -199,6 +199,7 @@ struct DebugPreset {
     // dark end and the bright end (one value: both)
     float scene_contrast = 0, scene_contrast_white = 0;
     float scene_saturation = 1; // scene_saturation=<x>: the grade's colour, times this
+    bool scene_still_parts = false; // scene_still_parts=1: the course's moving parts held (a Ferris wheel that never loops)
     double scene_loop = 0; // scene_loop=<seconds>: the recorded loop's length (0: from the animations) // scene_focus=<metres from the camera>: where the depth of field focuses (0: on the car)
     float scene_f = 2.8f; // scene_f=<f-number>: the depth of field's aperture, focused on the player's car (0: none)
 };
@@ -1565,8 +1566,8 @@ private:
         wet_.clut_animations().restart(countdown);
         billboards_.clut_animations().restart(countdown);
     }
-    void animate_course(float seconds) {
-        if (course_scene_) course_scene_->animate(seconds);
+    void animate_course(float seconds, bool parts = true) {
+        if (course_scene_) course_scene_->animate(seconds, parts);
         wet_.clut_animations().animate(seconds);
         billboards_.clut_animations().animate(seconds);
     }
@@ -1582,6 +1583,19 @@ private:
         std::vector<ClutPlayer> wet, billboards;
     };
     std::optional<CourseAnimations> photo_anims_;
+    std::optional<CourseAnimations> scene_mark_; // (a home scene's recording: HostedScene::mark, rewind)
+public:
+    void scene_mark() {
+        scene_mark_ = CourseAnimations{course_scene_ ? course_scene_->animation_state() : CourseScene::AnimationState{},
+                                       wet_.clut_animations().state(), billboards_.clut_animations().state()};
+    }
+    void scene_rewind() {
+        if (!scene_mark_) return;
+        if (course_scene_) course_scene_->set_animation_state(scene_mark_->course);
+        wet_.clut_animations().set_state(scene_mark_->wet);
+        billboards_.clut_animations().set_state(scene_mark_->billboards);
+    }
+private:
     bool photo_haze_ = false; // the replay's shot photo mode opened on had the heat haze (CameraRig::replay_haze)
     void photo_animate(float seconds); // the moment's animations, then `seconds` on, uploaded
     void photo_anims_back();           // the moment's again (uploaded with the next frame)

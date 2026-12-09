@@ -421,6 +421,9 @@ public:
     // The cycles the picture may loop in (s), to try shortest first: its course's animations' (scene_loop alone when
     // given); empty when nothing animates.
     virtual std::vector<double> loop_candidates() const = 0;
+    // The course's animations as they stand now, kept; and put back (a loop recorded again from the same moment).
+    virtual void mark() = 0;
+    virtual void rewind() = 0;
 };
 std::unique_ptr<HostedScene> make_hosted_scene(const std::string& keys);
 std::unique_ptr<Screen> make_mods_screen();

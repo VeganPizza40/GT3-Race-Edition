@@ -91,7 +91,7 @@ void RaceScreen::apply_scene_camera() {
 }
 
 void RaceScreen::update_scene(App&, double dt) {
-    animate_course(float(dt));
+    animate_course(float(dt), !preset_.scene_still_parts);
     render_state_ = scene_still_;
     camera_.set_track_distance(track_->distance_of(render_state_.position));
     camera_.set_lap(lap_count());
@@ -134,6 +134,8 @@ public:
     bool ready() const override { return race_.scene_ready(); }
     bool read_picture(std::vector<u32>& rgba, int& w, int& h) override { return race_.read_scene_picture(rgba, w, h); }
     std::vector<double> loop_candidates() const override { return race_.scene_loop_candidates(); }
+    void mark() override { race_.scene_mark(); }
+    void rewind() override { race_.scene_rewind(); }
 
 private:
     RaceScreen race_;

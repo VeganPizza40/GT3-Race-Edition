@@ -1629,7 +1629,7 @@ private:
         card(ui, x, w, alpha, "CUSTOM RACE", rr.name,
              {{"Course", rr.course}, {"Your car", rr.car}, {"Field", std::to_string(rr.cars) + " cars · " + std::to_string(rr.laps) + " laps"},
               {"Weekend", weekend}, {"Time of day", rr.tod}},
-             "START RACE");
+             "RACE OPTIONS"); // (it opens the race's page, on Start race)
     }
     void card_champ(Ui& ui, float x, float w, float alpha) {
         if (item_ >= int(champs_.size())) {

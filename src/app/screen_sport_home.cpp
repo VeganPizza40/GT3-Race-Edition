@@ -44,6 +44,7 @@
 #include <ctime>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gt3r {
@@ -565,6 +566,7 @@ public:
     bool clickable(float x, float y) const override { return hit(x, y) >= 0; }
 
     void on_event(App& app, const SDL_Event& e) override {
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_BACKSPACE) backspace_ = true;
         const PointerEvent pe = pointer_event(e);
         if (pe.kind != PointerEvent::Kind::Up) return;
         if (intro_) return leave_intro(app);
@@ -595,10 +597,14 @@ public:
         const u64 now = SDL_GetTicks();
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         last_tick_ = now;
+        const bool backspace = std::exchange(backspace_, false);
         if (intro_) return update_intro(app, dt);
         music(app);
 
         const MenuInput& m = app.menu();
+        // Select (Tab) or Backspace: the game closes, as the power button does. (Backspace is also a Triangle key:
+        // not that here.)
+        if (m.pressed(PadButton::Select) || backspace) return app.quit();
         if (m.pressed(PadButton::L1)) switch_tab(app, -1);
         if (m.pressed(PadButton::R1)) switch_tab(app, +1);
         if (!open_) {
@@ -996,7 +1002,8 @@ private:
     }
 
 
-    static constexpr int kPowerHit = 300; // the power button (top right): closes the game
+    static constexpr int kPowerHit = 300; // the power button (top right): closes the game (so do Select, Backspace)
+    bool backspace_ = false;              // Backspace pressed since the last update
     // --- input helpers ---
     int hit(float x, float y) const {
         for (auto it = hits_.rbegin(); it != hits_.rend(); ++it)
@@ -1509,10 +1516,10 @@ private:
         }
 
         // The power button at the right end (closes the game), then the car and the clock.
-        const float pcx = 1876 + ex_ - 21;
-        disc(r, pcx, 31, 21, false, 1);
-        icon(r, sport_icons::kQuit, v.x(pcx), v.y(31), v.s(24), Color{20, 20, 20});
-        add_hit(pcx - 30, 0, 60, 70, kPowerHit);
+        const float pcx = 1876 + ex_ - 21, pcy = 44; // (the bar's middle: level with the clock and the car)
+        disc(r, pcx, pcy, 21, false, 1);
+        icon(r, sport_icons::kQuit, v.x(pcx), v.y(pcy), v.s(24), Color{20, 20, 20});
+        add_hit(pcx - 30, 0, 60, 88, kPowerHit);
         ui.fill(v.x(pcx - 47), v.y(22), v.s(1), v.s(44), Color{255, 255, 255, 30});
         const float right = pcx - 73; // the clock's right end
         char clock[8];

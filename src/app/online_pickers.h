@@ -176,9 +176,12 @@ public:
     void show_groups() { in_group_ = false; } // the maker / class page instead of the car's own
     int car() const { return car_; }
     int paint() const { return paint_; }
-    // The class page instead of the maker page; only the allowed cars. Kept between opens.
-    bool by_class() const { return by_class_; }
-    void set_by_class(bool on) { by_class_ = on; }
+    // The page of tiles: makers, the arcade's classes, or (Race Edition, game/race_classes.h) the race classes or
+    // themes; only the allowed cars. Kept between opens; page_key() / set_page() name it in a config.
+    enum View { kMakers, kClasses, kRaceClasses, kThemes, kViews };
+    int view() const { return view_; }
+    const char* page_key() const;
+    void set_page(const std::string& key);
     bool allowed_only() const { return allowed_only_; }
     void set_allowed_only(bool on) { allowed_only_ = on; }
 
@@ -192,9 +195,11 @@ private:
         std::vector<int> cars;    // indices into cars_
         int region = -1;          // dealer region (PickerArt::maker_region)
         int cls = -1;             // class page: 1..5, 0 = the garage; -1 on the maker page
+        std::string sub;          // race class / theme pages: the line under the name ("Road", "Road S-C")
+        int tone = -1;            // race class / theme pages: the tile's stripe (a class group, kTones)
     };
     enum Hit { kTile, kTab, kFilter, kStrip, kStripArrow, kPaint, kGroupsButton, kFooter };
-    enum Footer { kChoose, kBack, kToggleFilter, kSwitchView, kGroups };
+    enum Footer { kChoose, kBack, kToggleFilter, kSwitchView, kGroups, kSwitchViewBack };
     void build_groups(App& app);
     // Rebuilds the groups (view or filter changed) and finds the focused car again.
     void regroup(App& app);
@@ -213,8 +218,15 @@ private:
     std::function<std::string(int, int)> note_;
     std::function<bool(int)> allowed_;
     std::vector<Group> groups_;
-    bool by_class_ = false, allowed_only_ = true;
+    int view_ = kMakers;
+    bool allowed_only_ = true;
     bool has_classes_ = false; // a car in a class list: the class page is offered
+    bool has_race_ = false;    // a car with a Race Edition class: its class and theme pages are offered
+    bool offered(int view) const {
+        return view == kMakers || (view == kClasses ? has_classes_ : view < kViews && has_race_);
+    }
+    void step_view(int d); // the next page offered (d: +1 / -1)
+    void build_race_groups(const std::function<bool(size_t)>& listed);
     bool in_group_ = false;
     bool from_groups_ = false; // the car page was reached from the maker / class page: back returns there (else it leaves)
     bool on_groups_button_ = false; // the pad's cursor is on the button above the colours

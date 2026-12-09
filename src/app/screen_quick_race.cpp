@@ -473,7 +473,7 @@ private:
         build_rows();
         // The last choices.
         const IniDocument& cfg = app.config();
-        car_picker_.set_by_class(cfg.get("quickrace", "car_page").value_or("makers") == "classes");
+        car_picker_.set_page(cfg.get("quickrace", "car_page").value_or("makers"));
         car_ = find_car(cfg.get("quickrace", "car").value_or(""));
         paint_ = std::max(0, std::atoi(cfg.get("quickrace", "paint").value_or("0").c_str()));
         manual_ = cfg.get("quickrace", "gearbox").value_or("at") == "mt";
@@ -2025,7 +2025,7 @@ private:
         IniDocument& cfg = app.config();
         cfg.set("quickrace", "event", rows_[size_t(row_)].custom >= 0 ? "custom" : event().id);
         if (has_custom_) write_custom(cfg, kCustomSection);
-        cfg.set("quickrace", "car_page", car_picker_.by_class() ? "classes" : "makers");
+        cfg.set("quickrace", "car_page", car_picker_.page_key());
         if (own_car_ && car_ >= 0) {
             cfg.set("quickrace", "car", car_key(cars_[size_t(car_)]));
             cfg.set("quickrace", "paint", std::to_string(paint_));
@@ -2060,6 +2060,11 @@ private:
         page_ = Page::Setup;
         setup_sel_ = int(setup_rows().size()) - 1;
         if (s.page == "cars") setup_action(app, Row::Car, 0, true);
+        if (s.page.rfind("cars:", 0) == 0) { // (tests: the car picker's page of tiles, cars:<page key>)
+            car_picker_.set_page(s.page.substr(5));
+            setup_action(app, Row::Car, 0, true);
+            car_picker_.show_groups();
+        }
         if (s.start) start_race(app);
     }
 

@@ -14,6 +14,7 @@
 #include "formats/model/wheel_spec.h"
 #include "formats/png_reader.h"
 #include "game/data/car_database.h"
+#include "game/race_classes.h"
 #include "game/gt_mode_menu.h"
 #include "game/gt_mode_mods.h"
 #include "game/net_car.h"
@@ -687,6 +688,19 @@ struct Grid {
 };
 constexpr Grid kMakerGrid{4, 4, 148, 56, 6, 48};
 constexpr Grid kClassGrid{3, 2, 200, 116, 8, 50};
+constexpr Grid kRaceGrid{4, 3, 148, 76, 6, 50}; // (Race Edition: the race classes and themes)
+const Grid& view_grid(int view) { return view == CarPicker::kMakers ? kMakerGrid : view == CarPicker::kClasses ? kClassGrid : kRaceGrid; }
+// The tiles' stripes by a class's group: road, race, rally, one-make, open; other (no class, the garage).
+constexpr Color kTones[] = {{86, 156, 232}, {226, 74, 64}, {236, 150, 48}, {96, 190, 110}, {170, 120, 220}, {120, 124, 136}};
+int group_tone(const std::string& group) {
+    const char* g[] = {"road", "race", "rally", "one-make", "open"};
+    for (int k = 0; k < 5; ++k)
+        if (group == g[k]) return k;
+    return 5;
+}
+constexpr const char* kViewNames[] = {"Makers", "Arcade classes", "Race classes", "Themes"};
+constexpr const char* kViewKeys[] = {"makers", "classes", "race_classes", "themes"};
+constexpr const char* kViewLower[] = {"makers", "arcade classes", "race classes", "themes"};
 
 } // namespace
 
@@ -748,13 +762,100 @@ std::vector<PaintInfo> CarPicker::paints(App& app, const PickerCar& c) const {
 // USA, Germany, ...) and name; makers without a dealer last. Class page: the arcade class
 // page's order, classes C, B, A, S, rally cars, then the garage. Only the allowed cars when
 // filtering; groups left empty are dropped.
+const char* CarPicker::page_key() const { return kViewKeys[std::clamp(view_, 0, kViews - 1)]; }
+
+void CarPicker::set_page(const std::string& key) {
+    view_ = kMakers;
+    for (int v = 0; v < kViews; ++v)
+        if (key == kViewKeys[v]) view_ = v;
+}
+
+void CarPicker::step_view(int d) {
+    for (int k = 1; k < kViews; ++k) {
+        const int v = ((view_ + d * k) % kViews + kViews) % kViews;
+        if (offered(v)) {
+            view_ = v;
+            return;
+        }
+    }
+}
+
+// Race Edition's pages (game/race_classes.h): the race classes in the classes file's order, or the themes then the race
+// series (a race car's theme is its series); each tile's line under the name its group, or the classes its cars are in.
+// The cars as on the maker page (no arcade class cars); cars without a class, then the garage, last.
+void CarPicker::build_race_groups(const std::function<bool(size_t)>& listed) {
+    const game::RaceClasses& rc = game::race_classes();
+    std::map<std::string, std::vector<int>> by;
+    std::vector<int> none, garage;
+    for (size_t i = 0; i < cars_->size(); ++i) {
+        const PickerCar& c = (*cars_)[i];
+        if (!listed(i)) continue;
+        if (c.garage >= 0) { garage.push_back(int(i)); continue; }
+        if (!c.arcade.empty()) continue;
+        const game::CarClassEntry* e = rc.car(c.label);
+        if (!e) { none.push_back(int(i)); continue; }
+        by[view_ == kRaceClasses ? e->class_id : e->theme_id].push_back(int(i));
+    }
+    auto add = [&](const std::string& key, const std::string& title, const std::string& sub, int tone) {
+        auto it = by.find(key);
+        if (it == by.end()) return;
+        Group g{"", title, std::move(it->second), -1, -1, sub, tone};
+        by.erase(it);
+        groups_.push_back(std::move(g));
+    };
+    // "Road S-C": the classes a theme's cars are in, by the classes file's order
+    auto span = [&](const std::vector<int>& cars) {
+        int lo = 1 << 30, hi = -1;
+        for (int i : cars)
+            if (const game::CarClassEntry* e = rc.car((*cars_)[size_t(i)].label))
+                for (size_t k = 0; k < rc.classes().size(); ++k)
+                    if (rc.classes()[k].id == e->class_id) lo = std::min(lo, int(k)), hi = std::max(hi, int(k));
+        if (hi < 0) return std::string();
+        auto shortname = [&](int k) {
+            std::string n = rc.classes()[size_t(k)].name;
+            if (size_t p = n.find(" ("); p != std::string::npos) n.resize(p);
+            return n;
+        };
+        if (lo == hi) return shortname(lo);
+        std::string a = shortname(lo), b = shortname(hi);
+        if (a.rfind("Road ", 0) == 0 && b.rfind("Road ", 0) == 0) return a + "-" + b.substr(5);
+        return a + " to " + b;
+    };
+    if (view_ == kRaceClasses) {
+        for (const game::RaceClass& k : rc.classes()) {
+            std::string g = k.group;
+            if (!g.empty()) g[0] = char(std::toupper(static_cast<unsigned char>(g[0])));
+            std::string name = k.name; // "Road A (performance)": "Road A", its note under it
+            if (size_t p = name.find(" ("); p != std::string::npos && name.back() == ')') {
+                g += " - " + name.substr(p + 2, name.size() - p - 3);
+                name.resize(p);
+            }
+            add(k.id, name, g, group_tone(k.group));
+        }
+    } else {
+        for (const game::RaceTheme& t : rc.themes()) {
+            auto it = by.find(t.id);
+            add(t.id, t.name, it == by.end() ? "" : span(it->second), 0);
+        }
+        for (const game::RaceClass& k : rc.classes()) add(k.id, k.name, "Race series", group_tone(k.group));
+    }
+    for (auto& [key, cars] : by) none.insert(none.end(), cars.begin(), cars.end()); // (a theme the file does not name)
+    if (!none.empty()) groups_.push_back({"", "No class", std::move(none), -1, -1, "Mod cars and others", 5});
+    if (!garage.empty()) groups_.push_back({"", "Garage", std::move(garage), -1, -1, "GT Mode", 5});
+}
+
 void CarPicker::build_groups(App& app) {
     groups_.clear();
     auto listed = [&](size_t i) { return !filtering() || allowed_(int(i)); };
-    Group garage{"", by_class_ ? "Garage" : "GARAGE", {}, -1, by_class_ ? 0 : -1};
+    if (view_ == kRaceClasses || view_ == kThemes) {
+        build_race_groups(listed);
+        return;
+    }
+    const bool by_class = view_ == kClasses;
+    Group garage{"", by_class ? "Garage" : "GARAGE", {}, -1, by_class ? 0 : -1};
     for (size_t i = 0; i < cars_->size(); ++i)
         if ((*cars_)[i].garage >= 0 && listed(i)) garage.cars.push_back(int(i));
-    if (by_class_) {
+    if (by_class) {
         for (int k = 1; k <= game::kArcadeClasses; ++k) {
             Group g{"", game::arcade_class_name(k), {}, -1, k};
             for (size_t i = 0; i < cars_->size(); ++i) {
@@ -818,22 +919,23 @@ void CarPicker::open(App& app, PickerArt& art, const data::CarDatabase& db, cons
     pointer_.clear();
     wheel_ = 0;
     has_classes_ = std::any_of(cars.begin(), cars.end(), [](const PickerCar& c) { return c.arcade_class > 0; });
-    if (!has_classes_) by_class_ = false;
-    // Open at the car: on the page that lists it (this view, else the other one).
+    has_race_ = std::any_of(cars.begin(), cars.end(), [](const PickerCar& c) { return game::race_classes().car(c.label); });
+    if (!offered(view_)) view_ = kMakers;
+    // Open at the car: on the page that lists it (this view, else the next one that does).
+    const int first = view_;
     in_group_ = true;
     regroup(app);
-    if (!in_group_ && has_classes_) {
-        by_class_ = !by_class_;
+    for (int k = 1; k < kViews && !in_group_; ++k) {
+        const int v = (first + k) % kViews;
+        if (!offered(v)) continue;
+        view_ = v;
         in_group_ = true;
         regroup(app);
-        if (!in_group_) { // on neither: the page left with tiles
-            by_class_ = !by_class_;
-            regroup(app);
-            if (groups_.empty()) {
-                by_class_ = !by_class_;
-                regroup(app);
-            }
-        }
+    }
+    if (!in_group_) { // on none: this page's tiles (or the makers', when this one is empty)
+        view_ = first;
+        regroup(app);
+        if (groups_.empty() && view_ != kMakers) view_ = kMakers, regroup(app);
     }
     paint_y_ = float(paint_);
     pulse_ = 0;
@@ -906,8 +1008,9 @@ CarPicker::Result CarPicker::footer_action(App& app, int which) {
         regroup(app);
         break;
     case kSwitchView:
-        if (!has_classes_) break;
-        by_class_ = !by_class_;
+    case kSwitchViewBack:
+        if (!has_classes_ && !has_race_) break;
+        step_view(which == kSwitchViewBack ? -1 : 1);
         picker_sound(app, "cursor");
         in_group_ = false;
         group_ = 0; // the other page from its first tile (or at the car)
@@ -929,7 +1032,7 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             wheel_ -= float(steps);
             if (!steps || groups_.empty()) continue;
             if (!in_group_) { // a row of tiles per step (wheel down: the next row)
-                const Grid& gr = by_class_ ? kClassGrid : kMakerGrid;
+                const Grid& gr = view_grid(view_);
                 int to = std::clamp(group_ - steps * gr.cols, 0, int(groups_.size()) - 1);
                 if (to != group_) group_ = to, picker_sound(app, "cursor");
             } else if (a.x < kPaintX + 30 && a.y > kPaintY - 3 * kPaintPitch && a.y < kPaintY + 5 * kPaintPitch) {
@@ -968,7 +1071,14 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             pointer_.clear();
             return Result::None; // a new page: its own areas
         case kTab:
-            if ((h->arg == 1) != by_class_) footer_action(app, kSwitchView);
+            if (h->arg != view_ && offered(h->arg)) {
+                view_ = h->arg;
+                picker_sound(app, "cursor");
+                in_group_ = false;
+                group_ = 0;
+                regroup(app);
+                in_group_ = false;
+            }
             pointer_.clear();
             return Result::None;
         case kFilter: footer_action(app, kToggleFilter); return Result::None;
@@ -1003,13 +1113,14 @@ CarPicker::Result CarPicker::update(App& app) {
     ++pulse_;
     if (Result r = pointer_actions(app); r != Result::None) return r;
     if (allowed_ && m.pressed(PadButton::Square)) footer_action(app, kToggleFilter);
-    if (!in_group_ && (m.pressed(PadButton::L1) || m.pressed(PadButton::R1))) footer_action(app, kSwitchView);
+    if (!in_group_ && m.pressed(PadButton::L1)) footer_action(app, kSwitchViewBack);
+    if (!in_group_ && m.pressed(PadButton::R1)) footer_action(app, kSwitchView);
     if (groups_.empty()) {
         if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return footer_action(app, kBack);
         return Result::None;
     }
     if (!in_group_) {
-        const Grid& gr = by_class_ ? kClassGrid : kMakerGrid;
+        const Grid& gr = view_grid(view_);
         int n = int(groups_.size());
         int h = m.horizontal(), v = m.vertical();
         if (h || v) {
@@ -1053,15 +1164,17 @@ void CarPicker::render(App& app, Ui& ui) {
 void CarPicker::render_tabs(App& app, Ui& ui, float y) {
     (void)app;
     float x = 12;
-    for (int t = 0; t < 2 && has_classes_; ++t) {
-        const char* label = t ? "Classes" : "Makers";
-        const bool active = (t == 1) == by_class_;
+    const bool tabs = has_classes_ || has_race_;
+    for (int t = 0; t < kViews && tabs; ++t) {
+        if (!offered(t)) continue;
+        const char* label = kViewNames[t];
+        const bool active = t == view_;
         const UiRect r{x, y, ui.tab_width(label), kTabsH};
         ui.tab(r.x, r.y, r.h, label, active, !active && hovering(pointer_, r));
         hits_.add(r, kTab, t);
         x += r.w + 4;
     }
-    if (has_classes_) ui.text(x + 6, y + 5, "L1/R1", colors::kDim);
+    if (tabs) ui.text(x + 6, y + 5, "L1/R1", colors::kDim);
     if (!allowed_) return;
     const std::string label = "Only cars this lobby allows";
     const float w = Ui::text_width(label) + 10 + ui.toggle_width();
@@ -1075,28 +1188,28 @@ void CarPicker::render_tabs(App& app, Ui& ui, float y) {
 void CarPicker::render_groups(App& app, Ui& ui) {
     ui.clear();
     fill_gradient(ui, 0, 20, Ui::kWidth, Ui::kHeight - 36, Color{24, 28, 40}, Color{8, 9, 12});
-    ui.header("CAR SELECT", by_class_ ? "Choose a class" : "Choose a maker");
+    const bool by_class = view_ == kClasses;
+    static constexpr const char* kPrompt[] = {"Choose a maker", "Choose a class", "Choose a race class", "Choose a theme"};
+    ui.header("CAR SELECT", kPrompt[view_]);
     render_tabs(app, ui, kTabsY);
     std::vector<FooterAction> foot;
     if (!groups_.empty()) foot.push_back({"{Cross}: its cars", kChoose});
-    if (has_classes_) foot.push_back({by_class_ ? "{L1}/{R1}: makers" : "{L1}/{R1}: classes", kSwitchView});
+    if (has_classes_ || has_race_) foot.push_back({"{L1}/{R1}: pages", kSwitchView});
     if (allowed_) foot.push_back({allowed_only_ ? "{Square}: all cars" : "{Square}: allowed only", kToggleFilter});
     foot.push_back({"{Triangle}: back", kBack});
     if (groups_.empty()) {
         if (!filtering()) {
             ui.text_center(130, "No cars here.", colors::kText);
         } else {
-            ui.text_center(130, by_class_ ? "No class car meets this lobby's rules." : "No maker's car meets this lobby's rules.",
-                           colors::kText);
-            ui.text_center(146, !has_classes_ ? "Show all cars ({Square})."
-                                : by_class_   ? "Try the makers ({L1}/{R1}), or show all cars ({Square})."
-                                              : "Try the classes ({L1}/{R1}), or show all cars ({Square}).",
+            ui.text_center(130, "No car on this page meets this lobby's rules.", colors::kText);
+            ui.text_center(146, !has_classes_ && !has_race_ ? "Show all cars ({Square})."
+                                                            : "Try another page ({L1}/{R1}), or show all cars ({Square}).",
                            colors::kDim);
         }
         footer_actions(ui, "", foot, hits_, kFooter, pointer_);
         return;
     }
-    const Grid& gr = by_class_ ? kClassGrid : kMakerGrid;
+    const Grid& gr = view_grid(view_);
     int row = group_ / gr.cols;
     if (row < group_scroll_) group_scroll_ = row;
     if (row >= group_scroll_ + gr.rows) group_scroll_ = row - gr.rows + 1;
@@ -1109,7 +1222,18 @@ void CarPicker::render_groups(App& app, Ui& ui) {
         if (f) ui.frame_round(x, y, gr.w, gr.h, 6, 2, colors::kAccent);
         hits_.add({x, y, gr.w, gr.h}, kTile, i);
         std::string count = std::to_string(g.cars.size()) + (g.cars.size() == 1 ? " car" : " cars");
-        if (by_class_) { // the class page's logo, its name and count under it
+        if (g.tone >= 0) { // Race Edition's race class / theme: a stripe of its group, its name, the line under it, the count
+            const Color tone = kTones[std::clamp(g.tone, 0, 5)];
+            ui.fill_round(x + 6, y + 8, 4, gr.h - 16, 2, f ? tone : Color{tone.r, tone.g, tone.b, 150});
+            const std::string t = Ui::clip(g.title, gr.w - 22);
+            const float tw = Ui::text_width(t, 2);
+            if (tw <= gr.w - 22) ui.text_big(x + 16, y + 10, t, 2, f ? colors::kAccent : colors::kText);
+            else ui.text(x + 16, y + 16, t, f ? colors::kAccent : colors::kText);
+            if (!g.sub.empty()) ui.text(x + 16, y + gr.h - 34, Ui::clip(g.sub, gr.w - 22), colors::kText);
+            ui.text(x + 16, y + gr.h - 20, count, colors::kDim);
+            continue;
+        }
+        if (by_class) { // the class page's logo, its name and count under it
             if (!art_->class_logo(app, g.cls, SDL_FRect{x + 8, y + 6, gr.w - 16, gr.h - 30}, f ? 1.0f : 0.75f))
                 ui.text_big(x + (gr.w - Ui::text_width(g.title, 2)) / 2, y + 36, g.title, 2, f ? colors::kAccent : colors::kText);
             ui.text_center_in(x, gr.w, y + gr.h - 20, g.title + "  -  " + count, f ? colors::kAccent : colors::kDim);
@@ -1192,7 +1316,8 @@ void CarPicker::render_cars(App& app, Ui& ui) {
     // The way to the maker or class page, above the colours.
     {
         const UiRect r{12, 56, 72, 18};
-        ui.button(r, by_class_ ? "< Classes" : "< Makers", on_groups_button_ || hovering(pointer_, r), false);
+        static constexpr const char* kBackTo[] = {"< Makers", "< Classes", "< Classes", "< Themes"};
+        ui.button(r, kBackTo[view_], on_groups_button_ || hovering(pointer_, r), false);
         hits_.add({r.x - 4, r.y - 4, r.w + 8, r.h + 8}, kGroupsButton);
     }
 
@@ -1270,7 +1395,7 @@ void CarPicker::render_cars(App& app, Ui& ui) {
     else ui.text_center(kStripY + 38, std::to_string(pos_ + 1) + " / " + std::to_string(n), colors::kDim);
     std::vector<FooterAction> foot{{"{Cross}: choose", kChoose}};
     if (allowed_) foot.push_back({allowed_only_ ? "{Square}: all cars" : "{Square}: allowed only", kToggleFilter});
-    const char* groups = by_class_ ? "classes" : "makers";
+    const char* groups = kViewLower[view_];
     if (!from_groups_) foot.push_back({std::string("{Circle}: ") + groups, kGroups});
     foot.push_back({from_groups_ ? std::string("{Triangle}: ") + groups : std::string("{Triangle}: back"), kBack});
     footer_actions(ui, "{Left/Right}: car ({L1}/{R1}: x10)   {Up/Down}: paint", foot, hits_, kFooter, pointer_);

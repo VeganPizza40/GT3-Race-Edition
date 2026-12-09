@@ -413,7 +413,7 @@ private:
         rules_.tires = u16(num("tires", std::to_string(game::kAllTires).c_str(), 0, game::kAllTires));
         tire_wear_ = cfg.get("online", "tire_wear").value_or("off") == "on";
         rules_.stock_settings = cfg.get("online", "stock_settings").value_or("off") == "on";
-        car_picker_.set_by_class(cfg.get("online", "car_page").value_or("makers") == "classes");
+        car_picker_.set_page(cfg.get("online", "car_page").value_or("makers"));
         car_picker_.set_allowed_only(cfg.get("online", "car_page_filter").value_or("allowed") != "all");
         if (script_.have) {
             if (!script_.name.empty()) name_ = script_.name;
@@ -846,7 +846,7 @@ private:
         cfg.set("online", "tire_wear", tire_wear_ ? "on" : "off");
         cfg.set("online", "stock_settings", rules_.stock_settings ? "on" : "off");
         store_tune(cfg);
-        cfg.set("online", "car_page", car_picker_.by_class() ? "classes" : "makers");
+        cfg.set("online", "car_page", car_picker_.page_key());
         cfg.set("online", "car_page_filter", car_picker_.allowed_only() ? "allowed" : "all");
         cpu_grid_.write(cfg, "online_cpu");
     }
@@ -2156,7 +2156,7 @@ private:
                 if (script_.page == "cars" || script_.page == "makers" || script_.page == "classes") {
                     open_car_picker(app);
                     if (script_.page != "cars") {
-                        car_picker_.set_by_class(script_.page == "classes");
+                        car_picker_.set_page(script_.page);
                         car_picker_.refresh(app);
                         car_picker_.show_groups();
                     }

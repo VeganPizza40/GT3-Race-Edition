@@ -19,6 +19,7 @@
 #include "app/screen_registry.h"
 #include "app/sport_icons.h"
 #include "app/ui.h"
+#include "app/ui_font.h"
 #include "audio/bgm.h"
 #include "base/config.h"
 #include "base/edition.h"
@@ -125,21 +126,118 @@ std::array<SDL_FPoint, 4> pink_shape(u32 seed) {
 }
 
 // --- drawing -----------------------------------------------------------------------------------
+// One output pixel in render units, this frame (ui_font::pixels_per_unit): the width of the shapes' soft edges.
+float g_pixel = 1;
+
+// A filled polygon (star-shaped about its centroid), a colour per corner, anti-aliased: SDL_RenderGeometry
+// has none, so the edge gets a fringe one pixel wide, from the colour at its inside to clear at its outside,
+// centred on the true edge.
 void fan(SDL_Renderer* r, const SDL_FPoint* p, int n, const Color* cols) {
+    if (n < 3) return;
     std::vector<SDL_Vertex> v;
     std::vector<int> idx;
     SDL_FPoint c{0, 0};
-    float cr = 0, cg = 0, cb = 0, ca = 0;
+    float cr = 0, cg = 0, cb = 0, ca = 0, area = 0;
     for (int i = 0; i < n; ++i) {
         c.x += p[i].x / float(n), c.y += p[i].y / float(n);
         const SDL_FColor f = fcol(cols[i]);
         cr += f.r / float(n), cg += f.g / float(n), cb += f.b / float(n), ca += f.a / float(n);
+        const SDL_FPoint& q = p[(i + 1) % n];
+        area += p[i].x * q.y - q.x * p[i].y;
+    }
+    const float out = area >= 0 ? 1.0f : -1.0f;
+    // Each edge's outward normal; each corner's offset (a mitre, at most 3 pixels).
+    std::vector<SDL_FPoint> en(static_cast<size_t>(n)), inner(static_cast<size_t>(n)), outer(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        const SDL_FPoint& a = p[i];
+        const SDL_FPoint& b = p[(i + 1) % n];
+        const float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
+        en[size_t(i)] = len > 1e-6f ? SDL_FPoint{out * dy / len, -out * dx / len} : SDL_FPoint{0, 0};
+    }
+    const float half = g_pixel * 0.5f;
+    for (int i = 0; i < n; ++i) {
+        const SDL_FPoint a = en[size_t((i + n - 1) % n)], b = en[size_t(i)];
+        SDL_FPoint m{a.x + b.x, a.y + b.y};
+        const float ml = std::hypot(m.x, m.y);
+        if (ml < 1e-4f) m = b;
+        else m.x /= ml, m.y /= ml;
+        const float cosv = std::max(m.x * b.x + m.y * b.y, 1.0f / 3);
+        const float d = half / cosv;
+        inner[size_t(i)] = {p[i].x - m.x * d, p[i].y - m.y * d};
+        outer[size_t(i)] = {p[i].x + m.x * d, p[i].y + m.y * d};
     }
     v.push_back({c, {cr, cg, cb, ca}, {0, 0}});
-    for (int i = 0; i < n; ++i) v.push_back({p[i], fcol(cols[i]), {0, 0}});
-    for (int i = 0; i < n; ++i) idx.insert(idx.end(), {0, 1 + i, 1 + (i + 1) % n});
+    for (int i = 0; i < n; ++i) v.push_back({inner[size_t(i)], fcol(cols[i]), {0, 0}});
+    for (int i = 0; i < n; ++i) {
+        SDL_FColor f = fcol(cols[i]);
+        f.a = 0;
+        v.push_back({outer[size_t(i)], f, {0, 0}});
+    }
+    for (int i = 0; i < n; ++i) {
+        const int j = (i + 1) % n;
+        idx.insert(idx.end(), {0, 1 + i, 1 + j});                             // the core
+        idx.insert(idx.end(), {1 + i, 1 + n + i, 1 + n + j, 1 + i, 1 + n + j, 1 + j}); // its fringe
+    }
     SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 }
+
+// `rgba` (w x h) shrunk to dw x dh by area averaging (premultiplied, so edges do not darken): a texture drawn at
+// that size then has no stair-steps, as one sampled bilinearly from three times its size does.
+std::vector<u8> shrink(const u8* rgba, int w, int h, int dw, int dh) {
+    std::vector<float> acc(size_t(dw * dh * 4), 0.0f);
+    const float sx = float(w) / float(dw), sy = float(h) / float(dh);
+    for (int y = 0; y < dh; ++y) {
+        const float y0 = float(y) * sy, y1 = y0 + sy;
+        for (int x = 0; x < dw; ++x) {
+            const float x0 = float(x) * sx, x1 = x0 + sx;
+            float sum[4] = {0, 0, 0, 0}, wsum = 0;
+            for (int yy = int(y0); yy < std::min(h, int(std::ceil(y1))); ++yy) {
+                const float wy = std::min(y1, float(yy + 1)) - std::max(y0, float(yy));
+                for (int xx = int(x0); xx < std::min(w, int(std::ceil(x1))); ++xx) {
+                    const float wgt = wy * (std::min(x1, float(xx + 1)) - std::max(x0, float(xx)));
+                    const u8* q = rgba + (size_t(yy) * size_t(w) + size_t(xx)) * 4;
+                    const float a = float(q[3]) / 255;
+                    sum[0] += wgt * q[0] * a, sum[1] += wgt * q[1] * a, sum[2] += wgt * q[2] * a, sum[3] += wgt * a;
+                    wsum += wgt;
+                }
+            }
+            float* o = &acc[(size_t(y) * size_t(dw) + size_t(x)) * 4];
+            if (wsum > 0) for (int k = 0; k < 4; ++k) o[k] = sum[k] / wsum;
+        }
+    }
+    std::vector<u8> outp(acc.size());
+    for (size_t i = 0; i < acc.size(); i += 4) {
+        const float a = acc[i + 3];
+        for (int k = 0; k < 3; ++k) outp[i + size_t(k)] = u8(std::clamp(a > 0 ? acc[i + size_t(k)] / a : 0.0f, 0.0f, 255.0f));
+        outp[i + 3] = u8(std::clamp(a * 255 + 0.5f, 0.0f, 255.0f));
+    }
+    return outp;
+}
+
+// A picture kept at the size it is drawn, in output pixels: made again when that changes (window size).
+struct SizedTexture {
+    std::vector<u8> rgba; // the full-size source
+    int w = 0, h = 0;
+    SDL_Texture* tex = nullptr;
+    int tw = 0, th = 0;
+    ~SizedTexture() { if (tex) SDL_DestroyTexture(tex); }
+    SDL_Texture* at(SDL_Renderer* r, float wpx, float hpx) {
+        if (rgba.empty()) return nullptr;
+        const int dw = std::clamp(int(std::lround(wpx)), 1, w), dh = std::clamp(int(std::lround(hpx)), 1, h);
+        if (tex && dw == tw && dh == th) return tex;
+        if (tex) SDL_DestroyTexture(tex);
+        const std::vector<u8> px = dw == w && dh == h ? rgba : shrink(rgba.data(), w, h, dw, dh);
+        tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, dw, dh);
+        if (tex) {
+            SDL_UpdateTexture(tex, nullptr, px.data(), dw * 4);
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+        }
+        tw = dw, th = dh;
+        return tex;
+    }
+};
+
 void poly(SDL_Renderer* r, const std::vector<SDL_FPoint>& p, Color c) {
     std::vector<Color> cols(p.size(), c);
     fan(r, p.data(), int(p.size()), cols.data());
@@ -365,11 +463,6 @@ struct Shard {
 // --- the screen --------------------------------------------------------------------------------
 class SportHomeScreen : public Screen {
 public:
-    ~SportHomeScreen() override {
-        if (logo_) SDL_DestroyTexture(logo_);
-        for (SDL_Texture* t : icons_)
-            if (t) SDL_DestroyTexture(t);
-    }
 
     bool adaptive_ui() const override { return true; }
     TouchLayout touch_layout() const override { return TouchLayout::None; }
@@ -436,6 +529,7 @@ public:
 
     void render(App&, Ui& ui) override {
         SDL_Renderer* r = ui.renderer();
+        g_pixel = 1.0f / ui_font::pixels_per_unit(r);
         view_.k = std::min(ui.width() / kDesignW, ui.height() / kDesignH);
         view_.ox = (ui.width() - kDesignW * view_.k) / 2;
         view_.oy = (ui.height() - kDesignH * view_.k) / 2;
@@ -471,9 +565,10 @@ private:
     u64 last_tick_ = 0;
     bool music_tried_ = false, scripted_ = false;
     View view_;
-    SDL_Texture* logo_ = nullptr;
+    SizedTexture logo_;
     float logo_w_ = 0, logo_h_ = 0;
-    std::array<SDL_Texture*, sport_icons::kCount> icons_{};
+    // Each icon at the two sizes it is drawn: the tabs' and the Settings and Extras tiles'.
+    std::array<SizedTexture, sport_icons::kCount> icons_, big_icons_;
     int tab_ = 0, item_ = 0, tile_ = 0;
     bool open_ = false, focus_tiles_ = false;
     Spring open_t_;
@@ -757,17 +852,13 @@ private:
         };
     }
     void load_art(App& app) {
-        SDL_Renderer* r = app.renderer();
         for (int i = 0; i < sport_icons::kCount; ++i) {
             std::vector<u8> rgba(size_t(sport_icons::kSize * sport_icons::kSize * 4), 255);
             for (int p = 0; p < sport_icons::kSize * sport_icons::kSize; ++p) rgba[size_t(p * 4 + 3)] = sport_icons::kData[i][p];
-            SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, sport_icons::kSize, sport_icons::kSize);
-            if (t) {
-                SDL_UpdateTexture(t, nullptr, rgba.data(), sport_icons::kSize * 4);
-                SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-                SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+            for (auto* set : {&icons_, &big_icons_}) {
+                SizedTexture& t = (*set)[size_t(i)];
+                t.rgba = rgba, t.w = t.h = sport_icons::kSize;
             }
-            icons_[size_t(i)] = t;
         }
         // GT3's logo from the disc's title screen (arcade1.pmb, page ar/push_start: the 400 x 250 element).
         if (!app.vfs()) return;
@@ -784,13 +875,10 @@ private:
                             if (img.rgba.empty()) continue;
                             // The mark and its GRAN TURISMO 3 line (rows 0-216 of 250), without the A-spec line under them.
                             const int rows = std::min(int(img.height), int(img.height) * 217 / 250);
-                            logo_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(img.width), rows);
-                            if (logo_) {
-                                SDL_UpdateTexture(logo_, nullptr, img.rgba.data(), int(img.width * 4));
-                                SDL_SetTextureBlendMode(logo_, SDL_BLENDMODE_BLEND);
-                                SDL_SetTextureScaleMode(logo_, SDL_SCALEMODE_LINEAR);
-                                logo_w_ = float(img.width), logo_h_ = float(rows);
-                            }
+                            const u8* bytes = reinterpret_cast<const u8*>(img.rgba.data());
+                            logo_.rgba.assign(bytes, bytes + size_t(img.width) * size_t(rows) * 4);
+                            logo_.w = int(img.width), logo_.h = rows;
+                            logo_w_ = float(img.width), logo_h_ = float(rows);
                             return;
                         }
             }
@@ -875,12 +963,18 @@ private:
         quad(r, W * 0.6f, 0, W * 0.4f, H, Color{120, 30, 6, 0}, Color{120, 30, 6, 40}, Color{120, 30, 6, 30}, Color{120, 30, 6, 0});
         quad(r, 0, H * 0.7f, W, H * 0.3f, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 170}, Color{0, 0, 0, 170});
     }
-    void icon(SDL_Renderer* r, int which, float cx, float cy, float size, Color c) {
-        SDL_Texture* t = which >= 0 && which < sport_icons::kCount ? icons_[size_t(which)] : nullptr;
+    // A rectangle (render units) moved onto whole output pixels, so a texture made at its pixel size is not resampled.
+    static SDL_FRect on_pixels(float x, float y, float w, float h) {
+        const float px = g_pixel;
+        return {std::round(x / px) * px, std::round(y / px) * px, std::round(w / px) * px, std::round(h / px) * px};
+    }
+    void icon(SDL_Renderer* r, int which, float cx, float cy, float size, Color c, bool big = false) {
+        if (which < 0 || which >= sport_icons::kCount) return;
+        SDL_Texture* t = (big ? big_icons_ : icons_)[size_t(which)].at(r, size / g_pixel, size / g_pixel);
         if (!t) return;
         SDL_SetTextureColorMod(t, c.r, c.g, c.b);
         SDL_SetTextureAlphaMod(t, c.a);
-        const SDL_FRect d{cx - size / 2, cy - size / 2, size, size};
+        const SDL_FRect d = on_pixels(cx - size / 2, cy - size / 2, size, size);
         SDL_RenderTexture(r, t, nullptr, &d);
     }
     void disc(SDL_Renderer* r, float cx, float cy, float rad, bool on, float scale) {
@@ -888,7 +982,7 @@ private:
         const float R = v.s(rad * scale);
         const Color top = on ? Color{255, 122, 60} : Color{185, 185, 180}, mid = on ? kRed : kDisc, low = on ? Color{169, 42, 8} : Color{108, 108, 104};
         // A shaded disc: shadow, body (lighter on top), and a darker rim below.
-        const int n = 40;
+        const int n = 72;
         std::vector<SDL_FPoint> p;
         std::vector<Color> c;
         for (int i = 0; i < n; ++i) {
@@ -914,10 +1008,10 @@ private:
         quad(r, v.x(250), v.y(87), v.s(190), v.s(2), kRed, with_alpha(kRed, 0), with_alpha(kRed, 0), kRed);
         ui.fill(v.x(250), v.y(87), ui.width() - v.x(250), v.s(1), Color{255, 255, 255, 15});
         // Logo: the disc's, without its A-spec line (the top 175 of 250 rows), "SPORT" under it.
-        if (logo_) {
+        if (logo_h_ > 0) {
             const float h = 68, w = h * logo_w_ / logo_h_;
-            const SDL_FRect dst{v.x(24), v.y(3), v.s(w), v.s(h)};
-            SDL_RenderTexture(r, logo_, nullptr, &dst);
+            const SDL_FRect dst = on_pixels(v.x(24), v.y(3), v.s(w), v.s(h));
+            if (SDL_Texture* t = logo_.at(r, dst.w / g_pixel, dst.h / g_pixel)) SDL_RenderTexture(r, t, nullptr, &dst);
         } else {
             Style s;
             s.em = 40, s.color = kInk;
@@ -1093,7 +1187,7 @@ private:
                 disc(r, g.x + 24 + 27, g.y + 24 + 27, 27, false, 1);
                 if (on) {
                     // A white disc on the red shard.
-                    const int n = 40;
+                    const int n = 72;
                     std::vector<SDL_FPoint> p;
                     for (int k = 0; k < n; ++k) {
                         const float a = float(k) / float(n) * 6.2831853f;
@@ -1101,7 +1195,7 @@ private:
                     }
                     poly(r, p, Color{255, 246, 240});
                 }
-                icon(r, items[i].icon, v.x(g.x + 51), v.y(g.y + 51), v.s(30), Color{20, 20, 20});
+                icon(r, items[i].icon, v.x(g.x + 51), v.y(g.y + 51), v.s(30), Color{20, 20, 20}, true);
                 Style ts;
                 ts.em = v.s(28), ts.color = with_alpha(on ? Color{255, 255, 255} : items[i].quiet ? kDim : kCream, alpha);
                 ts.scale = i < grow_.size() ? grow_[i].x : 1;

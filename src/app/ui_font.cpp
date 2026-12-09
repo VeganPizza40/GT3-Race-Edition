@@ -300,6 +300,22 @@ float width(FontFace which, float em, std::string_view s) {
     return float(units) * k + prompts;
 }
 
+float pixels_per_unit(SDL_Renderer* r) {
+    float wx0 = 0, wy0 = 0, wx1 = 1, wy1 = 1, density = 1;
+    const bool window = render::drawing_to_window(r);
+    if (!SDL_GetRenderTarget(r)) {
+        SDL_RenderCoordinatesToWindow(r, 0, 0, &wx0, &wy0);
+        SDL_RenderCoordinatesToWindow(r, 64, 64, &wx1, &wy1);
+        if (SDL_Window* w = SDL_GetRenderWindow(r))
+            if (float d = SDL_GetWindowPixelDensity(w); d > 0) density = d;
+    } else if (window) {
+        target_pixels(r, 0, 0, wx0, wy0);
+        target_pixels(r, 64, 64, wx1, wy1);
+    }
+    const float ppu = (wx1 - wx0) / 64 * density;
+    return ppu > 0.01f && window ? ppu : 1.0f;
+}
+
 } // namespace ui_font
 
 // One atlas per face and pixel size: an alpha coverage buffer packed in

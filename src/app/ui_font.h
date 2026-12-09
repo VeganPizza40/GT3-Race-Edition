@@ -61,6 +61,9 @@ std::vector<u8> resize_glyph(const BorrowedGlyph& g, int w, int h);
 float width(FontFace f, float em, std::string_view s);
 // Height of a capital letter at `em`.
 float cap_height(FontFace f, float em);
+// Output pixels per render unit where `r` draws now (logical presentation, render scale, viewport and the
+// window's pixel density included; 1 on other texture targets): for edges one pixel wide.
+float pixels_per_unit(SDL_Renderer* r);
 
 } // namespace ui_font
 

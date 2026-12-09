@@ -4,6 +4,7 @@
 #include "test_framework.h"
 
 #include "base/app_identity.h"
+#include "base/edition.h"
 #include "base/log_file.h"
 #include "base/reader.h"
 #include "disc/volume.h"
@@ -16,11 +17,11 @@
 using namespace gt3r;
 
 TEST(app_identity_defaults) {
-    CHECK(app_identity().name == "GT3 Revisited");
+    CHECK(app_identity().name == edition::kName);
     CHECK(app_identity().version == GT3R_VERSION);
     CHECK(log_file::file_name(false) == "gt3r.log");
     CHECK(log_file::file_name(true) == "gt3r.prev.log");
-    CHECK(net::protocol_mismatch(net::kProtocolVersion - 1).find("Please update GT3 Revisited to play online") !=
+    CHECK(net::protocol_mismatch(net::kProtocolVersion - 1).find(std::string("Please update ") + edition::kName + " to play online") !=
           std::string::npos);
 }
 
@@ -40,7 +41,7 @@ TEST(app_identity_set_by_another_app) {
     CHECK(log_file::file_name(false) == "gt3r.log");
 
     set_app_identity({});
-    CHECK(app_identity().name == "GT3 Revisited");
+    CHECK(app_identity().name == edition::kName);
 }
 
 namespace {

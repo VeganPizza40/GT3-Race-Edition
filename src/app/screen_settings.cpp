@@ -6,6 +6,7 @@
 // the key list.
 
 #include "app/app.h"
+#include "base/edition.h"
 #include "app/gles_probe.h"
 #include "app/save_dialogs.h"
 #include "app/screen_online.h"
@@ -1186,7 +1187,7 @@ private:
 #endif
             // Phones and tablets: the chosen folder by its name, the game's as the Files app shows it.
             if (mobile && !picked) shown = shown.substr(shown.find_last_of("/\\") + 1);
-            if (!chosen) shown = mobile ? "GT3 Revisited" : "Game's user data folder";
+            if (!chosen) shown = mobile ? edition::kName : "Game's user data folder";
             saves_view_.shown = std::move(shown);
         }
         Row& r = action("Save folder",
@@ -2517,6 +2518,7 @@ private:
                    a->save_config();
                });
 
+        if (edition::kUpdateCheck) { // (base/edition.h: not in Race Edition)
         // The update check (app/updates.h) and the relay server it asks.
         Updates& up = updates();
         heading("Updates");
@@ -2550,6 +2552,7 @@ private:
             Row& notes = action("Release notes", links.notes.empty() ? "The relay server has not named a release page yet." : links.notes,
                                 links.notes.empty() ? "Unknown" : "", [] { updates().open_notes(); });
             notes.enabled = !links.notes.empty();
+        }
         }
         if (Presence::supported()) { // app/presence.h
             heading("Discord");

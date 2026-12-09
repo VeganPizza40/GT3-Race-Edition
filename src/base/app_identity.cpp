@@ -1,5 +1,6 @@
 #include "base/app_identity.h"
 
+#include "base/edition.h"
 #include "gt3r_version.h"
 
 #include <utility>
@@ -8,7 +9,7 @@ namespace gt3r {
 
 namespace {
 
-AppIdentity defaults() { return {"GT3 Revisited", GT3R_VERSION, "gt3r"}; }
+AppIdentity defaults() { return {edition::kName, GT3R_VERSION, "gt3r"}; }
 
 AppIdentity& current() {
     static AppIdentity id = defaults();

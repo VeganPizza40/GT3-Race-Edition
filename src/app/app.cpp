@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "base/edition.h"
 #include "base/hitch.h"
 #include "app/button_prompts.h"
 #include "app/online_lobby.h"
@@ -97,7 +98,7 @@ void SDLCALL on_dialog(void* user, const char* const* files, int) {
 } // namespace
 
 bool App::init(int argc, char** argv) {
-    SDL_SetAppMetadata("GT3 Revisited", GT3R_VERSION, "org.gt3revisited.gt3r");
+    SDL_SetAppMetadata(edition::kName, GT3R_VERSION, edition::kBundleId);
     // The log file first, so it holds everything after it (gt3r.log; base/log_file.h).
     {
         const std::string dir = game::user_data_dir();
@@ -218,7 +219,7 @@ bool App::init(int argc, char** argv) {
     touch_ui_ = platform::is_mobile() || phone_sim_;
     // Windowless: never shown, never focused, never fullscreen (the picture is the same size as a window's).
     if (windowless_) win_flags = (win_flags & ~SDL_WINDOW_FULLSCREEN) | SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE;
-    window_ = SDL_CreateWindow("GT3 Revisited", phone_sim_ ? 1170 : 1280, phone_sim_ ? 540 : 720, win_flags);
+    window_ = SDL_CreateWindow(edition::kName, phone_sim_ ? 1170 : 1280, phone_sim_ ? 540 : 720, win_flags);
     if (!window_) {
         LOG_ERROR("Window creation failed: %s", SDL_GetError());
         return false;
@@ -1078,7 +1079,7 @@ SDL_AppResult App::iterate() {
     if (gpu_ && std::strstr(SDL_GetError(), "DEVICE_LOST")) {
         LOG_ERROR("GPU device lost: %s", SDL_GetError());
         if (!windowless_)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GT3 Revisited",
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, edition::kName,
                                      "The graphics driver stopped responding (GPU device lost), so the game has to close.",
                                      window_);
         return SDL_APP_FAILURE;

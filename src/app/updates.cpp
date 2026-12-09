@@ -1,4 +1,5 @@
 #include "app/updates.h"
+#include "base/edition.h"
 
 #include "app/app.h"
 #include "app/screen_online.h"
@@ -58,12 +59,13 @@ void Updates::startup(App& app, bool network) {
     launcher_ = platform::launcher_installed();
     if (launcher_) LOG_INFO("Started by a launcher (RECOMPLAUNCHER=1): it installs updates; only an update online play needs is shown");
     update_due(); // the cached answer may already call for the prompt
-    if (network && enabled(app)) start(app);
+    if (network && enabled(app) && edition::kUpdateCheck) start(app);
 }
 
 void Updates::check_now(App& app) { start(app); }
 
 void Updates::start(App& app) {
+    if (!edition::kUpdateCheck) return; // (base/edition.h)
     std::string server = app.config().get("online", "server").value_or(kDefaultServer);
     if (server.empty()) server = kDefaultServer;
     state_ = State::Checking;

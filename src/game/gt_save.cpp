@@ -1,4 +1,5 @@
 #include "game/gt_save.h"
+#include "base/edition.h"
 
 #include "base/file.h"
 #include "base/game_random.h"
@@ -696,7 +697,7 @@ std::string user_data_dir() {
 #endif
     if (!base.empty() && host_path_exists(base + "portable.ini")) {
         dir = base;
-    } else if (char* pref = SDL_GetPrefPath("GT3Revisited", "GT3Revisited")) {
+    } else if (char* pref = SDL_GetPrefPath(gt3r::edition::kDataFolder, gt3r::edition::kDataFolder)) {
         dir = pref;
         SDL_free(pref);
     }

@@ -51,6 +51,8 @@ void RaceScreen::reset_lap_events() {
     for (EventDisplay& d : event_display_) d.clear();
     lap_lists_ = {};
     passing_.reset();
+    for (PassingOrder& p : class_passing_) p.reset();
+    class_gaps_.clear();
     pending_info_.clear();
     event_icon_car_ = {-1, -1};
     best_splits_.begin_run();
@@ -63,6 +65,7 @@ void RaceScreen::reset_session_best() {
     session_best_ms_ = -1;
     exact_session_.fill(0x157529FF); // (the exact core's: race info + 0x8AC, none)
     exact_free_run_.reset();
+    class_poles_.reset(0, 0); // (Race Edition: multiclass qualifying's class poles, set up again by setup_multiclass)
 }
 
 std::optional<int> RaceScreen::car_at_position(int position) const {
@@ -105,17 +108,31 @@ void RaceScreen::lap_events(bool timer_updated) {
                 else h[half].splits.push_back(green(split_text(c.point + 1, c.split_ms), false));
             }
             const int down = passing_.pass(x.car, c.lap, c.point, c.ms);
+            if (multiclass_.active()) // (Race Edition: the gaps within each class)
+                if (const int cls = multiclass_.of_car(x.car); cls >= 0 && down <= 0)
+                    class_passing_[size_t(cls)].pass(x.car, c.lap, c.point, c.ms);
             if (down > 0 && half >= 0) {
                 EventDisplay::Message m;
                 m.text = lap_diff_text(down, laps_fmt);
                 h[half].downs.push_back(m);
             }
         }
-        for (const PassingOrder::Gap& g : passing_.take_gaps()) {
+        std::vector<PassingOrder::Gap> gaps = passing_.take_gaps();
+        std::vector<int> order;
+        if (multiclass_.active()) { // Race Edition: each class's gaps, to its leader (leading: to its second car)
+            gaps.clear();
+            for (int k = 0; k < multiclass_.classes(); ++k)
+                for (const PassingOrder::Gap& g : class_passing_[size_t(k)].take_gaps()) gaps.push_back(g);
+            for (const RaceField::Standing& s : field_->standings()) order.push_back(s.car);
+        }
+        for (const PassingOrder::Gap& g : gaps) {
             const int half = event_display_of(g.car, play, followed);
             if (half < 0) continue;
             // The picture: the race leader when behind, the second car when ahead.
-            h[half].gaps.push_back({g.ms, car_at_position(g.ms >= 0 ? 1 : 2)});
+            const std::optional<int> pic = multiclass_.active()
+                                               ? multiclass_.car_at(order, multiclass_.of_car(g.car), g.ms >= 0 ? 1 : 2)
+                                               : car_at_position(g.ms >= 0 ? 1 : 2);
+            h[half].gaps.push_back({g.ms, pic});
         }
     } else if (machine_) {
         // Machine tests: the timing points of this tick (race::MachineTest); the time to the
@@ -140,7 +157,7 @@ void RaceScreen::lap_events(bool timer_updated) {
             // updates it; the player's own picture when slower (it is first, and alone).
             std::optional<long long> gap;
             if (c.line) {
-                if (rules.best_lap_gaps) gap = best_splits_.lap_gap(c.split_ms);
+                if (rules.best_lap_gaps && !multiclass_.active()) gap = best_splits_.lap_gap(c.split_ms);
                 h[0].laps.push_back(green(lap_time_text(c.split_ms), true));
                 // A free run's lap under the session's best (none yet: any) enables the quick
                 // menu's SAVE GHOST and DATA LOGGER (menus §11).
@@ -153,12 +170,18 @@ void RaceScreen::lap_events(bool timer_updated) {
                 if (play == HudPlay::Replay && solo_run_finished(track_->laps_completed(), race_laps_))
                     replay_run_ended_ = true;
             } else {
-                if (rules.best_lap_gaps) gap = best_splits_.split_gap(c.point, c.split_ms);
+                if (rules.best_lap_gaps && !multiclass_.active()) gap = best_splits_.split_gap(c.point, c.split_ms);
                 h[0].splits.push_back(green(split_text(c.point + 1, c.split_ms), false));
                 if (rules.session_laps) best_splits_.split(c.point, c.split_ms);
             }
             if (gap) h[0].gaps.push_back({*gap, car_at_position(*gap >= 0 ? 1 : 2)});
         }
+        // Race Edition, qualifying with classes: the gaps to the class's pole lap, its pole car's picture
+        // (multiclass_practice_step).
+        if (rules.best_lap_gaps)
+            for (long long g : class_gaps_)
+                h[0].gaps.push_back({g, practice_pole_car_ != kNoPoleCar ? std::optional<int>(practice_pole_car_) : std::nullopt});
+        class_gaps_.clear();
         // A licence test's replay: at the time its live run ended (passed, or slower than
         // bronze; not failed), that time as a lap time (the licence display shows it in
         // replays only).

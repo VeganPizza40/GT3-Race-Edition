@@ -47,7 +47,8 @@ void RaceScreen::end_free_run(App& app) {
         practice_best_ = b.car;
         if (practice_entry_best_.size() != b.entry.size()) practice_entry_best_.assign(b.entry.size(), race::kPracticeNoTime);
         for (size_t k = 0; k < b.entry.size(); ++k) practice_entry_best_[k] = std::min(practice_entry_best_[k], b.entry[k]);
-        if (race::practice_regrids(b.car)) practice_grid_ = race::practice_grid(b.car);
+        if (race::practice_regrids(b.car))
+            practice_grid_ = multiclass_.active() ? multiclass_.grid(b.car) : race::practice_grid(b.car); // (classes in blocks)
         std::string list;
         for (size_t k = 0; k < b.car.size(); ++k)
             list += (k ? ", " : "") + text::game_text_to_utf8(race::menu_time_text(b.car[k]), hud_.fonts().jis()) +

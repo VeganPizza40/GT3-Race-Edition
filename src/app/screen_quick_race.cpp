@@ -75,6 +75,7 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
+#include <numeric>
 #include <random>
 #include <set>
 #include <string>
@@ -128,6 +129,7 @@ struct Script {
     std::string event, car, page, course, race, save;
     int paint = -1, mt = -1, level = -1, laps = -1, place = -1, catchup = -1, order = -1, wear = -1, ctire = -1, wmode = -1, qualify = -1;
     int ocars = -1; // (ours) Opponents vehicle: 0 any, 1 same class, 2 same model
+    std::string classes;
     std::vector<int> plan; // plan=<start>.<stop1>.<stop2>.<stop3> (tests): the player's tire plan
     std::vector<std::vector<int>> oplans; // oplan=<plan>/<plan>/... (tests): the opponents' (in order)
     std::vector<OpponentGrid::Car> grid;
@@ -181,6 +183,7 @@ Script read_script() {
             }
         else if (k == "order") s.order = std::atoi(v.c_str());
         else if (k == "ocars") s.ocars = std::atoi(v.c_str());
+        else if (k == "classes") s.classes = v; // (Race Edition: multiclass, the other classes' keys joined by '+'; "off")
         else if (k == "race") s.race = v;
         else if (k == "save") s.save = v;
         else if (k == "grid") {
@@ -224,12 +227,14 @@ public:
                     end_naming(app, r == TextKeyboard::Result::Done);
             return;
         }
-        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires) pointer_actions(app);
+        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes)
+            pointer_actions(app);
         if (naming_) return;
         if (page_ == Page::Cars) update_cars(app);
         else if (page_ == Page::Courses) update_courses(app);
         else if (page_ == Page::Custom) update_custom(app);
         else if (page_ == Page::Tires) update_tires(app);
+        else if (page_ == Page::Classes) update_classes(app);
         else if (page_ == Page::Setup) update_setup(app);
         else update_events(app);
     }
@@ -278,21 +283,23 @@ public:
         }
         if (page_ == Page::Custom) render_custom(app, ui);
         else if (page_ == Page::Tires) render_tires(app, ui);
+        else if (page_ == Page::Classes) render_classes(app, ui);
         else if (page_ == Page::Setup) render_setup(app, ui);
         else render_events(app, ui);
         if (naming_) render_naming(ui);
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes };
     int tires_sel_ = 0; // the Tyres page's row
+    int classes_sel_ = 0; // the Classes page's row (Race Edition)
     enum class Row { Car, Colour, Gearbox, Level, Course, Start };
 
     static constexpr float kListY = 26, kRowH = 16, kListW = 318;
     static constexpr int kListRows = 19;
     static constexpr float kSetupX = 12, kSetupR = 318, kSetupY = 234, kSetupH = 18; // the setup rows (under the car)
     // The custom race: the course, its rows and the car at the left, the lineup at the right, the buttons along the bottom.
-    static constexpr float kLeftX = 8, kLeftW = 232, kLeftY = 88, kLeftH = 17, kGridX = 248, kGridR = 632, kGridY = 26;
+    static constexpr float kLeftX = 8, kLeftW = 232, kLeftY = 88, kLeftH = 16, kGridX = 248, kGridR = 632, kGridY = 26;
     static constexpr float kButtonY = 316, kButtonH = 24;
     static constexpr float kGridBottom = kButtonY - 4; // the lineup's rows scroll between kGridY and here
     static constexpr int kSetupCar = -1, kCustomCar = -2; // what the car page chooses, or an opponent's (0 ..)
@@ -324,7 +331,8 @@ private:
             else if (click) confirm(app);
             return;
         }
-        int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : custom_sel_;
+        int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
+                 : page_ == Page::Classes ? classes_sel_ : custom_sel_;
         const int row = h->arg, id = h->id;
         const bool focused = sel == row;
         if (!focused) sel = row, delete_armed_ = false;
@@ -343,12 +351,13 @@ private:
         if (page_ == Page::Events) choose_row(app);
         else if (page_ == Page::Setup) setup_action(app, setup_rows()[size_t(row)], h, cross);
         else if (page_ == Page::Tires) tires_action(app, row, h, cross);
+        else if (page_ == Page::Classes) classes_action(app, row, h, cross);
         else custom_action(app, custom_rows()[size_t(row)], h, cross);
     }
 
     void confirm(App& app) {
         if (page_ == Page::Events) choose_row(app);
-        else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : custom_sel_, 0, true);
+        else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_ : custom_sel_, 0, true);
     }
 
     void go_back(App& app) {
@@ -358,7 +367,7 @@ private:
             return;
         }
         picker_sound(app, "cancel");
-        if (page_ == Page::Tires) {
+        if (page_ == Page::Tires || page_ == Page::Classes) {
             page_ = Page::Custom;
         } else if (page_ == Page::Custom) {
             leave_custom(app);
@@ -1160,6 +1169,8 @@ private:
         for (int k = 0; k < kOcCount; ++k)
             if (oc == kOpponentCarKeys[k]) custom_.opponent_cars = k;
         custom_.bop = cfg.get(section, "bop").value_or("on") != "off";
+        custom_.multiclass = cfg.get(section, "multiclass").value_or("off") == "on";
+        for (int k = 0; k < 3; ++k) custom_.more_classes[size_t(k)] = cfg.get(section, "class" + std::to_string(k + 2)).value_or("");
         any_lineup_.reset();
         grid_.read(cfg, section);
     }
@@ -1180,6 +1191,8 @@ private:
         cfg.set(section, "wear_rate", kWearModeKeys[custom_.wear_mode]);
         cfg.set(section, "opponent_cars", kOpponentCarKeys[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]);
         cfg.set(section, "bop", custom_.bop ? "on" : "off");
+        cfg.set(section, "multiclass", custom_.multiclass ? "on" : "off");
+        for (int k = 0; k < 3; ++k) cfg.set(section, "class" + std::to_string(k + 2), custom_.more_classes[size_t(k)]);
         grid_.write(cfg, section);
     }
 
@@ -1422,8 +1435,8 @@ private:
     }
 
     // The page's rows: the race at the left, the lineup (OpponentGrid's rows) at the right, then what to do with it.
-    enum class CRow { Course, Laps, Gearbox, CatchUp, Order, Opponents, Balance, TimeOfDay, TimeSpeed, Qualifying, Tires, Grid, Save, Delete, Start };
-    static constexpr int kLeftRows = 11; // Course .. Tires
+    enum class CRow { Course, Laps, Gearbox, CatchUp, Order, Opponents, Classes, Balance, TimeOfDay, TimeSpeed, Qualifying, Tires, Grid, Save, Delete, Start };
+    static constexpr int kLeftRows = 12; // Course .. Tires
     struct CustomRow {
         CRow kind;
         int grid; // Grid: the grid's row
@@ -1432,7 +1445,7 @@ private:
     std::vector<CustomRow> custom_rows() const {
         std::vector<CustomRow> rows;
         float y = kLeftY;
-        for (CRow k : {CRow::Course, CRow::Laps, CRow::Gearbox, CRow::CatchUp, CRow::Order, CRow::Opponents, CRow::Balance, CRow::TimeOfDay,
+        for (CRow k : {CRow::Course, CRow::Laps, CRow::Gearbox, CRow::CatchUp, CRow::Order, CRow::Opponents, CRow::Classes, CRow::Balance, CRow::TimeOfDay,
                        CRow::TimeSpeed, CRow::Qualifying, CRow::Tires}) {
             rows.push_back({k, -1, {kLeftX, y, kLeftW, kLeftH}});
             y += kLeftH;
@@ -1453,11 +1466,16 @@ private:
     // or the order changes.
     void refresh_grid_order(App& app) {
         const int n = grid_.shown();
-        std::string key = custom_.fastest_first ? "1" : "0";
-        for (int k = 0; custom_.fastest_first && k < n; ++k) key += "/" + grid_.car(k).label;
+        const bool mc = multiclass_on();
+        std::string key = std::string(custom_.fastest_first ? "1" : "0") + (mc ? "m" : "");
+        for (int k = 0; (custom_.fastest_first || mc) && k < n; ++k) key += "/" + grid_.car(k).label;
         if (key == order_key_) return;
         order_key_ = key;
         grid_.set_order({});
+        if (mc) { // (Race Edition: the classes in blocks, the fastest class first; in each the lineup's order or by figure)
+            grid_.set_order(multiclass_grid_order(app, n));
+            return;
+        }
         if (!custom_.fastest_first || !app.vfs()) return;
         const auto data = race::exact_program_data(*app.vfs());
         if (!data) return;
@@ -1539,6 +1557,10 @@ private:
     // the player's car's class (one already of it kept, the others on the class's other cars in turn, in an order of the
     // player's car); Same model, every opponent on the player's car, each in another colour where it has them.
     void apply_opponent_cars(App& app) {
+        if (multiclass_on()) {
+            apply_multiclass(app);
+            return;
+        }
         if (custom_.opponent_cars == 0) {
             if (any_lineup_)
                 for (int k = 0; k < OpponentGrid::kMaxCars; ++k)
@@ -1603,7 +1625,17 @@ private:
         case CRow::CatchUp: custom_.catch_up = !custom_.catch_up; break;
         case CRow::Order: custom_.fastest_first = !custom_.fastest_first; break;
         case CRow::Balance: custom_.bop = !custom_.bop; break;
+        case CRow::Classes: // the Classes page
+            if (!cross) return;
+            page_ = Page::Classes;
+            classes_sel_ = 0;
+            picker_sound(app, "ok");
+            return;
         case CRow::Opponents: {
+            if (multiclass_on()) { // (multiclass: each class's own cars)
+                picker_sound(app, "cancel");
+                return;
+            }
             const int from = custom_.opponent_cars;
             custom_.opponent_cars = (from + (h < 0 ? kOcCount - 1 : 1)) % kOcCount;
             if (from == 0) { // (the lineup as chosen, for Any again)
@@ -1682,6 +1714,207 @@ private:
     // Proportionate is for races of at most kProportionateMaxLaps laps: a longer race on it goes Realistic.
     void fit_wear_mode() {
         if (!wear_mode_offered(custom_.wear_mode)) custom_.wear_mode = int(race::WearMode::Realistic);
+    }
+
+    // --- the Classes page (Race Edition): a multiclass race, race/multiclass.h ----------------------------------------------
+
+    // The player's car's race class ("" none: no multiclass), and the race's classes: it, then the others chosen.
+    std::string my_class() const {
+        const game::CarClassEntry* e = race_entry(custom_.car);
+        return e ? e->class_id : std::string();
+    }
+    std::vector<std::string> chosen_classes() const {
+        std::vector<std::string> out;
+        const std::string mine = my_class();
+        if (mine.empty()) return out;
+        out.push_back(mine);
+        for (const std::string& c : custom_.more_classes)
+            if (!c.empty() && game::race_classes().find_class(c) && std::find(out.begin(), out.end(), c) == out.end())
+                out.push_back(c);
+        return out;
+    }
+    bool multiclass_on() const { return custom_.multiclass && chosen_classes().size() > 1; }
+    static std::string class_name(const std::string& id) {
+        const game::RaceClass* c = game::race_classes().find_class(id);
+        return c ? c->name : id;
+    }
+    static std::string short_class_name(const std::string& id) {
+        std::string n = class_name(id);
+        if (size_t p = n.find(" ("); p != std::string::npos) n.resize(p);
+        return n;
+    }
+    std::string classes_summary() const {
+        if (!multiclass_on()) return custom_.multiclass ? "Multiclass: add a class" : "One class";
+        std::string s;
+        for (const std::string& c : chosen_classes()) s += (s.empty() ? "" : " + ") + short_class_name(c);
+        return s;
+    }
+    // A class's cars on the list (no garage or arcade cars), the player's car left out.
+    std::vector<int> class_cars(const std::string& id) const {
+        std::vector<int> out;
+        for (int i = 0; i < int(cars_.size()); ++i) {
+            const PickerCar& c = cars_[size_t(i)];
+            if (i == custom_.car || c.garage >= 0 || !c.arcade.empty()) continue;
+            if (const game::CarClassEntry* e = game::race_classes().car(c.label); e && e->class_id == id) out.push_back(i);
+        }
+        return out;
+    }
+    // The lineup shared out between the classes in turn (the player's class first: it gets the odd car), each class's
+    // cars picked from its own, a car once while the class has more.
+    void apply_multiclass(App& app) {
+        const std::vector<std::string> cls = chosen_classes();
+        std::vector<std::vector<int>> pools;
+        std::mt19937 rng(u32(std::hash<std::string>{}(car_key(cars_[size_t(custom_.car)]) + "/mc")));
+        for (const std::string& c : cls) {
+            pools.push_back(class_cars(c));
+            if (pools.back().empty()) pools.back().push_back(custom_.car);
+            std::shuffle(pools.back().begin(), pools.back().end(), rng);
+        }
+        std::vector<size_t> next(cls.size(), 0);
+        for (int k = 0; k < OpponentGrid::kMaxCars; ++k) {
+            const size_t c = size_t(k) % cls.size();
+            const int car = pools[c][next[c]++ % pools[c].size()];
+            grid_.set_car(k, car, k % std::max(1, grid_.paint_count(app, car)));
+        }
+        order_key_.clear();
+    }
+    // The classes in grid order: the fastest first, by their cars' mean grid figure (kg per power) in the lineup.
+    std::vector<std::string> multiclass_order(App& app) {
+        std::vector<std::string> cls = chosen_classes();
+        std::vector<double> mean(cls.size(), 1e9);
+        const auto data = app.vfs() ? race::exact_program_data(*app.vfs()) : nullptr;
+        if (data) {
+            std::vector<double> sum(cls.size(), 0);
+            std::vector<int> n(cls.size(), 0);
+            auto add = [&](const std::string& label) {
+                const game::CarClassEntry* e = game::race_classes().car(label);
+                if (!e) return;
+                const auto it = std::find(cls.begin(), cls.end(), e->class_id);
+                if (it == cls.end()) return;
+                const std::optional<sim::exact::Equipment> eq = race::exact_equipment(db_, race::ExactCarSource{label});
+                if (!eq) return;
+                const size_t c = size_t(it - cls.begin());
+                sum[c] += race::exact_grid_figure(db_, *data, *eq, power_hp_), ++n[c];
+            };
+            add(cars_[size_t(custom_.car)].label);
+            for (int k = 0; k < grid_.shown(); ++k) add(grid_.car(k).label);
+            for (size_t c = 0; c < cls.size(); ++c)
+                if (n[c]) mean[c] = sum[c] / n[c];
+        }
+        std::vector<size_t> idx(cls.size());
+        std::iota(idx.begin(), idx.end(), 0);
+        std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return mean[a] < mean[b]; });
+        std::vector<std::string> out;
+        for (size_t i : idx) out.push_back(cls[i]);
+        return out;
+    }
+    // The lineup's grid order with classes: by class (multiclass_order), then by figure with Fastest first, else as listed.
+    std::vector<int> multiclass_grid_order(App& app, int n) {
+        const std::vector<std::string> order = multiclass_order(app);
+        std::vector<int> rank(size_t(n), int(order.size())), fig(size_t(n), 0);
+        const auto data = custom_.fastest_first && app.vfs() ? race::exact_program_data(*app.vfs()) : nullptr;
+        for (int k = 0; k < n; ++k) {
+            const std::string& label = grid_.car(k).label;
+            if (const game::CarClassEntry* e = game::race_classes().car(label))
+                if (auto it = std::find(order.begin(), order.end(), e->class_id); it != order.end()) rank[size_t(k)] = int(it - order.begin());
+            if (data)
+                if (const auto eq = race::exact_equipment(db_, race::ExactCarSource{label})) fig[size_t(k)] = race::exact_grid_figure(db_, *data, *eq, power_hp_);
+        }
+        std::vector<int> o(static_cast<size_t>(n));
+        std::iota(o.begin(), o.end(), 0);
+        std::stable_sort(o.begin(), o.end(), [&](int a, int b) {
+            if (rank[size_t(a)] != rank[size_t(b)]) return rank[size_t(a)] < rank[size_t(b)];
+            return fig[size_t(a)] < fig[size_t(b)];
+        });
+        return o;
+    }
+
+    static constexpr int kClassesRows = 4; // Multiclass, Class 2 .. 4
+    UiRect classes_row_rect(int i) const { return {kTiresX, kTiresY + 26 + float(i) * kTiresH, kTiresW, kTiresH}; }
+    bool classes_row_greyed(int i) const {
+        if (my_class().empty()) return true;
+        return i > 0 && !custom_.multiclass;
+    }
+    void classes_action(App& app, int i, int h, bool cross) {
+        if (!h && !cross) return;
+        if (classes_row_greyed(i)) {
+            picker_sound(app, "cancel");
+            return;
+        }
+        if (i == 0) {
+            custom_.multiclass = !custom_.multiclass;
+            if (custom_.multiclass && chosen_classes().size() < 2) // (a second class to start from: the next one listed)
+                for (const game::RaceClass& c : game::race_classes().classes())
+                    if (c.id != my_class() && !class_cars(c.id).empty()) {
+                        custom_.more_classes[0] = c.id;
+                        break;
+                    }
+        } else { // the classes with cars, and None for classes 3 and 4
+            std::vector<std::string> opts;
+            if (i > 1) opts.push_back("");
+            for (const game::RaceClass& c : game::race_classes().classes()) {
+                if (c.id == my_class() || class_cars(c.id).empty()) continue;
+                bool taken = false;
+                for (int k = 0; k < 3; ++k) taken = taken || (k != i - 1 && custom_.more_classes[size_t(k)] == c.id);
+                if (!taken) opts.push_back(c.id);
+            }
+            std::string& cur = custom_.more_classes[size_t(i - 1)];
+            auto it = std::find(opts.begin(), opts.end(), cur);
+            const int n = int(opts.size()), at = it == opts.end() ? -1 : int(it - opts.begin());
+            if (n) cur = opts[size_t(((at < 0 ? 0 : at + (h < 0 ? -1 : 1)) + n) % n)];
+        }
+        apply_opponent_cars(app);
+        picker_sound(app, "cursor");
+        remember(app);
+    }
+    void update_classes(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            go_back(app);
+            return;
+        }
+        if (int v = m.vertical()) {
+            classes_sel_ = (classes_sel_ + v + kClassesRows) % kClassesRows;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) classes_action(app, classes_sel_, h, m.pressed(PadButton::Cross));
+    }
+    void render_classes(App& app, Ui& ui) {
+        (void)app;
+        ui.header("QUICK RACE", saved_name_.empty() ? "Custom race: Classes" : "Custom race: " + saved_name_ + ": Classes");
+        const std::string mine = my_class();
+        ui.text(kTiresX + 8, kTiresY + 6, mine.empty() ? "Your car has no race class: one class only"
+                                                       : "Class 1 (your car):  " + class_name(mine), colors::kDim);
+        for (int i = 0; i < kClassesRows; ++i) {
+            const UiRect b = classes_row_rect(i);
+            const bool f = i == classes_sel_, greyed = classes_row_greyed(i);
+            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 4, 4, colors::kHighlight);
+            hits_.add({b.x, b.y, b.w, b.h - 4}, kHitRow, i);
+            const std::string label = i == 0 ? "Multiclass" : "Class " + std::to_string(i + 1);
+            std::string value = i == 0 ? (custom_.multiclass ? "On" : "Off") : custom_.more_classes[size_t(i - 1)];
+            if (i > 0) value = value.empty() ? "None" : class_name(value) + " (" + std::to_string(class_cars(value).size()) + " cars)";
+            ui.text(b.x + 8, b.y + (b.h - 4 - Ui::kChar) / 2, label, greyed ? colors::kDim : f ? colors::kAccent : colors::kText);
+            const float vx = b.x + 150;
+            value_arrows(ui, {vx, b.y + 1, b.right() - vx - 4, b.h - 6}, value, greyed ? colors::kDim : colors::kText, hits_, kHitLeft,
+                         kHitRight, i, pointer_);
+        }
+        // The field as it will start: each class's cars in the lineup.
+        if (multiclass_on()) {
+            float y = classes_row_rect(kClassesRows).y + 10;
+            ui.text(kTiresX + 8, y, "The grid, fastest class first:", colors::kDim);
+            const std::vector<std::string> order = multiclass_order(app);
+            for (const std::string& c : order) {
+                int n = c == mine ? 1 : 0;
+                for (int k = 0; k < grid_.shown(); ++k)
+                    if (const game::CarClassEntry* e = game::race_classes().car(grid_.car(k).label); e && e->class_id == c) ++n;
+                y += 14;
+                ui.text(kTiresX + 20, y, class_name(c) + ":  " + std::to_string(n) + (n == 1 ? " car" : " cars") + (c == mine ? " (you)" : ""),
+                        colors::kText);
+            }
+        }
+        const std::string hint = classes_sel_ == 0 ? "Up to four classes in one race: your position and the gaps count your class only"
+                                                   : "A class to race with yours: its cars share the opponents";
+        footer_actions(ui, hint, {{"{Cross}: change", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
     }
 
     // --- the Tyres page (ours): tire wear, controlled tires, the wear rate -------------------------------------------------
@@ -1779,6 +2012,10 @@ private:
                    : custom_.opponent_cars == kOcTheme      ? "Every opponent races a car of your car's theme" + class_note()
                    : custom_.opponent_cars == kOcClassTheme ? "Every opponent races a car of your car's class and theme" + class_note()
                                                             : "Every opponent races your car's model";
+        if (row.kind == CRow::Classes)
+            return multiclass_on() ? "A multiclass race: your position and gaps count your class only"
+                                   : "One class, or up to four in one race ({Cross})";
+        if (row.kind == CRow::Opponents && multiclass_on()) return "Multiclass: each class's opponents are cars of that class";
         if (row.kind == CRow::Balance)
             return custom_.bop ? "Ballast and power limits bring each class's cars level"
                                : "Every car as built: no ballast or power limits";
@@ -1827,8 +2064,12 @@ private:
             case CRow::Laps: label = "Laps", value = std::to_string(custom_.laps); break;
             case CRow::Gearbox: label = "Transmission", value = custom_.manual ? "Manual" : "Automatic"; break;
             case CRow::Order: label = "Grid order", value = custom_.fastest_first ? "Fastest first" : "As listed"; break;
-            case CRow::Opponents: label = "Opponents vehicle", value = kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]; break;
+            case CRow::Opponents:
+                label = "Opponents vehicle";
+                value = multiclass_on() ? "By class" : kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)];
+                break;
             case CRow::Balance: label = "Balance (BoP)", value = custom_.bop ? "On" : "Off"; break;
+            case CRow::Classes: label = "Classes", value = classes_summary(); break;
             case CRow::TimeOfDay:
                 label = "Time of day";
                 value = custom_.tod == 0 && custom_.tod_speed > 0 ? "Midday" : race::TimeOfDay::time_name(custom_.tod);
@@ -1900,6 +2141,8 @@ private:
         rq.tire_wear = dirt_course(custom_.course) ? -1 : custom_.tire_wear ? 1 : 0; // (ours)
         rq.qualifying = custom_.qualifying && !dirt_course(custom_.course);
         rq.bop = custom_.bop; // (Race Edition)
+        if (multiclass_on()) rq.classes = multiclass_order(app);
+        if (multiclass_on()) LOG_INFO("Quick race: multiclass, %s", classes_summary().c_str());
         // Ours: the tires. Without wear, or with Controlled tires, every car on its arcade set (road or racing, as the car
         // is; dirt courses keep the cars' dirt tires). Free choice: the plans estimated for the race under its wear rate
         // (race::WearMode): each opponent on the one its driver's strategy leaning takes (most the best; some a close
@@ -2093,12 +2336,24 @@ private:
             for (size_t k = 0; k < s.grid.size(); ++k) grid_.set_place(int(k), s.grid[k]);
         }
         custom_defaults(app);
+        if (!s.classes.empty()) {
+            custom_.multiclass = s.classes != "off";
+            custom_.more_classes = {};
+            size_t at = 0;
+            for (int k = 0; k < 3 && custom_.multiclass && at <= s.classes.size(); ++k) {
+                const size_t e = std::min(s.classes.find('+', at), s.classes.size());
+                custom_.more_classes[size_t(k)] = s.classes.substr(at, e - at);
+                at = e + 1;
+            }
+            apply_opponent_cars(app);
+        }
         if (s.ocars >= 0) {
             custom_.opponent_cars = std::clamp(s.ocars, 0, kOcCount - 1);
             apply_opponent_cars(app);
         }
         if (!s.save.empty()) save_race(app, s.save);
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
+        if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
         if (s.start) start_custom(app);
     }
 
@@ -2136,6 +2391,9 @@ private:
         int wear_mode = 0; // (ours: race::WearMode)
         int opponent_cars = 0; // (ours: Opponents vehicle, kOpponentCarKeys: any car, the player's car's class, theme, both, model)
         bool bop = true;       // (Race Edition: each car's balance of performance in its class, game/race_classes.h)
+        // (Race Edition: a multiclass race, race/multiclass.h: the player's car's class and up to three more)
+        bool multiclass = false;
+        std::array<std::string, 3> more_classes{};
     };
     // Race Edition: class and theme are the cars' Race Edition flags (game/race_classes.h); a car without them (a mod car
     // without a class) goes by GT3's class letter for Same class, and by Any for Same theme.

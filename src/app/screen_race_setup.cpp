@@ -819,6 +819,7 @@ bool RaceScreen::build_vehicle(App& app) {
         cfg.exact = std::move(o);
         std::string err;
         field_ = RaceField::create(*track_, db_, cfg, &err);
+        if (field_) setup_multiclass(*field_); // (Race Edition)
         if (!field_) {
             if (replaying_) {
                 LOG_ERROR("Replay: the recorded race cannot be built (%s)", err.c_str());

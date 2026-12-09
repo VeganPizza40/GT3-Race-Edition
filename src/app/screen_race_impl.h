@@ -27,6 +27,7 @@
 #include "game/gt_save.h"
 #include "sim/engine_condition.h"
 #include "game/data/car_database.h"
+#include "race/multiclass.h"
 #include "race/backend.h"
 #include "race/camera_rig.h"
 #include "race/controls.h"
@@ -1431,6 +1432,18 @@ private:
     // of the visit (kept across retries).
     std::array<EventDisplay, 2> event_display_{};
     PassingOrder passing_;
+    // Race Edition's multiclass races (race/multiclass.h, screen_race_multiclass.cpp): the request's classes, each
+    // entry's class, the race gaps per class, and qualifying's class poles (kept for the visit, as the session best).
+    std::vector<std::string> race_classes_;
+    race::Multiclass multiclass_;
+    std::array<PassingOrder, race::Multiclass::kMaxClasses> class_passing_{};
+    race::ClassPoles class_poles_;
+    std::vector<long long> class_gaps_; // qualifying: the player's gaps to its class's pole lap this tick, in order
+    void setup_multiclass(const RaceField& f);
+    // The cars in race order (Standing::car); in qualifying by best lap.
+    std::vector<int> class_order(const RaceField& f, bool practice) const;
+    void multiclass_hud(HudData& d, const RaceField& f, bool practice, int car) const;
+    void multiclass_practice_step(const RaceField& f);
     BestLapSplits best_splits_;
     std::vector<std::string> pending_info_; // this tick's "Pitting in..." messages
     std::array<int, 2> event_icon_car_{-1, -1}; // the gap's car picture per half (set by hud_data)

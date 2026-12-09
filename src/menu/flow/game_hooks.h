@@ -96,6 +96,9 @@ struct GameRequest {
     std::vector<std::string> opponent_skills;
     bool no_rubber_band = false;
     int tire_wear = -1;   // ours, Quick race's custom race: -1 the event's, 0 off, 1 on (race::FieldConfig::tire_wear)
+    // Race Edition, Quick race's custom race: a multiclass race's class keys (game/race_classes.h) in grid order, the
+    // fastest first (2..4; empty: one class). The HUD's position and gaps count the player's class (race/multiclass.h).
+    std::vector<std::string> classes;
     bool bop = false;        // Race Edition, Quick race's custom race: each car's balance of performance (game/race_classes.h)
     bool qualifying = false; // ours, Quick race's custom race: GT mode's pre-race menu first, with its QUALIFY practice
     // Ours, Quick race's custom race with tire wear: the player's tire set (a tire type, game::tire_type_name; -1 the car's

@@ -662,7 +662,9 @@ HudData RaceScreen::hud_data(int player) {
     // Record Lap / P.P. / Fastest: the session's fastest lap driven (every car's in races, the
     // player's in solo runs; dashes until the first lap, kept across retries).
     // (Free practice: every car's allowed laps, race info + 0x8BC, which the exact core keeps.)
-    d.session_best = field_ ? (session_best_ms_ >= 0 ? double(session_best_ms_) / 1000.0 : -1)
+    const long long class_pole = free_run_ && multiclass_.active() ? class_poles_.pole_lap(multiclass_.of_car(-1)) : -2;
+    d.session_best = class_pole > -2 ? (class_pole >= 0 ? double(class_pole) / 1000.0 : -1) // (Race Edition: the class's pole)
+                     : field_ ? (session_best_ms_ >= 0 ? double(session_best_ms_) / 1000.0 : -1)
                      : free_run_ ? (exact_session_[4] != race::kPracticeNoTime ? double(exact_session_[4]) / 1000.0 : -1)
                                  : (best_splits_.best_lap() >= 0 ? double(best_splits_.best_lap()) / 1000.0 : -1);
     d.pole_icon = d.mode == HudMode::FreePractice && practice_pole_car_ != kNoPoleCar; // the P.P. car's picture
@@ -675,6 +677,7 @@ HudData RaceScreen::hud_data(int player) {
         d.cars = field_->opponents() + 1 + (field_->has_second() ? 1 : 0);
         if (p2) d.position = finished2_ ? finish_position2_ : field_->second_position();
         else d.position = finished_ ? finish_position_ : field_->player_position();
+        multiclass_hud(d, *field_, false, p2 ? -2 : -1);
         // 3, 2, 1 over the last 3 s of the hold (GT3 holds 10 s), START for 1 s after the
         // signal (rolling start: when the computer hands the car over).
         double rt = field_->race_time(), go = rolling_ ? kRollingAutoDrive : 0.0;
@@ -691,6 +694,7 @@ HudData RaceScreen::hud_data(int player) {
         if (const RaceField* f = exact_field(); f && f->opponents() > 0) {
             d.cars = f->opponents() + 1;
             d.position = f->player_position();
+            multiclass_hud(d, *f, true, -1);
         }
     // Pit lane (the race's AI drives the car: driver kinds 2-4) / flying start run-up: AUTO DRIVE; pit-in pop-up; tyre
     // gauge when wear is on.

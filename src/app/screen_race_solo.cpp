@@ -78,6 +78,7 @@ bool RaceScreen::build_exact_solo(App& app) {
     cfg.exact = std::move(o);
     std::string err;
     solo_field_ = RaceField::create(*track_, db_, cfg, &err);
+    if (solo_field_) setup_multiclass(*solo_field_); // (Race Edition)
     if (!solo_field_) {
         if (replaying_ || demo_) {
             LOG_ERROR("Replay: the recorded run cannot be built (%s)", err.c_str());
@@ -124,7 +125,8 @@ void RaceScreen::exact_solo_step() {
         }
         for (const sim::exact::RaceEvent& e : r->events()) {
             if (e.type != 18) continue;
-            if (e.value == 2) {
+            if (e.value == 2 && multiclass_.active()) { // (Race Edition: the class poles instead, multiclass_practice_step)
+            } else if (e.value == 2) {
                 practice_pole_car_ = e.car - 1;
                 const std::string name = e.car == 0 ? car_.name : car_display_name(solo_field_->opponent_label(e.car - 1));
                 const std::string fmt = race_text("RACEDISPLAY_PolePosition", "%s in pole position", true);
@@ -134,6 +136,7 @@ void RaceScreen::exact_solo_step() {
                 post_info(race_text("RACEDISPLAY_StartQualify", "Start qualifying", true));
             }
         }
+        multiclass_practice_step(*solo_field_);
         for (const sim::exact::PitEvent& p : r->pit_events())
             if (p.type == 6 && p.car == 0) practice_pit_exit_ = true;
     }

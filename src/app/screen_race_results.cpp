@@ -31,6 +31,8 @@ std::vector<ResultRow> RaceScreen::result_rows(bool full_names) const {
     std::vector<RaceField::Standing> st = field_->standings();
     if (st.empty()) return rows;
     const RaceField::Standing& w = st[0];
+    std::vector<int> order;
+    for (const RaceField::Standing& s : st) order.push_back(s.car);
     for (size_t i = 0; i < st.size(); ++i) {
         const RaceField::Standing& c = st[i];
         ResultRow r;
@@ -40,6 +42,9 @@ std::vector<ResultRow> RaceScreen::result_rows(bool full_names) const {
             // (a player's name is UTF-8; a CPU car is named by its car)
             r.name = text::encode_game_text(text::utf8_decode(net_.names[size_t(c.car)]), hud_.fonts().jis());
         else r.name = car_display_name(field_->opponent_label(c.car), full_names);
+        if (multiclass_.active()) // (Race Edition: the car's class and its place in it)
+            if (const int cls = multiclass_.of_car(c.car); cls >= 0)
+                r.name = multiclass_.name(cls) + " P" + std::to_string(multiclass_.class_place(order, c.car)) + "  " + r.name;
         r.time = result_time_text(i == 0, c.finished, c.time, w.time, std::max(0, w.laps - c.laps));
         r.player = c.car == -1 && !two_player_;
         r.car = c.car;

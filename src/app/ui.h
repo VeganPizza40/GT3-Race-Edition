@@ -105,6 +105,10 @@ public:
     void text_center_in(float x, float w, float y, std::string_view s, Color c = colors::kText);
     // Title type (Barlow Condensed) with capitals in y .. y + kChar * scale.
     void text_big(float x, float y, std::string_view s, int scale, Color c = colors::kText);
+    // Text in face `f` at `em` units per em with its baseline at `baseline`, through `t` (null:
+    // none). False when the embedded fonts are unavailable (nothing is drawn).
+    bool text_face(FontFace f, float em, float x, float baseline, std::string_view s, Color c,
+                   const TextTransform* t = nullptr);
     // Fixed-pitch text (hex dumps, tables): each character centred in a
     // kMonoCell-wide cell.
     static constexpr float kMonoCell = 7;

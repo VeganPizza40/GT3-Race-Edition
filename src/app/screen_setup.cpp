@@ -495,7 +495,10 @@ private:
 } // namespace
 
 std::unique_ptr<Screen> make_setup_screen() { return std::make_unique<SetupScreen>(); }
-std::unique_ptr<Screen> make_hub_screen() { return std::make_unique<HubScreen>(false); }
+std::unique_ptr<Screen> make_hub_screen() {
+    if (edition::kSportHome) return make_sport_home_screen();
+    return std::make_unique<HubScreen>(false);
+}
 std::unique_ptr<Screen> make_developer_screen() { return std::make_unique<HubScreen>(true); }
 
 std::vector<ScreenEntry>& screen_registry() {

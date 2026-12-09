@@ -403,6 +403,11 @@ std::unique_ptr<Screen> make_hub_screen();       // home menu under the game
 std::unique_ptr<Screen> make_developer_screen(); // Developer options (tools)
 std::unique_ptr<Screen> make_browser_screen(const std::string& open_path = "");
 std::unique_ptr<Screen> make_jukebox_screen();
+// Quick race opened on a request in GT3R_QUICKRACE's form: "race=<saved name>", "page=custom" (the last
+// custom race), "champ=<section>" or "champ=new"; ",start" starts it (a championship's next round).
+std::unique_ptr<Screen> make_quick_race_screen(const std::string& request);
+// Race Edition's home menu (app/screen_sport_home.cpp): replaces the hub.
+std::unique_ptr<Screen> make_sport_home_screen();
 std::unique_ptr<Screen> make_mods_screen();
 std::unique_ptr<Screen> make_new_livery_screen(); // a livery template for a car, into a mod (app/screen_new_livery.cpp)
 // Settings; `tab` picks the first page shown (SettingsTab order: 0 General .. 7 Disc & saves).

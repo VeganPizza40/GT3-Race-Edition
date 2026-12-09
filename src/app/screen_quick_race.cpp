@@ -138,9 +138,10 @@ struct Script {
     std::vector<OpponentGrid::Car> grid;
 };
 
-Script read_script() {
+// `text`: the home menu's request (make_quick_race_screen), else GT3R_QUICKRACE.
+Script read_script(const char* text = nullptr) {
     Script s;
-    const char* env = SDL_getenv("GT3R_QUICKRACE");
+    const char* env = text ? text : SDL_getenv("GT3R_QUICKRACE");
     if (!env) return s;
     s.have = true;
     std::string all = env;
@@ -215,6 +216,8 @@ std::string lap_time(double s) {
 class QuickRaceScreen : public Screen {
 public:
     QuickRaceScreen() : script_(read_script()) {}
+    // Opened from the home menu on one race or championship (a GT3R_QUICKRACE-style request).
+    explicit QuickRaceScreen(const std::string& request) : script_(read_script(request.c_str())) {}
 
     void update(App& app, double) override {
         if (!init_) init(app);
@@ -2945,6 +2948,7 @@ private:
         script_.have = false;
         if (!error_.empty()) return;
         if (has_custom_ && !s.champ.empty()) { // (tests: a championship's page; with start, its next round)
+            if (s.champ == "new") s.champ = new_champ(app); // (the home menu's New championship)
             read_champs(app);
             for (const ChampEntry& e : std::vector<ChampEntry>(champs_))
                 if (e.c.name == s.champ || e.section == s.champ) open_champ(app, e.section);
@@ -3103,6 +3107,10 @@ private:
 };
 
 } // namespace
+
+std::unique_ptr<Screen> make_quick_race_screen(const std::string& request) {
+    return std::make_unique<QuickRaceScreen>(request);
+}
 
 GT3R_REGISTER_PLAYER_SCREEN(quick_race, "quickrace", "Quick race",
                             "Your own custom race, or any event of the game with any car: nothing to unlock.",

@@ -104,6 +104,16 @@ void Ui::text(float x, float y, std::string_view raw, Color c) {
     SDL_RenderDebugText(r_, x, y, str.c_str());
 }
 
+bool Ui::text_face(FontFace f, float em, float x, float baseline, std::string_view raw, Color c, const TextTransform* t) {
+    if (!font_) return false;
+    std::string e;
+    const std::string_view s = expanded(raw, e);
+    font_->set_transform(t);
+    const bool ok = font_->draw(f, em, x, baseline, s, to_f(c));
+    font_->set_transform(nullptr);
+    return ok;
+}
+
 void Ui::text_mono(float x, float y, std::string_view raw, Color c) {
     if (!font_) return text(x, y, raw, c);
     std::string e;

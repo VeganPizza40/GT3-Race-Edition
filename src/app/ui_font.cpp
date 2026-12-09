@@ -518,10 +518,15 @@ bool UiFontRenderer::draw(FontFace which, float em, float x, float baseline, std
             const float u0 = float(gl.x) * iw, v0 = float(gl.y) * ih;
             const float u1 = float(gl.x + gl.w) * iw, v1 = float(gl.y + gl.h) * ih;
             const int b = int(verts.size());
-            verts.push_back({{x0, y0}, col, {u0, v0}});
-            verts.push_back({{x1, y0}, col, {u1, v0}});
-            verts.push_back({{x1, y1}, col, {u1, v1}});
-            verts.push_back({{x0, y1}, col, {u0, v1}});
+            auto at = [&](float vx, float vy) -> SDL_FPoint {
+                if (!xf_on_) return {vx, vy};
+                const float dx = vx - xf_.px, dy = vy - xf_.py;
+                return {xf_.px + xf_.a * dx + xf_.b * dy, xf_.py + xf_.c * dx + xf_.d * dy};
+            };
+            verts.push_back({at(x0, y0), col, {u0, v0}});
+            verts.push_back({at(x1, y0), col, {u1, v0}});
+            verts.push_back({at(x1, y1), col, {u1, v1}});
+            verts.push_back({at(x0, y1), col, {u0, v1}});
             for (int q : {0, 1, 2, 0, 2, 3}) idx.push_back(b + q);
         }
         if (!verts.empty()) SDL_RenderGeometry(r, a.tex, verts.data(), int(verts.size()), idx.data(), int(idx.size()));

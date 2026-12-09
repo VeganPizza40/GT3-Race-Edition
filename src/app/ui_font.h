@@ -62,6 +62,13 @@ float cap_height(FontFace f, float em);
 
 } // namespace ui_font
 
+// A 2D transform for drawn text (render units): each glyph corner p becomes
+// pivot + [a b; c d] (p - pivot). Slanted (b < 0 leans right) and rotated type for the home menu.
+struct TextTransform {
+    float a = 1, b = 0, c = 0, d = 1;
+    float px = 0, py = 0;
+};
+
 class UiFontRenderer {
 public:
     explicit UiFontRenderer(SDL_Renderer* r);
@@ -72,10 +79,14 @@ public:
     // Draws `s` with its left edge at x and baseline at `baseline` (render
     // coordinates). Returns false if the font is unavailable.
     bool draw(FontFace f, float em, float x, float baseline, std::string_view s, SDL_FColor c);
+    // Text drawn from now on goes through `t` (null: none).
+    void set_transform(const TextTransform* t) { xf_on_ = t != nullptr; if (t) xf_ = *t; }
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    TextTransform xf_;
+    bool xf_on_ = false;
 };
 
 } // namespace gt3r

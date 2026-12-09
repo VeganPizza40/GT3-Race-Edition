@@ -10,11 +10,14 @@
 
 namespace gt3r::edition {
 
-inline constexpr const char* kName = "Gran Turismo 3: Race Edition"; // working name (private builds)
+inline constexpr const char* kName = "Gran Turismo 3: Sport"; // working name (private builds); was "Race Edition"
 inline constexpr const char* kDataFolder = "GT3RaceEdition";        // SDL_GetPrefPath's org and app
 inline constexpr const char* kBundleId = "io.github.veganpizza40.gt3raceedition";
 inline constexpr bool kUpdateCheck = false;
-inline constexpr const char* kTitleBar = "GT3 RACE EDITION"; // the home menu's title bar
+inline constexpr const char* kTitleBar = "GT3 SPORT"; // the old home menu's title bar (Developer options)
+// The home menu is our own (app/screen_sport_home.cpp: tabs Race, Championship, Time Trial, Track Day, Settings,
+// Extras over a scene), not GT3 Revisited's grid of screens.
+inline constexpr bool kSportHome = true;
 
 // Race Edition is a race game only: it opens on the home menu (no opening movie, no GT3 title menu),
 // and these home-menu screens of GT3 Revisited are left off it. Their code stays (GT3 Revisited's

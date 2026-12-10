@@ -91,6 +91,7 @@ public:
     struct AnimationState {
         std::vector<ClutPlayer> cluts;
         std::vector<gtm1::AnimatedNodes::State> nodes;
+        std::vector<gtm1::MovingParts::State> parts;
     };
     AnimationState animation_state() const;
     void set_animation_state(const AnimationState& s);
@@ -99,10 +100,11 @@ private:
     // Moving nodes, rebuilt every frame into a model sharing `textures`' textures.
     struct Moving {
         std::vector<gtm1::AnimatedNodes> nodes;
+        std::vector<gtm1::MovingParts> parts; // a glTF scenery's (a GT4 course's flags, banners, signs and people)
         std::unique_ptr<render::GpuModel> gpu;
     };
     void set_moving(Moving& m, render::GpuContext& ctx, const render::GpuModel* textures,
-                    std::vector<gtm1::AnimatedNodes>&& nodes);
+                    std::vector<gtm1::AnimatedNodes>&& nodes, std::vector<gtm1::MovingParts>&& parts = {});
 
     ClutAnimations cluts_;
     Moving scenery_moving_, backdrop_moving_;

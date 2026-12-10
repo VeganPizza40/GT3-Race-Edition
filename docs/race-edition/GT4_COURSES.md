@@ -75,10 +75,22 @@ disc ships: every course is built on the player's machine from their own discs.
    "Color animations") go into each part's .glb with the shared layout (docs/formats/gltf.md "Color animations"), and
    the course reader (`load_glb` with `GlbOptions::clut_sets`) gives them back on the textures as it numbers them, so
    `CourseScene` plays them as it plays a GT3 course's. Tsukuba's start signal (2 animations), Hong Kong 11, New York 8,
-   Seoul 7, Opera Paris 1, Côte d'Azur 15, Motegi, Infineon and Autumn Ring one set each. Not carried yet: the animated
-   models (scripts: Tsukuba's flags, Seoul's turning sign, the people of the loose-surface courses) and Seoul's
-   aeroplanes in the sky.
-   Converter version 10.
+   Seoul 7, Opera Paris 1, Côte d'Azur 15, Motegi, Infineon and Autumn Ring one set each. Converter version 10.
+8. **Animated models (converter version 12).** GT4's flags, banners, turning signs and people are models whose draw
+   programs take a key shape, a blend weight or a turn from registers the set's scripts set every frame. The converter
+   plays them with GT4 Revisited's player (`src/gt4r/race/animated_models.*` and `formats/model/model_script.*`, copied;
+   ours: no cars, a thread-local random generator) in `src/gt4r/race/animated_bake.cpp`: 40 s at 60 frames a second
+   with no car near, each model's loop found (the shift after which its poses come closest again), and the loop kept
+   as a GT3 moving part, a wave (animator type 7) of 8-32 poses each morphing into the next. A model with no loop in 20 s
+   keeps the last 20 s played, its last pose morphing into its first; one whose pose never changes is kept as that
+   pose. They go into the race view's .glb as a layer of their own, "animated" (its model holds only their pictures),
+   and leave the still scenery; `build_course_model(..., moving_parts)` reads the layer with the exact reader
+   (`load_glb_model`) and `CourseScene` plays the parts with the scenery's moving nodes (restart, photo mode's state).
+   Seoul: the turning sign (12.5 s a turn) and 13 banners; New York 81 (flags, banners, flag-wavers); Aria 63 flag-wavers
+   and 136 standing people; Amalfi 8 and 156; Autumn Ring 35, Tsukuba 19, Hong Kong 7, Suzuka 3, Motegi 3. The files
+   grow 25 MB in all (New York 11.6 -> 23.1 MB); New York loads 0.14 s slower.
+   Not carried: what the people do as cars pass (they ask the scripts for the nearest car: here none is ever near, so
+   they keep their idle poses), and Seoul's aeroplane in the sky (the sky's own set, no loop within 20 s).
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

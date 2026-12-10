@@ -133,7 +133,8 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
     o.course_line = false; // its own model, below
     std::vector<gtm1::ClutSet> scenery_cluts, backdrop_cluts, env_cluts;
     std::vector<gtm1::AnimatedNodes> scenery_nodes, backdrop_nodes;
-    scene::Model scenery = course::build_course_model(data, o, name, &scenery_cluts, &scenery_nodes);
+    std::vector<gtm1::MovingParts> scenery_parts;
+    scene::Model scenery = course::build_course_model(data, o, name, &scenery_cluts, &scenery_nodes, nullptr, &scenery_parts);
     log_bounds("scenery", scenery);
     for (const scene::Mesh& m : scenery.meshes)
         for (const scene::Primitive& p : m.primitives) stats_.triangles += p.index_count / 3;
@@ -142,7 +143,7 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
     // (The course models keep their geometry: GT3 clips at the guard band, DrawItem::guard_band.)
     scenery_ = std::make_unique<render::GpuModel>(ctx, scenery, true);
     cluts_.add(scenery_.get(), std::move(scenery_cluts));
-    set_moving(scenery_moving_, ctx, scenery_.get(), std::move(scenery_nodes));
+    set_moving(scenery_moving_, ctx, scenery_.get(), std::move(scenery_nodes), std::move(scenery_parts));
     {
         // What a car's sides reflect: the scenery's mean colour (texel x pre-lit vertex colour).
         double acc[3] = {}, n = 0;
@@ -247,20 +248,24 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
 }
 
 void CourseScene::set_moving(Moving& m, render::GpuContext& ctx, const render::GpuModel* textures,
-                             std::vector<gtm1::AnimatedNodes>&& nodes) {
-    if (!textures || nodes.empty()) return;
+                             std::vector<gtm1::AnimatedNodes>&& nodes, std::vector<gtm1::MovingParts>&& parts) {
+    if (!textures || (nodes.empty() && parts.empty())) return;
     m.nodes = std::move(nodes);
+    m.parts = std::move(parts);
     m.gpu = std::make_unique<render::GpuModel>(ctx, *textures);
     m.gpu->keep_geometry();
-    size_t n = 0, parts = 0;
-    for (const gtm1::AnimatedNodes& a : m.nodes) n += a.nodes().size(), parts += a.part_count();
-    LOG_INFO("Course: %zu moving nodes, %zu parts", n, parts);
+    size_t n = 0, count = 0, models = 0;
+    for (const gtm1::AnimatedNodes& a : m.nodes) n += a.nodes().size(), count += a.part_count();
+    for (const gtm1::MovingParts& p : m.parts) models += p.nodes.size();
+    if (!m.nodes.empty()) LOG_INFO("Course: %zu moving nodes, %zu parts", n, count);
+    if (models) LOG_INFO("Course: %zu animated models", models);
 }
 
 void CourseScene::restart_animations(float countdown) {
     cluts_.restart(countdown);
     for (Moving* m : {&scenery_moving_, &backdrop_moving_})
         for (gtm1::AnimatedNodes& a : m->nodes) a.reset();
+    for (gtm1::MovingParts& p : scenery_moving_.parts) p.reset();
     moving_changed_ = true;
 }
 
@@ -269,6 +274,7 @@ void CourseScene::animate(float seconds, bool parts) {
     if (!parts) return;
     for (Moving* m : {&scenery_moving_, &backdrop_moving_})
         for (gtm1::AnimatedNodes& a : m->nodes) a.update(seconds);
+    for (gtm1::MovingParts& p : scenery_moving_.parts) p.update(seconds);
     moving_changed_ = moving_changed_ || seconds != 0;
 }
 
@@ -277,6 +283,7 @@ CourseScene::AnimationState CourseScene::animation_state() const {
     s.cluts = cluts_.state();
     for (const Moving* m : {&scenery_moving_, &backdrop_moving_})
         for (const gtm1::AnimatedNodes& a : m->nodes) s.nodes.push_back(a.state());
+    for (const gtm1::MovingParts& p : scenery_moving_.parts) s.parts.push_back(p.state());
     return s;
 }
 
@@ -286,6 +293,7 @@ void CourseScene::set_animation_state(const AnimationState& s) {
     for (Moving* m : {&scenery_moving_, &backdrop_moving_})
         for (gtm1::AnimatedNodes& a : m->nodes)
             if (i < s.nodes.size()) a.set_state(s.nodes[i++]);
+    for (size_t k = 0; k < scenery_moving_.parts.size() && k < s.parts.size(); ++k) scenery_moving_.parts[k].set_state(s.parts[k]);
     moving_changed_ = true; // (the moving nodes' geometry built again at the next upload)
 }
 
@@ -300,6 +308,8 @@ void CourseScene::upload_animations() {
             std::vector<scene::Mesh> part = a.meshes();
             for (scene::Mesh& mesh : part) meshes.push_back(std::move(mesh));
         }
+        for (const gtm1::MovingParts& p : m->parts)
+            for (scene::Mesh& mesh : p.meshes()) meshes.push_back(std::move(mesh));
         m->gpu->update_geometry(meshes);
     }
 }

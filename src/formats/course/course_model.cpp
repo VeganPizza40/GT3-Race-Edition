@@ -4,6 +4,7 @@
 #include "formats/model/gltf.h"
 #include "formats/model/gtm1.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -33,6 +34,18 @@ void append_model(scene::Model& dst, scene::Model&& src) {
 }
 
 namespace {
+
+// Whether a .glb has a layer `name`: its JSON names it (a cheap look first: most files have no such layer), and so
+// does the list of its layers.
+bool glb_has_layer(ByteSpan glb, const std::string& name) {
+    if (glb.size() < 20) return false;
+    const size_t len = std::min<size_t>(rd32(glb, 12), glb.size() - 20);
+    const std::string quoted = "\"" + name + "\"";
+    const auto json = glb.subspan(20, len);
+    if (std::search(json.begin(), json.end(), quoted.begin(), quoted.end()) == json.end()) return false;
+    const std::vector<std::string> layers = glb_layers(glb);
+    return std::find(layers.begin(), layers.end(), name) != layers.end();
+}
 
 scene::Model gtm1_model(ByteSpan block, const CourseModelOptions& opt, const std::string& name,
                         std::vector<gtm1::ClutSet>* clut_sets, gtm1::AnimatedNodes* animated,
@@ -129,7 +142,7 @@ scene::Mesh make_ribbon(const std::vector<Vec3>& pts, float width, u32 color, fl
 
 scene::Model build_course_model(ByteSpan data, const CourseModelOptions& opt, const std::string& name,
                                 std::vector<gtm1::ClutSet>* clut_sets, std::vector<gtm1::AnimatedNodes>* animated,
-                                std::vector<gtm1::PacketRecipe>* recipes) {
+                                std::vector<gtm1::PacketRecipe>* recipes, std::vector<gtm1::MovingParts>* moving_parts) {
     CourseFile file = CourseFile::parse(data);
     scene::Model model;
     model.name = name;
@@ -144,6 +157,15 @@ scene::Model build_course_model(ByteSpan data, const CourseModelOptions& opt, co
             const int base = int(model.textures.size());
             append_model(model, load_glb(s, go, label));
             for (gtm1::ClutSet& c : sets) c.first += base, clut_sets->push_back(std::move(c));
+            if (moving_parts && glb_has_layer(s, "animated")) {
+                gtm1::MovingParts mp;
+                scene::Model holder = load_glb_model(s, "animated", 4096, nullptr, &mp);
+                if (!mp.empty()) {
+                    mp.rebase_textures(int(model.textures.size()));
+                    for (scene::Texture& t : holder.textures) model.textures.push_back(std::move(t));
+                    moving_parts->push_back(std::move(mp));
+                }
+            }
             return;
         }
         if (s.empty() || !gtm1::Gtm1::is_gtm1(s)) return;

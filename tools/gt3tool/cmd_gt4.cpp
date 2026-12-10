@@ -7,6 +7,7 @@
 
 #include "base/file.h"
 #include "formats/model/gltf_export.h"
+#include "formats/model/gtm1.h"
 #include "gt4/course_import.h"
 #include "gt4/gt4_courses.h"
 #include "gt4r/disc/disc.h"
@@ -145,9 +146,33 @@ int gt4_course(Disc& gt3, const Args& a) {
     const Bytes f = gt3r::gt4::import_course(disc->volume(), a[1], donor, opt, &st);
     if (!save(a[2], f)) return 1;
     std::printf("%s: %zu bytes; lap %.1f m, %zu triangles (%zu holes filled), %zu segments, %zu wall points (%zu loops dropped), "
-                "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), scenery %zu meshes in %zu bytes, %zu color animation sets\n",
+                "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), scenery %zu meshes in %zu bytes, %zu color animation sets, %zu animated models\n",
                 a[2].c_str(), f.size(), double(st.lap), st.triangles, st.holes_filled, st.segments, st.walls, st.wall_loops_dropped,
-                st.checkpoints, st.gates_crossed, st.line_points, st.line_points_off_road, st.scenery_meshes, st.glb_bytes, st.color_sets);
+                st.checkpoints, st.gates_crossed, st.line_points, st.line_points_off_road, st.scenery_meshes, st.glb_bytes, st.color_sets, st.animated_models);
+    return 0;
+}
+
+// gt4-anim: what the course converter makes of a GT4 course's animated models (race/animated_bake.h).
+int gt4_anim(Disc&, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    const Volume::Entry* crs = disc->volume().find("crs/" + a[1]);
+    if (!crs) return std::printf("no crs/%s on the disc\n", a[1].c_str()), 1;
+    const Bytes data = disc->volume().read(*crs);
+    namespace gc = gt4r::course;
+    for (int part = 0; part < 3; ++part) {
+        gc::ModelOptions o;
+        o.world = o.after = part == 0;
+        o.far = part == 1;
+        o.sky = part == 2;
+        o.textures = false;
+        gtm1::MovingParts parts;
+        std::string report;
+        std::vector<scene::Texture> textures;
+        o.animated = &parts, o.animated_report = &report, o.animated_textures = &textures;
+        const scene::Model m = gc::build_course_model(data, o, "x");
+        std::printf("== %s: %zu moving models, %zu animators\n%s", part == 0 ? "scenery" : part == 1 ? "backdrop" : "sky",
+                    parts.nodes.size(), parts.animators.size(), report.c_str());
+    }
     return 0;
 }
 
@@ -180,6 +205,8 @@ int gt4_file(Disc&, const Args& a) {
 GT3TOOL_COMMAND(gt4_file, "gt4-file", "<gt4 disc> <vol path> <out>", "a file of the Gran Turismo 4 disc's volume", 3, gt4_file);
 
 GT3TOOL_COMMAND(gt4_pic, "gt4-pic", "<gt4 disc> <vol path> <out.png>", "a Gran Turismo 4 disc picture as PNG", 3, gt4_pic);
+
+GT3TOOL_COMMAND(gt4_anim, "gt4-anim", "<gt4 disc> <course>", "a Gran Turismo 4 course's animated models as the converter plays them", 2, gt4_anim);
 
 GT3TOOL_COMMAND(gt4_ls, "gt4-ls", "<gt4 disc> [text]", "list the Gran Turismo 4 disc's files (whose path contains text)", 1, gt4_ls);
 

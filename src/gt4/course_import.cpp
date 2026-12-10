@@ -1014,6 +1014,12 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             o.world = o.after = o.far = o.sky = false;
             p.set(o);
             std::vector<gtm1::ClutSet> cluts; // its color animations: flashing lights, signs, the start lights
+            // The race view's animated models (flags, banners, turning signs, people): played here, kept as moving parts
+            // in a layer of their own, "animated", whose model holds their pictures (course_model.h).
+            gtm1::MovingParts animated;
+            scene::Model holder;
+            holder.name = "animated";
+            if (p.slot == 1) o.animated = &animated, o.animated_textures = &holder.textures;
             scene::Model m = gc::build_course_model(data, o, "scenery", &cluts);
             if (p.slot == 1) LOG_INFO("GT4 course %s: %d primitives drawn over others' surfaces", name.c_str(), mark_overlays(m));
             if (m.meshes.empty() && p.slot != 1) continue;
@@ -1022,7 +1028,13 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             GlbLayer layer{&m, "scenery"};
             if (!cluts.empty()) layer.clut_sets = &cluts;
             if (st) st->color_sets += cluts.size();
-            const std::vector<GlbLayer> layers{layer};
+            std::vector<GlbLayer> layers{layer};
+            if (!animated.empty()) {
+                GlbLayer a{&holder, "animated"};
+                a.moving = &animated;
+                layers.push_back(a);
+                if (st) st->animated_models += animated.nodes.size();
+            }
             models[p.slot] = export_glb_layers(layers, eo);
             if (st) st->scenery_meshes += m.meshes.size(), st->glb_bytes += models[p.slot].size();
         }

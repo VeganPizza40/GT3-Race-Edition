@@ -1,5 +1,6 @@
 #include "formats/model/gtm1.h"
 #include "gt4r/formats/course/course_file.h"
+#include "gt4r/race/animated_bake.h"
 
 #include "formats/course/course_model.h"
 #include "gt4r/formats/course/runway.h"
@@ -105,6 +106,23 @@ gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, co
         std::vector<gt3r::gtm1::ClutSet> sets;
         if (clut_sets) o.clut_sets = &sets;
         gt3r::scene::Model m = mdls::build_model(s, o, scene, label);
+        if (opt.animated && opt.animated_textures) {
+            std::vector<u32> baked;
+            race::BakeStats st;
+            gt3r::gtm1::MovingParts parts = race::bake_animated_models(s, color_scale, o, *opt.animated_textures, baked, &st);
+            std::erase_if(m.meshes, [&](const gt3r::scene::Mesh& mesh) {
+                return mesh.node >= 0 && std::binary_search(baked.begin(), baked.end(), u32(mesh.node));
+            });
+            // Into the one the caller gets: its animators after the others'.
+            const int first = int(opt.animated->animators.size());
+            for (gt3r::gtm1::MovingParts::Node& n : parts.nodes) {
+                for (gt3r::gtm1::MovingParts::Draw& d : n.draws)
+                    if (d.animator >= 0) d.animator += first;
+                opt.animated->nodes.push_back(std::move(n));
+            }
+            opt.animated->animators.insert(opt.animated->animators.end(), parts.animators.begin(), parts.animators.end());
+            if (opt.animated_report && !st.report.empty()) *opt.animated_report += std::string(label) + ":\n" + st.report;
+        }
         if (clut_sets)
             for (gt3r::gtm1::ClutSet& c : sets) c.first += int(model.textures.size()), clut_sets->push_back(std::move(c));
         for (gt3r::scene::Mesh& mesh : m.meshes) mesh.name = std::string(label) + "/" + mesh.name;

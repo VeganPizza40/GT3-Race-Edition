@@ -51,11 +51,14 @@ Course load_course(ByteSpan data);
 // receives the texture sets with CLUT animations, `first` indexing the merged model's textures.
 // `animated` (when given) receives each block's nodes the +0x3C animators move, left out of the
 // model (texture indices: the merged model's). `recipes` (when given) receives each primitive's native source
-// (scene::Primitive::recipe indexes it).
+// (scene::Primitive::recipe indexes it). `moving_parts` (when given) receives a glTF scenery's moving parts (its layer
+// "animated": a GT4 course's flags, banners, signs and people, gt4r/race/animated_bake.h), their textures appended to
+// the model's.
 scene::Model build_course_model(ByteSpan data, const CourseModelOptions& opt = {}, const std::string& name = {},
                                 std::vector<gtm1::ClutSet>* clut_sets = nullptr,
                                 std::vector<gtm1::AnimatedNodes>* animated = nullptr,
-                                std::vector<gtm1::PacketRecipe>* recipes = nullptr);
+                                std::vector<gtm1::PacketRecipe>* recipes = nullptr,
+                                std::vector<gtm1::MovingParts>* moving_parts = nullptr);
 
 // The licence course line (slot 27) on its own: a 0.4 m wide ribbon about 0.1 m above the
 // road along the test's section, untextured, pre-lit, coloured per dash (blue, grey, red and

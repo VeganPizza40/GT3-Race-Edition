@@ -10,6 +10,10 @@
 #include <vector>
 
 namespace gt3r::gtm1 {
+class MovingParts;
+}
+
+namespace gt3r::gtm1 {
 struct ClutSet;
 }
 
@@ -81,6 +85,12 @@ struct ModelOptions {
     bool road = false;        // the road's triangles by kind, its walls and start grid (runway.h)
     bool textures = true;
     int lod = 0;
+    // (ours) When given: the sets' animated models (race/animated_bake.h) are left out of the model and played into
+    // `animated`, their pictures appended to `animated_textures` (which the pieces' texture indices are into); and a
+    // line per model into `animated_report` when given.
+    gt3r::gtm1::MovingParts* animated = nullptr;
+    std::vector<gt3r::scene::Texture>* animated_textures = nullptr;
+    std::string* animated_report = nullptr;
 };
 // The factor the scenery's stored vertex colours are drawn with: Env0 +0x38 (2.0 on every course
 // seen; 1 when the block has none). Not yet compared with the original running.

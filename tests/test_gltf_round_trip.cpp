@@ -753,6 +753,80 @@ TEST(gltf_color_animations_course_reader) {
     CHECK(px && px->size() == 8);
 }
 
+// A GT4 course's animated models (gt4r/race/animated_bake.h): a wave of poses in a layer "animated" of the scenery's file,
+// whose model holds only their pictures. The course reader leaves the layer out; the exact reader plays it.
+TEST(gltf_course_animated_layer) {
+    auto quad = [](float x, float lift) {
+        scene::Mesh m;
+        m.name = "q";
+        for (int k = 0; k < 4; ++k) {
+            scene::Vertex v;
+            v.pos[0] = x + float(k % 2), v.pos[1] = lift * float(k / 2), v.pos[2] = float(k / 2);
+            v.uv[0] = float(k % 2), v.uv[1] = float(k / 2), v.normal[1] = 1;
+            v.color = 0xFF808080u;
+            m.vertices.push_back(v);
+        }
+        m.indices = {0, 1, 2, 1, 3, 2};
+        m.primitives.push_back({0, 6, 0, scene::kUnlit | scene::kDoubleSided});
+        return m;
+    };
+    auto picture = [](u32 c) {
+        scene::Texture t;
+        t.name = "p" + std::to_string(c & 0xFF);
+        t.width = t.height = 2, t.rgba = std::vector<u32>(4, c);
+        return t;
+    };
+    scene::Model sc;
+    sc.name = "scenery";
+    sc.textures.push_back(picture(0xFF0000FFu));
+    sc.meshes.push_back(quad(0, 0));
+    scene::Model holder;
+    holder.name = "animated";
+    holder.textures.push_back(picture(0xFF00FF00u));
+    gtm1::MovingParts mp;
+    gtm1::MovingParts::Animator a;
+    a.type = 7, a.speed = 0.5f;
+    mp.animators.push_back(a);
+    gtm1::MovingParts::Node n;
+    n.node = 12;
+    gtm1::MovingParts::Draw d;
+    d.animator = 0;
+    for (int k = 0; k < 4; ++k) {
+        const scene::Mesh from = quad(5, float(k)), to = quad(5, float((k + 1) % 4));
+        d.pieces.push_back({from.vertices, to.vertices, from.indices, from.primitives});
+    }
+    n.draws.push_back(d);
+    mp.nodes.push_back(n);
+    GlbExportOptions eo;
+    eo.passes = true;
+    GlbLayer animated{&holder, "animated"};
+    animated.moving = &mp;
+    const Bytes glb = export_glb_layers({{&sc, "scenery"}, animated}, eo);
+    CHECK(glb_layers(glb) == std::vector<std::string>({"scenery", "animated"}));
+    // the course reader: the scenery's quad alone
+    GlbOptions go;
+    go.course = true;
+    const scene::Model course = load_glb(glb, go);
+    size_t verts = 0;
+    for (const scene::Mesh& m : course.meshes) verts += m.vertices.size();
+    CHECK(verts == 4);
+    // the layer: its wave, its picture
+    gtm1::MovingParts back;
+    const scene::Model h = load_glb_model(glb, "animated", 4096, nullptr, &back);
+    CHECK(back.animators.size() == 1 && back.nodes.size() == 1);
+    if (back.nodes.size() != 1 || back.nodes[0].draws.size() != 1) return;
+    CHECK(back.animators[0].type == 7 && std::fabs(back.animators[0].speed - 0.5f) < 1e-6f);
+    CHECK(back.nodes[0].node == 12 && back.nodes[0].draws[0].pieces.size() == 4);
+    const int tex = back.nodes[0].draws[0].pieces[0].primitives.at(0).texture;
+    CHECK(tex >= 0 && size_t(tex) < h.textures.size() && h.textures[size_t(tex)].rgba == holder.textures[0].rgba);
+    // half way through the second pose (phase 0.375 after 0.75 s): lifted 1.5
+    back.reset();
+    back.update(0.75f);
+    const std::vector<scene::Mesh> now = back.meshes();
+    CHECK(now.size() == 1);
+    if (now.size() == 1) CHECK(std::fabs(now[0].vertices.at(3).pos[1] - 1.5f) < 1e-4f);
+}
+
 // A texture whose palette entries 1 and 2 an animation fades between two pairs of colors.
 TEST(gltf_color_animations_round_trip) {
     Tex1::ClutAnimation a;

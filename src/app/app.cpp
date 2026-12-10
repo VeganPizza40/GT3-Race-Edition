@@ -35,6 +35,7 @@
 #include "race/exact_setup.h"
 #include "race/replay_library.h"
 #include "render/video_settings.h"
+#include "gt4/gt4_courses.h"
 
 #include <algorithm>
 #include <cmath>
@@ -94,6 +95,11 @@ std::string absolute_disc_path(const std::string& path) {
 void SDLCALL on_dialog(void* user, const char* const* files, int) {
     auto* app = static_cast<App*>(user);
     if (files && files[0]) app->set_dialog_result(files[0]);
+}
+
+void SDLCALL on_gt4_dialog(void* user, const char* const* files, int) {
+    auto* app = static_cast<App*>(user);
+    if (files && files[0]) app->set_gt4_dialog_result(files[0]);
 }
 
 } // namespace
@@ -480,6 +486,14 @@ void App::rescan_mods() {
     measure_disc_music();
 }
 
+void App::set_gt4_disc(const std::string& path) {
+    config_.set("gt4", "disc", path);
+    save_config();
+    if (!vfs_) return;
+    gt4::attach(*vfs_, path, data_dir_ + "gt4");
+    rescan_mods(); // the course lists are made again with the mods
+}
+
 void App::set_mod_enabled(const std::string& id, bool enabled) {
     if (!vfs_) return;
     config_.set(vfs_->mods_section(), id, enabled ? "on" : "off"); // this disc's choice
@@ -517,6 +531,7 @@ std::string App::open_disc(const std::string& path) {
         // (the Vfs keeps its disc: readers hold the Vfs, which reads the disc's volume)
         vfs_ = std::shared_ptr<Vfs>(new Vfs(&disc_->volume()), [disc = disc_](Vfs* v) { delete v; });
         vfs_->scan_mods(mods_dir(), &config_);
+        gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4");
         race::prepare_program_data(*vfs_); // on a thread, while the menus open
         texture_pack::set_pack(vfs_->textures());
         race::set_custom_paints(race::load_custom_paints(*vfs_));
@@ -866,6 +881,20 @@ void App::show_open_dialog() {
     SDL_ShowOpenFileDialog(on_dialog, this, window_, kDiscFilters, SDL_arraysize(kDiscFilters), nullptr, false);
 }
 
+void App::show_gt4_dialog() {
+    if (windowless_) {
+        LOG_INFO("Windowless run: no file dialog");
+        return;
+    }
+    SDL_ShowOpenFileDialog(on_gt4_dialog, this, window_, kDiscFilters, SDL_arraysize(kDiscFilters), nullptr, false);
+}
+
+void App::set_gt4_dialog_result(std::string path) {
+    SDL_LockMutex(dialog_mutex_);
+    gt4_dialog_result_ = std::move(path);
+    SDL_UnlockMutex(dialog_mutex_);
+}
+
 void App::set_dialog_result(std::string path) {
     SDL_LockMutex(dialog_mutex_);
     dialog_result_ = std::move(path);
@@ -948,6 +977,16 @@ SDL_AppResult App::iterate() {
     SDL_LockMutex(dialog_mutex_);
     chosen.swap(dialog_result_);
     SDL_UnlockMutex(dialog_mutex_);
+    std::string gt4_chosen;
+    SDL_LockMutex(dialog_mutex_);
+    gt4_chosen.swap(gt4_dialog_result_);
+    SDL_UnlockMutex(dialog_mutex_);
+    if (!gt4_chosen.empty()) {
+        const gt4::DiscCheck c = gt4::check_disc(gt4_chosen);
+        gt4_error_ = c.ok ? "" : c.error;
+        if (c.ok) set_gt4_disc(gt4_chosen);
+        else LOG_WARN("GT4 disc %s: %s", gt4_chosen.c_str(), c.error.c_str());
+    }
     if (!chosen.empty()) {
         const bool switching = disc_ != nullptr; // from the library: straight to the title menu
         last_error_ = open_disc(chosen);

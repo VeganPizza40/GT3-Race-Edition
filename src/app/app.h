@@ -258,6 +258,15 @@ public:
     // GT Mode, arcade) has the mods as they are now.
     void rescan_mods();
     void set_mod_enabled(const std::string& id, bool enabled);
+    // The player's Gran Turismo 4 disc ([gt4] disc; "" none): its courses race here (gt4/gt4_courses.h), made from it
+    // into <data dir>/gt4 the first time each is read. Setting it saves the config and lists its courses at once.
+    std::string gt4_disc() const { return config_.get("gt4", "disc").value_or(""); }
+    void set_gt4_disc(const std::string& path);
+    // The system's file dialog for the GT4 disc: the chosen image is checked (gt4::check_disc) and, a GT4 disc,
+    // set; else gt4_error() says why. (Not on iOS yet.)
+    void show_gt4_dialog();
+    void set_gt4_dialog_result(std::string path);
+    const std::string& gt4_error() const { return gt4_error_; }
     // Set by the async file dialog callback; consumed on the main thread.
     void set_dialog_result(std::string path);
     const std::string& last_error() const { return last_error_; }
@@ -349,6 +358,7 @@ private:
 
     SDL_Mutex* dialog_mutex_ = nullptr;
     std::string dialog_result_;
+    std::string gt4_dialog_result_, gt4_error_;
     std::string last_error_;
     std::string failed_disc_path_;
 

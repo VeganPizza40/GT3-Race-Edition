@@ -6,6 +6,7 @@
 // the key list.
 
 #include "app/app.h"
+#include "gt4/gt4_courses.h"
 #include "base/edition.h"
 #include "app/gles_probe.h"
 #include "app/save_dialogs.h"
@@ -2377,6 +2378,7 @@ private:
         if (!app.last_error().empty() && !app.failed_disc_path().empty())
             info("Last error", app.last_error(), elide_middle(app.failed_disc_path(), 77));
 
+        build_gt4(app);
         build_saves(app);
 
         const DiscView& v = disc_view_;
@@ -2402,6 +2404,37 @@ private:
             r.dim = is_current;
             r.remove = [a, p] { a->forget_recent_disc(p); };
         }
+    }
+
+    // Gran Turismo 4: the player's GT4 disc, whose courses then race here (gt4/gt4_courses.h).
+    void build_gt4(App& app) {
+        App* a = &app;
+        heading("Gran Turismo 4");
+        const std::string path = app.gt4_disc();
+        if (path.empty()) {
+            action("Add your GT4 disc...",
+                   "With your Gran Turismo 4 disc as well, its courses race here: each is made from your disc the first "
+                   "time you race it, then kept. Pick a .iso or .chd made from your own disc.",
+                   "", [a] { a->show_gt4_dialog(); });
+        } else {
+            const bool there = host_path_exists(path);
+            const gt4::DiscCheck c = there ? gt4::check_disc(path) : gt4::DiscCheck{};
+            Row& r = action("GT4 disc", elide_middle(path, 72) + ". {Cross}: choose another. {Square}: remove.",
+                            !there ? "Missing" : c.ok ? c.description : "Not usable", [a] { a->show_gt4_dialog(); });
+            r.remove = [a] { a->set_gt4_disc(""); };
+            if (there && !c.ok) info("", c.error);
+            std::string names;
+            size_t made = 0;
+            for (const gt4::CourseEntry& e : gt4::course_list()) {
+                names += (names.empty() ? "" : ", ") + std::string(e.name);
+                made += host_path_exists(app.data_dir() + "gt4/files/" + e.label);
+            }
+            info("GT4 courses", names,
+                 "In the course lists with the GT3 courses. " +
+                     std::string(made == gt4::course_list().size() ? "All made and kept in the game's data folder (gt4)."
+                                 : "Each is made from your disc the first time you race it (a second or so), then kept."));
+        }
+        if (!app.gt4_error().empty()) info("Last GT4 error", app.gt4_error());
     }
 
     // The game as a whole: language and units, GT Mode's new cars, two players, updates and online, startup.

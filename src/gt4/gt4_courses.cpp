@@ -1,0 +1,140 @@
+// GT4 courses in the game from the player's GT4 disc (gt4_courses.h).
+
+#include "gt4/gt4_courses.h"
+
+#include "base/file.h"
+#include "base/log.h"
+#include "gt4/course_import.h"
+#include "gt4r/disc/disc.h"
+#include "vfs/vfs.h"
+
+#include <SDL3/SDL_filesystem.h>
+
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+
+namespace gt3r::gt4 {
+
+const std::vector<CourseEntry>& course_list() {
+    static const std::vector<CourseEntry> list = {
+        {"tsukuba", "tsukuba_gt4", "Tsukuba Circuit"},
+    };
+    return list;
+}
+
+namespace {
+
+std::mutex g_mutex; // one course made at a time; the GT4 disc opened once
+std::string g_open_path;
+std::unique_ptr<gt4r::Disc> g_disc;
+
+gt4r::Disc& open_disc(const std::string& path) {
+    if (!g_disc || g_open_path != path) {
+        g_disc.reset();
+        g_disc = gt4r::Disc::open(path);
+        g_open_path = path;
+    }
+    return *g_disc;
+}
+
+std::string game_check(const gt4r::Disc& d) {
+    if (d.info().game != gt4r::Game::GT4) return "this is " + std::string(gt4r::game_name(d.info().game)) + ", not Gran Turismo 4";
+    return "";
+}
+
+const CourseEntry* entry(const std::string& label) {
+    for (const CourseEntry& c : course_list())
+        if (label == c.label) return &c;
+    return nullptr;
+}
+
+std::string text_of(const std::optional<Bytes>& b) { return b ? std::string(b->begin(), b->end()) : std::string(); }
+
+} // namespace
+
+DiscCheck check_disc(const std::string& path) {
+    DiscCheck c;
+    if (path.empty() || !host_path_exists(path)) {
+        c.error = "no file at " + path;
+        return c;
+    }
+    try {
+        std::lock_guard lock(g_mutex);
+        gt4r::Disc& d = open_disc(path);
+        c.description = std::string(gt4r::game_name(d.info().game)) + " (" + d.info().serial + " v" + d.info().version + ")";
+        c.error = game_check(d);
+        if (c.error.empty())
+            for (const CourseEntry& e : course_list())
+                if (!d.volume().find(std::string("crs/") + e.crs)) c.error = "the disc has no course " + std::string(e.crs);
+        c.ok = c.error.empty();
+    } catch (const std::exception& e) {
+        c.error = e.what();
+    }
+    return c;
+}
+
+std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir) {
+    const CourseEntry* e = entry(label);
+    if (!e) return "";
+    const std::string out = cache_dir + "/files/" + label, key_path = out + ".key";
+    char want[64];
+    std::snprintf(want, sizeof want, "converter %d\n", kConverterVersion);
+    const std::string key = want + std::string("disc ") + disc_path + "\n";
+    std::lock_guard lock(g_mutex);
+    if (host_path_exists(out) && text_of(read_host_file(key_path)) == key) return out;
+    try {
+        const auto t0 = std::chrono::steady_clock::now();
+        gt4r::Disc& d = open_disc(disc_path);
+        if (const std::string bad = game_check(d); !bad.empty()) throw FormatError(bad);
+        // The donor: a GT3 disc course (skies, smoke, lighting, driver sets), Trial Mountain.
+        Volume* gt3 = vfs.base();
+        const Volume::Entry* donor = nullptr;
+        for (const char* dir : {"courses/US/", "courses/", "courses/UK/", "courses/EU/", "courses/JP/"})
+            if (gt3 && (donor = gt3->find(std::string(dir) + "trialmt"))) break;
+        if (!donor) throw FormatError("the GT3 disc has no Trial Mountain course file");
+        const Bytes donor_bytes = gt3->read(*donor);
+        ImportOptions opt;
+        opt.course_id = 0x5BA40001 + u32(e - course_list().data());
+        ImportStats st;
+        const Bytes file = import_course(d.volume(), e->crs, donor_bytes, opt, &st);
+        SDL_CreateDirectory((cache_dir + "/files").c_str());
+        const std::string tmp = out + ".part";
+        if (!write_host_file(tmp, file) || !SDL_RenamePath(tmp.c_str(), out.c_str()) ||
+            !write_host_file(key_path, ByteSpan(reinterpret_cast<const u8*>(key.data()), key.size())))
+            throw FormatError("cannot write " + out);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        LOG_INFO("GT4 course %s made from the GT4 disc in %.0f ms: %zu bytes, lap %.1f m, %zu segments", label.c_str(), ms, file.size(),
+                 double(st.lap), st.segments);
+        return out;
+    } catch (const std::exception& ex) {
+        LOG_ERROR("GT4 course %s: %s", label.c_str(), ex.what());
+        return "";
+    }
+}
+
+void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir) {
+    Vfs::Generated g;
+    g.mod_id = "gt4";
+    if (!disc_path.empty()) {
+        if (!host_path_exists(disc_path)) LOG_WARN("GT4 courses: no GT4 disc at %s (courses made before stay)", disc_path.c_str());
+        SDL_CreateDirectory(cache_dir.c_str());
+        SDL_CreateDirectory((cache_dir + "/courses").c_str());
+        for (const CourseEntry& e : course_list()) {
+            const std::string ini = cache_dir + "/courses/" + e.label + ".ini";
+            const std::string text = std::string("[course]\nname = ") + e.name + "\nsurface = tarmac\n";
+            if (text_of(read_host_file(ini)) != text && !write_host_file(ini, ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size())))
+                continue;
+            // a course made before is raced even while the disc is away
+            if (!host_path_exists(disc_path) && !host_path_exists(cache_dir + "/files/" + e.label)) continue;
+            g.courses.push_back(ini);
+            const std::string label = e.label;
+            g.files["courses/US/" + label] = [&vfs, label, disc_path, cache_dir] { return course_file(vfs, label, disc_path, cache_dir); };
+        }
+        LOG_INFO("GT4 courses: %zu from %s", g.courses.size(), disc_path.c_str());
+    }
+    vfs.set_generated(std::move(g));
+}
+
+} // namespace gt3r::gt4

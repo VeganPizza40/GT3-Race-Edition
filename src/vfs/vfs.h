@@ -96,6 +96,18 @@ public:
     std::shared_ptr<const texture_pack::Pack> textures() const { return textures_; }
     // The enabled mods' wheels, as kModWheelsList lists them (errors included).
     const std::vector<ModWheelDef>& mod_wheels() const { return wheels_; }
+    // Files the game makes itself on the player's machine (GT4 courses from the player's GT4 disc, gt4/gt4_courses.h),
+    // as if a mod `mod_id` gave them: course definitions (host paths of courses/*.ini, listed in kModCarsList after
+    // every mod's) and files by vol path, each a function giving the host path of the file, made when first asked for
+    // ("" when it cannot be). A mod's file of the same path wins. Kept across scan_mods; an empty set removes them.
+    struct Generated {
+        std::string mod_id;
+        std::vector<std::string> courses;
+        std::map<std::string, std::function<std::string()>> files;
+    };
+    void set_generated(Generated g);
+    const Generated& generated() const { return generated_; }
+
     // Merged listing (mod-added files included). Dirs end with '/'.
     std::vector<std::string> list_dir(const std::string& dir) const;
 
@@ -148,6 +160,8 @@ private:
         RimShape shape;
     };
     std::map<std::string, ModRim> rims_;
+    Generated generated_;
+    std::string generated_host(const std::string& p) const; // "" when not generated or it cannot be made
 };
 
 std::string normalize_vfs_path(std::string_view path);

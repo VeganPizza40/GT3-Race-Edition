@@ -215,9 +215,21 @@ void Vfs::rebuild_index() {
     textures_ = pack->size() ? std::move(pack) : nullptr;
 }
 
+void Vfs::set_generated(Generated g) {
+    std::map<std::string, std::function<std::string()>> files;
+    for (auto& [path, fn] : g.files) files[normalize_vfs_path(path)] = std::move(fn);
+    g.files = std::move(files);
+    generated_ = std::move(g);
+}
+
+std::string Vfs::generated_host(const std::string& p) const {
+    auto it = generated_.files.find(p);
+    return it == generated_.files.end() || overrides_.count(p) ? std::string() : it->second();
+}
+
 bool Vfs::exists(const std::string& path) const {
     std::string p = normalize_vfs_path(path);
-    return overrides_.count(p) || rims_.count(p) || (base_ && base_->find(p));
+    return overrides_.count(p) || rims_.count(p) || generated_.files.count(p) || (base_ && base_->find(p));
 }
 
 std::optional<Bytes> Vfs::read(const std::string& path) const {
@@ -231,6 +243,7 @@ std::optional<Bytes> Vfs::read(const std::string& path) const {
                 for (const std::string& f : m.courses) text += m.id + "\t" + f + "\n";
                 for (const std::string& f : m.events) text += m.id + "\t" + f + "\n";
             }
+        for (const std::string& f : generated_.courses) text += generated_.mod_id + "\t" + f + "\n";
         return Bytes(text.begin(), text.end());
     }
     if (p == kModWheelsList) {
@@ -260,6 +273,10 @@ std::optional<Bytes> Vfs::read(const std::string& path) const {
         return Bytes(code.begin(), code.end());
     }
     if (auto it = overrides_.find(p); it != overrides_.end()) return read_host_file(it->second);
+    if (generated_.files.count(p)) {
+        const std::string host = generated_host(p);
+        return host.empty() ? std::nullopt : read_host_file(host);
+    }
     if (auto it = rims_.find(p); it != rims_.end()) {
         std::optional<Bytes> rim = it->second.vol.empty() ? read_host_file(it->second.host) : read(it->second.vol);
         if (rim && it->second.shape.any()) rim = wrap_shaped_rim(*rim, it->second.shape);
@@ -274,6 +291,15 @@ std::optional<Vfs::Stream> Vfs::open_stream(const std::string& path) const {
     std::string p = normalize_vfs_path(path);
     if (auto it = overrides_.find(p); it != overrides_.end()) {
         std::shared_ptr<File> file = File::open(it->second);
+        if (!file) return std::nullopt;
+        Stream s;
+        s.size = file->size();
+        s.read = [file](u64 off, void* out, size_t len) { file->read_at(off, out, len); };
+        return s;
+    }
+    if (generated_.files.count(p)) {
+        const std::string host = generated_host(p);
+        std::shared_ptr<File> file = host.empty() ? nullptr : File::open(host);
         if (!file) return std::nullopt;
         Stream s;
         s.size = file->size();
@@ -304,6 +330,7 @@ std::optional<Vfs::Stream> Vfs::open_stream(const std::string& path) const {
 std::string Vfs::source_of(const std::string& path) const {
     std::string p = normalize_vfs_path(path);
     if (auto it = override_source_.find(p); it != override_source_.end()) return it->second;
+    if (generated_.files.count(p)) return generated_.mod_id;
     return base_ && base_->find(p) ? "disc" : "";
 }
 

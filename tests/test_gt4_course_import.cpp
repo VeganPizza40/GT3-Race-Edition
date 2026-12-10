@@ -139,3 +139,34 @@ TEST(gt4_import_course_sections) {
     CHECK(s[0].first == 21 && s[0].second.size() == 64 - 0 && s[0].second[0] == 1); // to the next section
     CHECK(s[1].first == 32 && s[1].second == Bytes({4, 5}));
 }
+
+#include "base/file.h"
+#include "vfs/vfs.h"
+
+TEST(vfs_generated_files) {
+    Vfs vfs(nullptr);
+    int made = 0;
+    const std::string dir = test::temp_dir("gt4_generated").string();
+    const std::string host = dir + "/course";
+    Vfs::Generated g;
+    g.mod_id = "gt4";
+    g.courses = {dir + "/courses/x_gt4.ini"};
+    g.files["courses/US/x_gt4"] = [&] {
+        ++made;
+        const Bytes b{1, 2, 3};
+        return write_host_file(host, b) ? host : std::string();
+    };
+    vfs.set_generated(g);
+    CHECK(vfs.exists("courses/US/x_gt4"));
+    CHECK(!vfs.exists("courses/US/y_gt4"));
+    CHECK(made == 0); // nothing made until read
+    CHECK(vfs.source_of("courses/US/x_gt4") == "gt4");
+    const auto b = vfs.read("courses/US/x_gt4");
+    CHECK(b && *b == Bytes({1, 2, 3}));
+    const auto s = vfs.open_stream("courses/US/x_gt4");
+    CHECK(s && s->size == 3);
+    const auto list = vfs.read(Vfs::kModCarsList);
+    CHECK(list && std::string(list->begin(), list->end()) == "gt4\t" + dir + "/courses/x_gt4.ini\n");
+    vfs.set_generated({});
+    CHECK(!vfs.exists("courses/US/x_gt4"));
+}

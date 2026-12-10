@@ -11,7 +11,13 @@ disc ships: every course is built on the player's machine from their own discs.
    drivers' file (slot 31: GT4's main line 6 as file line 5, its passing lines 1 / 2 as file lines 0 / 1 by side).
    Skies, smoke, lighting and driver sets come from a GT3 donor course (Trial Mountain) for now.
    `gt3tool gt4-course <gt3 disc> <gt4 disc> <course> <out>` writes one; Tsukuba takes about a second.
-2. A setting for the GT4 disc; courses built on first use into a local cache.
+2. **The GT4 disc setting and the course cache (done; settings rows awaiting approval).** `[gt4] disc` in the config,
+   set on Settings > Disc & saves > Gran Turismo 4 ("Add your GT4 disc...": the image is checked to be Gran Turismo 4
+   with every listed course). `src/gt4/gt4_courses.{h,cpp}` puts the listed courses into the game as Vfs generated
+   files (`Vfs::Generated`): each course's definition (<data dir>/gt4/courses/<label>.ini) and its course file, made from
+   the disc the first time the game reads it into <data dir>/gt4/files/<label> (Tsukuba: 0.6 s) and read from there
+   after, while the converter's version and the disc path are those it was made with. A course made before races with
+   the disc away. The list: `gt4::course_list()` (a course joins once raced and its AI checked).
 3. GT4 courses in the course picker with their names, logos and maps.
 4. GT4's own skies and lighting.
 5. More courses, then GT4 cars.

@@ -6,6 +6,7 @@
 
 #include "base/log.h"
 #include "disc/volume.h"
+#include "formats/model/coplanar_overlays.h"
 #include "formats/model/gltf_export.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
@@ -801,6 +802,30 @@ std::vector<std::pair<int, Bytes>> course_sections(ByteSpan d) {
     return out;
 }
 
+// Marks the model's primitives that lie on an earlier one's surface (scene::kCoplanarOverlay: drawn with a small depth
+// bias), across its meshes in draw order: GT4 draws a road's markings and kerbs as models of their own on the road's
+// surface, and the PS2's Z lets the later one win where a float depth buffer makes them flicker (Motegi's edges).
+int mark_overlays(scene::Model& m) {
+    scene::Mesh all;
+    std::vector<std::pair<size_t, size_t>> where; // (mesh, primitive) of each of all's primitives
+    for (size_t mi = 0; mi < m.meshes.size(); ++mi) {
+        const scene::Mesh& mesh = m.meshes[mi];
+        const u32 v0 = u32(all.vertices.size()), i0 = u32(all.indices.size());
+        all.vertices.insert(all.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+        for (u32 i : mesh.indices) all.indices.push_back(i + v0);
+        for (size_t pi = 0; pi < mesh.primitives.size(); ++pi) {
+            scene::Primitive p = mesh.primitives[pi];
+            p.first_index += i0;
+            all.primitives.push_back(p);
+            where.push_back({mi, pi});
+        }
+    }
+    const int n = gtm1::mark_coplanar_overlays(all);
+    for (size_t k = 0; k < where.size(); ++k)
+        if (all.primitives[k].flags & scene::kCoplanarOverlay) m.meshes[where[k].first].primitives[where[k].second].flags |= scene::kCoplanarOverlay;
+    return n;
+}
+
 // --- The whole course ----------------------------------------------------------------------------------------------
 
 Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
@@ -880,7 +905,8 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             gc::ModelOptions o;
             o.world = o.after = o.far = o.sky = false;
             p.set(o);
-            const scene::Model m = gc::build_course_model(data, o, "scenery");
+            scene::Model m = gc::build_course_model(data, o, "scenery");
+            if (p.slot == 1) LOG_INFO("GT4 course %s: %d primitives drawn over others' surfaces", name.c_str(), mark_overlays(m));
             if (m.meshes.empty() && p.slot != 1) continue;
             GlbExportOptions eo;
             eo.passes = true;

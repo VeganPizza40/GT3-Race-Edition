@@ -520,7 +520,10 @@ Bytes lookup_grid(const std::vector<double>& xs, const std::vector<double>& zs, 
 // - Single places, by course (each the point within 3 m of x, y in GT4's frame): the point and the next one moved out
 //   from the point's arc's centre, and the point's speed adjusted. Citta di Aria: a building's corner juts into the
 //   road 1.3 m inside the S after the long straight; the cars came in from 210 km/h and hit it. Moving the line out
-//   further, or more of its points, made it worse; a shorter look ahead made the cars weave all round the lap.
+//   further, or more of its points, made it worse; a shorter look ahead made the cars weave all round the lap. Hong
+//   Kong: the hairpin after the 550 m straight, where the field brakes from 250 km/h in a pack and cars pushed into its
+//   paved run-off back out (32 cars, 3 laps: reversing there 115-125 samples, 15 km/h slower about 90; 10 or 20 km/h,
+//   or the apex moved 4-10 m out into the run-off: no better or worse).
 void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     for (LinePoint& p : L)
         if (p.kind && p.r != 0 && std::fabs(p.r) < 9.0) p.speed = std::max(-127, p.speed - 15);
@@ -531,6 +534,7 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     };
     static const Fix fixes[] = {
         {"assisi", 599.6, -293.4, 1.5, -10},
+        {"hongkong", 309.6, 176.7, 0.0, -15}, // the hairpin after the long straight (13.6 m apex)
     };
     const size_t n = L.size();
     for (const Fix& f : fixes) {

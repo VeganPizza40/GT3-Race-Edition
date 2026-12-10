@@ -103,6 +103,10 @@ disc ships: every course is built on the player's machine from their own discs.
    about 120 m back, on the start straight. The game takes places past GT3's 8 from the table in our bigger fields
    (sim/exact/start.cpp, "listed"); GT3's courses have 8 places and are unaffected. In the user's 32-car event no one
    backs up at the start; the back rows wait for room and go.
+11. **Hong Kong's hairpin after the long straight (converter version 16).** The lap 1 pile-up there is the same with
+   the old grid, the new one and a rolling start: the field brakes from 250 km/h in a pack, cars get pushed into the
+   paved run-off and back out. 15 km/h slower at the apex (`fit_lines_to_gt3`'s table): about a quarter less
+   reversing there over 3 laps; other amounts, or the apex moved out into the run-off, did no better.
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

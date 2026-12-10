@@ -91,8 +91,9 @@ gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, co
         const ByteSpan s = file.section(data, slot);
         if (!mdls::is_mdls(s)) return;
         // Scenery as the shared engine decodes Gran Turismo 3's: the programs' render state kept,
-        // cut-out textures alpha tested, the road's second (sheen) pass left out.
+        // cut-out textures alpha tested, the road's second (sheen) pass as the engine's road sheen when asked.
         gt3r::gtm1::Options o;
+        o.road_sheen = o.frame_alpha = opt.sheen;
         o.run.lod = opt.lod;
         o.textures = opt.textures;
         o.reflection = false;

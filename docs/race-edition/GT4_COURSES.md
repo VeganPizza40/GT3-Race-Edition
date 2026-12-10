@@ -32,8 +32,10 @@ disc ships: every course is built on the player's machine from their own discs.
    come out at GT3's strength, but the sun's disc is drawn before that multiply in GT4, so its gain (+0x9D8) is
    doubled. Still the donor's: the tyre smoke texture (26) and the driver sets (37-40). Not carried: the scenery's
    CLUT animations (Tsukuba: two textures, most likely the start lights; `build_course_model` can now return
-   them). Tsukuba's big screen boards (a dark Polyphony Digital picture) draw nearly black; their stored colours
-   say GT4 draws them as dark, not compared with the original.
+   them). The race view's scenery is built with the engine's road sheen (`ModelOptions::sheen`): GT4's second,
+   lit pass (kind 4, ALPHA 0x58) over the road, kerbs, fences and advertising boards is added where the base
+   pass's frame alpha lets it. Left as an ordinary blended layer it covered what was under it, and Tsukuba's
+   boards, kerbs and Dunlop arch came out black (converter version 4).
 5. More courses, then GT4 cars.
 
 ## What carries over, and what does not

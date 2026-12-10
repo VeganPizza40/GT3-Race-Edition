@@ -74,6 +74,10 @@ struct ModelOptions {
     bool environment = false; // the reflection picture's scenery (overlaps the world)
     bool env_sky = false;     // the reflection picture's sky (slot 23)
     bool mirror_sky = false;  // the mirror's sky (slot 24)
+    // The second, lit pass over the road, kerbs, fences and boards (kind 4, ALPHA 0x58) as the shared engine's
+    // road sheen (gtm1::Options::road_sheen, frame_alpha): added where the base pass's frame alpha lets it.
+    // Without it the pass is left as an ordinary blended layer, which covers what is under it (black boards).
+    bool sheen = false;
     bool road = false;        // the road's triangles by kind, its walls and start grid (runway.h)
     bool textures = true;
     int lod = 0;

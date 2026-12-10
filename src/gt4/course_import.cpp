@@ -847,7 +847,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             void (*set)(gc::ModelOptions&);
         };
         static const Part parts[] = {
-            {1, [](gc::ModelOptions& o) { o.world = o.after = true; }},
+            {1, [](gc::ModelOptions& o) { o.world = o.after = o.sheen = true; }},
             {22, [](gc::ModelOptions& o) { o.far = true; }},
             {21, [](gc::ModelOptions& o) { o.sky = true; }},
             {5, [](gc::ModelOptions& o) { o.environment = true; }},

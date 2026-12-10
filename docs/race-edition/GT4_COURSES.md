@@ -91,6 +91,12 @@ disc ships: every course is built on the player's machine from their own discs.
    grow 25 MB in all (New York 11.6 -> 23.1 MB); New York loads 0.14 s slower.
    Not carried: what the people do as cars pass (they ask the scripts for the nearest car: here none is ever near, so
    they keep their idle poses), and Seoul's aeroplane in the sky (the sky's own set, no loop within 20 s).
+9. **Hong Kong's grid (converter version 13).** GT4's 6 places are about 31 m a row apart, and the game's places past
+   GT3's 8 follow the table's spacing (6-8 m a car, sim/exact/start.cpp made_grid_slot): 32 cars reached about 400 m
+   back, round the S-bend behind the start straight, and cars 22-31 piled into its inside wall at the start. Hong
+   Kong's 8 places are now made 6 m apart from GT4's first two (RoadInput::grid_step), so the game's follow at 6 m:
+   the field ends about 186 m back, places 27-31 in the S. With 32 cars no one hits the wall; the last two lose 5-8 s
+   getting going.
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

@@ -68,6 +68,10 @@ struct RoadInput {
     };
     std::vector<Gate> gates; // in lap order (v ascending)
     std::vector<V3> grid;
+    // > 0: GT3's 8 grid places made from GT4's first two, this many metres apart along the main line, alternately in
+    // their two lanes (the game's places past them follow at the same step: Hong Kong, where 32 cars at GT4's spacing
+    // reached back round the S-bend behind the start straight).
+    double grid_step = 0;
     double lap = 0;
 };
 

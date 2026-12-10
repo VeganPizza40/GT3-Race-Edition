@@ -765,6 +765,36 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
             at(sd, c, tx, tz);
             pl.push_back({sd, (p.x - c.x) * tz - (p.z - c.z) * tx, p.y - c.y});
         }
+        // 2.5 m clear of the walls (a car's half width and a little): moved in towards the line where the road
+        // narrows (Hong Kong's grid ends at a bend).
+        auto wall_gap = [&](double x, double z) {
+            double best = 1e300;
+            for (size_t w = 0; w < W.size();) {
+                const size_t m = std::min(std::max<size_t>(1, W[w].tag & 0xFFFF), W.size() - w);
+                for (size_t j = 0; j < m; ++j) {
+                    const V3 &a = W[w + j].p, &b = W[w + (j + 1) % m].p;
+                    const double ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez;
+                    const double u = L2 > 1e-9 ? std::clamp(((x - a.x) * ex + (z - a.z) * ez) / L2, 0.0, 1.0) : 0.0;
+                    best = std::min(best, std::hypot(a.x + ex * u - x, a.z + ez * u - z));
+                }
+                w += m;
+            }
+            return best;
+        };
+        auto put = [&](Place q) {
+            V3 c;
+            double tx, tz;
+            at(q.s, c, tx, tz);
+            for (int k = 0; k < 20 && std::fabs(q.lat) > 0.3 && wall_gap(c.x + q.lat * tz, c.z - q.lat * tx) < 2.5; ++k)
+                q.lat *= 0.85;
+            slots.push_back({float(c.x + q.lat * tz), float(c.y + q.dy), float(c.z - q.lat * tx), float(std::atan2(tx, tz))});
+            pl.push_back(q);
+        };
+        if (in0.grid_step > 0 && pl.size() >= 2) {
+            const std::vector<Place> first{pl[0], pl[1]};
+            slots.clear(), pl.clear();
+            for (int k = 0; k < 8; ++k) put({first[0].s - in0.grid_step * k, first[size_t(k % 2)].lat, first[size_t(k % 2)].dy});
+        }
         while (slots.size() < 8) {
             const size_t i = slots.size();
             if (i < 4) {
@@ -773,30 +803,7 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
                 continue;
             }
             const double row = pmod(pl[i - 4].s - pl[i - 2].s + main.lap / 2, main.lap) - main.lap / 2;
-            Place q{pl[i - 2].s - (row > 1 ? row : 16.0), pl[i - 2].lat, pl[i - 2].dy};
-            V3 c;
-            double tx, tz;
-            at(q.s, c, tx, tz);
-            // 2.5 m clear of the walls (a car's half width and a little): moved in towards the line where the road
-            // narrows (Hong Kong's grid ends at a bend).
-            auto wall_gap = [&](double x, double z) {
-                double best = 1e300;
-                for (size_t w = 0; w < W.size();) {
-                    const size_t m = std::min(std::max<size_t>(1, W[w].tag & 0xFFFF), W.size() - w);
-                    for (size_t j = 0; j < m; ++j) {
-                        const V3 &a = W[w + j].p, &b = W[w + (j + 1) % m].p;
-                        const double ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez;
-                        const double u = L2 > 1e-9 ? std::clamp(((x - a.x) * ex + (z - a.z) * ez) / L2, 0.0, 1.0) : 0.0;
-                        best = std::min(best, std::hypot(a.x + ex * u - x, a.z + ez * u - z));
-                    }
-                    w += m;
-                }
-                return best;
-            };
-            for (int k = 0; k < 20 && std::fabs(q.lat) > 0.3 && wall_gap(c.x + q.lat * tz, c.z - q.lat * tx) < 2.5; ++k)
-                q.lat *= 0.85;
-            slots.push_back({float(c.x + q.lat * tz), float(c.y + q.dy), float(c.z - q.lat * tx), float(std::atan2(tx, tz))});
-            pl.push_back(q);
+            put({pl[i - 2].s - (row > 1 ? row : 16.0), pl[i - 2].lat, pl[i - 2].dy});
         }
     }
     for (auto& s : slots)
@@ -990,6 +997,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return sum;
     };
     const bool one_right = side(L1) > side(L2);
+    if (name == "hongkong") in.grid_step = 6; // (RoadInput::grid_step)
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 
     // The scenery, each part in the slot GT3 draws it from: the race view's (and what is drawn after the cars) in

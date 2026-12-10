@@ -531,6 +531,7 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     };
     static const Fix fixes[] = {
         {"assisi", 599.6, -293.4, 1.5, -10},
+        {"hongkong", 309.6, 176.7, 0.0, -15}, // the hairpin 1.7 km round (13.6 m): the cars ran wide into its run-off
     };
     const size_t n = L.size();
     for (const Fix& f : fixes) {
@@ -548,6 +549,38 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
             p.speed = std::clamp(p.speed + f.speed, -127, 127);
             break;
         }
+    }
+}
+
+// GT4's passing lines (1 and 2) where they cut a corner's wall, by course: from the main line's point at (x0, y0) to its
+// point at (x1, y1) (GT4's frame, within 3 m), the passing line's points from the one nearest the first up to the one
+// nearest the last give way to the main line's (that last one kept unless it is the same place: dropped, the main line's
+// last arc ran on 95 m to the next point and turned the cars back on the straight). Hong Kong's last corner (the S-bend's second, onto the start straight): lines 1 and 2 have a point
+// either side of it, and the straight between them runs through its inside wall; the cars on them piled in there.
+void follow_main_line(const std::string& course, std::vector<LinePoint>& L, const std::vector<LinePoint>& main) {
+    struct Stretch {
+        const char* course;
+        double x0, y0, x1, y1;
+    };
+    static const Stretch stretches[] = {
+        {"hongkong", -181.24, 672.72, -206.37, 712.32},
+    };
+    auto at = [](const std::vector<LinePoint>& v, double x, double y, double within) {
+        size_t best = v.size();
+        double d = within;
+        for (size_t i = 0; i < v.size(); ++i)
+            if (const double e = std::hypot(v[i].x - x, v[i].y - y); e < d) d = e, best = i;
+        return best;
+    };
+    for (const Stretch& f : stretches) {
+        if (course != f.course || L.empty()) continue;
+        const size_t m0 = at(main, f.x0, f.y0, 3.0), m1 = at(main, f.x1, f.y1, 3.0);
+        if (m0 >= main.size() || m1 >= main.size() || m1 < m0) continue;
+        const size_t a = at(L, main[m0].x, main[m0].y, 30.0), b = at(L, main[m1].x, main[m1].y, 30.0);
+        if (a >= L.size() || b >= L.size() || b < a) continue;
+        const size_t end = std::hypot(L[b].x - main[m1].x, L[b].y - main[m1].y) < 3.0 ? b + 1 : b;
+        L.erase(L.begin() + long(a), L.begin() + long(end));
+        L.insert(L.begin() + long(a), main.begin() + long(m0), main.begin() + long(m1) + 1);
     }
 }
 
@@ -972,9 +1005,9 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
     fit_lines_to_gt3(name, L6);
     if (L1.empty()) L1 = L6;
-    else fit_lines_to_gt3(name, L1);
+    else fit_lines_to_gt3(name, L1), follow_main_line(name, L1, L6);
     if (L2.empty()) L2 = L6;
-    else fit_lines_to_gt3(name, L2);
+    else fit_lines_to_gt3(name, L2), follow_main_line(name, L2, L6);
     // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by the side most of their points lie
     // on (a mean let a few far points decide: Fuji 2005's line 2, left at 46 of its points, read as right; the two
     // cars side by side each steered for the other's side and crossed into each other)

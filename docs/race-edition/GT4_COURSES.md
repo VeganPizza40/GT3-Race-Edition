@@ -97,6 +97,15 @@ disc ships: every course is built on the player's machine from their own discs.
    Kong's 8 places are now made 6 m apart from GT4's first two (RoadInput::grid_step), so the game's follow at 6 m:
    the field ends about 186 m back, places 27-31 in the S. With 32 cars no one hits the wall; the last two lose 5-8 s
    getting going.
+10. **Hong Kong's last turn and hairpin (converter version 14).** Raced as the user's 32-car multiclass event (20
+   laps, the player 23rd): GT4's passing lines 1 and 2 have a point either side of the S-bend's second corner and the
+   straight between them runs through its inside wall; at the end of lap 1 the cars on them piled in there. Through
+   that corner they now follow the main line (`follow_main_line`, by course and place; the passing line's point after
+   the corner is kept: dropped, the main line's last arc ran on 95 m and turned the cars back on the straight). The
+   hairpin 1.7 km round (13.6 m) is 15 km/h slower at its apex, where the cars ran wide into the run-off and backed up
+   (25 km/h: worse). Over 3 laps: no stops at the last turn after the start, the hairpin's samples under 20 km/h about
+   half. Still: places 26-30, which start in the S on the outside of its sweep, back up for a few seconds (the game's
+   made places, sim/exact/start.cpp); a pack still bunches at the hairpin.
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

@@ -35,6 +35,8 @@ const std::vector<CourseEntry>& course_list() {
         {"seoul", "seoul_gt4", "Seoul Central"},
         {"paris_tarmac", "paris_tarmac_gt4", "Opera Paris"},
         {"montecarlo", "montecarlo_gt4", "Cote d'Azur"},
+        {"capri", "capri_gt4", "Costa di Amalfi"},
+        {"assisi", "assisi_gt4", "Citta di Aria"},
     };
     return list;
 }

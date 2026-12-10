@@ -510,6 +510,47 @@ Bytes lookup_grid(const std::vector<double>& xs, const std::vector<double>& zs, 
     return head;
 }
 
+// --- GT4's lines for GT3's drivers ----------------------------------------------------------------------------------
+
+// GT4's drivers keep to their lines; GT3's aim a few metres ahead along them and take a corner's speed from its arc
+// (sim/exact/tick_ai_plan.cpp ai_corner_speed). Where that fails on a GT4 line:
+// - Arcs under 9 m (only Costa di Amalfi's double hairpin, 5.6 to 8 m): 15 km/h slower. At the speed the radius gives,
+//   GT3's drivers reached the apex 2 m wide, their aim swung past the 60 degrees at which they brake (tick_ai.cpp,
+//   DecideK::theta), and they stopped and backed up every lap. Widening the arcs moved the stop with them.
+// - Single places, by course (each the point within 3 m of x, y in GT4's frame): the point and the next one moved out
+//   from the point's arc's centre, and the point's speed adjusted. Citta di Aria: a building's corner juts into the
+//   road 1.3 m inside the S after the long straight; the cars came in from 210 km/h and hit it. Moving the line out
+//   further, or more of its points, made it worse; a shorter look ahead made the cars weave all round the lap.
+void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
+    for (LinePoint& p : L)
+        if (p.kind && p.r != 0 && std::fabs(p.r) < 9.0) p.speed = std::max(-127, p.speed - 15);
+    struct Fix {
+        const char* course;
+        double x, y, out;
+        int speed;
+    };
+    static const Fix fixes[] = {
+        {"assisi", 599.6, -293.4, 1.5, -10},
+    };
+    const size_t n = L.size();
+    for (const Fix& f : fixes) {
+        if (course != f.course) continue;
+        for (size_t i = 0; i < n; ++i) {
+            LinePoint& p = L[i];
+            if (std::hypot(p.x - f.x, p.y - f.y) > 3.0 || !p.kind || p.r == 0) continue;
+            const double cx = p.x - std::cos(p.h) * p.r, cy = p.y - std::sin(p.h) * p.r;
+            for (LinePoint* q : {&L[i], &L[(i + 1) % n]}) {
+                const double R = std::hypot(q->x - cx, q->y - cy);
+                if (R < 1e-6) continue;
+                q->x += (q->x - cx) / R * f.out, q->y += (q->y - cy) / R * f.out;
+                if (q->kind && q->r != 0) q->r += q->r > 0 ? f.out : -f.out;
+            }
+            p.speed = std::clamp(p.speed + f.speed, -127, 127);
+            break;
+        }
+    }
+}
+
 // --- The drivers' file -----------------------------------------------------------------------------------------------
 
 Bytes write_ai(const std::map<int, const std::vector<LinePoint>*>& lines, const std::vector<int>& brake,
@@ -919,11 +960,14 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             L.push_back({p.kind, p.x, p.y, p.radius, p.heading, s8(p.speed_adjust == -128 ? 0 : p.speed_adjust), p.brake_adjust});
         return L;
     };
-    const std::vector<LinePoint> L6 = line(6);
+    std::vector<LinePoint> L6 = line(6);
     std::vector<LinePoint> L1 = line(1), L2 = line(2);
     if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
+    fit_lines_to_gt3(name, L6);
     if (L1.empty()) L1 = L6;
+    else fit_lines_to_gt3(name, L1);
     if (L2.empty()) L2 = L6;
+    else fit_lines_to_gt3(name, L2);
     // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by the side most of their points lie
     // on (a mean let a few far points decide: Fuji 2005's line 2, left at 46 of its points, read as right; the two
     // cars side by side each steered for the other's side and crossed into each other)

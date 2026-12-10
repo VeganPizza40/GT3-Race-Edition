@@ -57,12 +57,20 @@ disc ships: every course is built on the player's machine from their own discs.
    and 8 a row behind 5 and 6, 2.5 m clear of the walls (Hong Kong's grid went single file); GT4's course video
    (`mpeg/main/<crs>.pss`, its first field) behind the course picker and on the race page's course card; GT4's race
    display map (slot 33, `GTCM`, the same layout and transform as GT3's).
-6. **The city courses (four of six).** New York, Seoul Central, Opera Paris and Côte d'Azur (`montecarlo`), raced
-   with 2 and with 32 cars over 4 laps: every car finishes, reversing 0.03-0.06 % of the samples. Not listed: Costa di
-   Amalfi (`capri`) and Citta di Aria (`assisi`). Amalfi's double hairpin turns on 7.3 m and 5.6 m: GT3's drivers reach
-   its apex 2 m wide, their aim swings past the 60 degrees at which they brake (`tick_ai.cpp`, `DecideK::theta`), and
-   they stop and back up every lap. Widening the arcs to 9 m moved the stop with them. Aria's drivers hit a building's
-   corner that juts into a bend, 1.3 m inside the line; moving the line out from it did not stop that either.
+6. **The city courses.** New York, Seoul Central, Opera Paris and Côte d'Azur (`montecarlo`), raced with 2 and with
+   32 cars over 4 laps: every car finishes, reversing 0.03-0.06 % of the samples. Costa di Amalfi (`capri`) and Citta
+   di Aria (`assisi`) needed GT4's lines fitted to GT3's drivers (`fit_lines_to_gt3`, converter version 11):
+   - Amalfi's double hairpin turns on 5.6-8 m. At the speed the radius gives, GT3's drivers (who aim a few metres ahead
+     and take a corner's speed from its arc) reached the apex 2 m wide, their aim swung past the 60 degrees at which
+     they brake (`tick_ai.cpp`, `DecideK::theta`) and they stopped and backed up every lap. Arcs under 9 m (only
+     Amalfi's) are now 15 km/h slower. Widening the arcs instead moved the stop with them.
+   - Aria: from 210 km/h into the S after the long straight the cars hit a building's corner that juts in 1.3 m inside
+     the line. That place's two points move 1.5 m out from the arc's centre, the first 10 km/h slower (a fix by course
+     and place). More, or more points, was worse; a shorter look ahead made the cars weave all round the lap; a general
+     rule for walls or wall corners inside the bends also picked places on Hong Kong and Seoul that race well.
+   With 32 cars, after the start: Amalfi reversing 0.68 % -> 0.39 % of the samples (at its hairpin 186 -> 13), Aria
+   0.75 % -> 0.51 %; Aria's S is still where a crowd bunches. Aria's last grid rows (23-31) stand in the bend 200 m
+   behind the line and back up for the first few seconds (the game's made grid).
 7. **Color animations.** GT4's CLUT animations (flashing lights, signs, the start lights; GT4 Revisited's course.md
    "Color animations") go into each part's .glb with the shared layout (docs/formats/gltf.md "Color animations"), and
    the course reader (`load_glb` with `GlbOptions::clut_sets`) gives them back on the textures as it numbers them, so

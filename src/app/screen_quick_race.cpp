@@ -241,6 +241,7 @@ public:
             app.menu().suppress();
             tt_records_of_.clear(), tt_replays_of_.clear();
         }
+        sport::menu_music(app, dt); // (the home menu's music plays on through these pages)
         if (script_.have) run_script(app);
         if (naming_) {
             if (name_keyboard_.is_open())

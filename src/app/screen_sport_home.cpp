@@ -218,8 +218,11 @@ class SportHomeScreen : public Screen {
 public:
     SportHomeScreen() {
         set_backdrop([this](App& app, Ui& ui, double dt, int tab) { backdrop(app, ui, dt, tab); });
+        set_menu_music([this](App& app, double dt) {
+            if (!intro_) music(app, dt);
+        });
     }
-    ~SportHomeScreen() override { set_backdrop(nullptr); }
+    ~SportHomeScreen() override { set_backdrop(nullptr), set_menu_music(nullptr); }
     // Behind a page of this look (sport_look.h): the scenes that play (none loads or records), dimmed as behind an open
     // panel, and the top bar with `tab` lit, the car and the power button left out.
     void backdrop(App& app, Ui& ui, double dt, int tab) {
@@ -865,6 +868,7 @@ private:
             mix_i_ = 0;
         }
         mix_t_ = 0;
+        LOG_INFO("Menu music: %s", kMix[mix_order_[mix_i_]].name);
         app.audio().play_sequence(*app.vfs(), std::string(kMix[mix_order_[mix_i_]].name), bgm::kMenuVolume);
     }
     bool mix_playing(App& app) const {
@@ -890,7 +894,8 @@ private:
         }
         if (mix_order_.empty() || mix_i_ >= mix_order_.size()) return;
         mix_t_ += dt;
-        if (mix_t_ >= piece_time(kMix[mix_order_[mix_i_]])) next_piece(app);
+        // (stopped by something else, a race's music: the mix again; a second's grace for the piece to begin)
+        if (mix_t_ >= piece_time(kMix[mix_order_[mix_i_]]) || (mix_t_ > 1 && !mix_playing(app))) next_piece(app);
     }
     std::vector<size_t> mix_order_;
     size_t mix_i_ = 0;

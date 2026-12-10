@@ -398,6 +398,10 @@ inline void heading(Ui& ui, const View& v, std::string_view title, std::string_v
 // bar, `tab` lit. The home menu sets it while it lives; false when there is none (the page draws its own dark backdrop).
 using Backdrop = std::function<void(App&, Ui&, double dt, int tab)>;
 void set_backdrop(Backdrop b);
+// The home menu's music (its shuffled mix), moved on by the pages above it too so it plays on through them.
+using MenuMusic = std::function<void(App&, double dt)>;
+void set_menu_music(MenuMusic m);
+void menu_music(App& app, double dt);
 bool draw_backdrop(App& app, Ui& ui, double dt, int tab);
 
 // The design space in the window as the home menu fits it: the design fills the window's shorter way; `ex`, `ey`: the

@@ -1,0 +1,136 @@
+// gt3tool gt4-dump: a Gran Turismo 4 course read from the player's own GT4 disc (src/gt4r, from GT4 Revisited), written
+// out for the course converter: the scenery as a course .glb (scenery, backdrop and sky layers) and the road, walls,
+// checkpoints, start grid and computer drivers' lines as JSON. Nothing of it is kept with the game: it is made from the
+// disc on the player's machine.
+
+#include "tool.h"
+
+#include "base/file.h"
+#include "formats/model/gltf_export.h"
+#include "gt4r/disc/disc.h"
+#include "gt4r/formats/course/ai_line.h"
+#include "gt4r/formats/course/course_file.h"
+#include "gt4r/formats/course/runway.h"
+
+#include <cstdio>
+#include <string>
+
+namespace gt3r::tool {
+namespace {
+
+std::string num(double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.5f", v);
+    return b;
+}
+std::string vec(const gt4r::course::Vec3& p) { return "[" + num(p.x) + "," + num(p.y) + "," + num(p.z) + "]"; }
+
+int gt4_dump(Disc&, const Args& a) {
+    const std::string& iso = a[0];
+    const std::string& course = a[1];
+    const std::string& out = a[2];
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(iso);
+    std::printf("GT4 disc: %s %s (%s)\n", disc->info().serial.c_str(), disc->info().version.c_str(), disc->info().description.c_str());
+    Volume& vol = disc->volume();
+    const Volume::Entry* crs = vol.find("crs/" + course);
+    if (!crs) {
+        std::printf("no crs/%s on the disc\n", course.c_str());
+        return 1;
+    }
+    const Bytes data = vol.read(*crs);
+    namespace gc = gt4r::course;
+    const gc::CourseFile file = gc::CourseFile::parse(data);
+
+    // The scenery: the race view's (and what is drawn after the cars), the backdrop, the sky.
+    auto layer = [&](bool world, bool far, bool sky, const char* name) {
+        gc::ModelOptions o;
+        o.world = o.after = world;
+        o.far = far;
+        o.sky = sky;
+        return gc::build_course_model(data, o, name);
+    };
+    const scene::Model scenery = layer(true, false, false, "scenery");
+    const scene::Model backdrop = layer(false, true, false, "backdrop");
+    const scene::Model sky = layer(false, false, true, "sky");
+    std::vector<GlbLayer> layers;
+    layers.push_back({&scenery, "scenery"});
+    if (!backdrop.meshes.empty()) layers.push_back({&backdrop, "backdrop"});
+    if (!sky.meshes.empty()) layers.push_back({&sky, "sky"});
+    GlbExportOptions eo;
+    eo.passes = true;
+    const Bytes glb = export_glb_layers(layers, eo);
+    if (!save(out + "/" + course + ".glb", glb)) return 1;
+    std::printf("scenery: %zu meshes, backdrop %zu, sky %zu; %zu bytes of glb\n", scenery.meshes.size(), backdrop.meshes.size(),
+                sky.meshes.size(), glb.size());
+
+    // The road.
+    const gc::Runway r = gc::Runway::parse(file.section(data, gc::kSlotRunway));
+    std::string j = "{\n\"course\":\"" + course + "\",\n\"lap\":" + num(r.length) + ",\n\"start_v\":" + num(r.start_v) + ",\n";
+    j += "\"V\":[";
+    for (size_t i = 0; i < r.vertices.size(); ++i) j += (i ? "," : "") + vec(r.vertices[i].pos);
+    j += "],\n\"T\":[";
+    for (size_t i = 0; i < r.triangles.size(); ++i) {
+        const auto& t = r.triangles[i];
+        j += std::string(i ? "," : "") + "[" + std::to_string(t.v[0]) + "," + std::to_string(t.v[1]) + "," + std::to_string(t.v[2]) + "," +
+             std::to_string(t.bits) + "," + std::to_string(t.kind) + "]";
+    }
+    j += "],\n\"walls\":[";
+    for (size_t i = 0; i < r.wall_vertices.size(); ++i) {
+        const auto& w = r.wall_vertices[i];
+        j += std::string(i ? "," : "") + "[" + num(w.pos.x) + "," + num(w.pos.y) + "," + num(w.pos.z) + "," + std::to_string(w.tag) + "]";
+    }
+    j += "],\n\"checkpoints\":[";
+    for (size_t i = 0; i < r.checkpoints.size(); ++i) {
+        const auto& c = r.checkpoints[i];
+        j += std::string(i ? "," : "") + "[" + vec(c.left) + "," + vec(c.middle) + "," + vec(c.right) + "," + num(c.v) + "]";
+    }
+    j += "],\n\"grid\":[";
+    for (size_t i = 0; i < r.grid.size(); ++i) j += std::string(i ? "," : "") + "[" + vec(r.grid[i].pos) + "," + num(r.grid[i].heading) + "]";
+    j += "],\n\"pits\":[";
+    for (size_t i = 0; i < r.pit_stops.size(); ++i)
+        j += std::string(i ? "," : "") + "[" + vec(r.pit_stops[i].pos) + "," + num(r.pit_stops[i].heading) + "]";
+    j += "],\n";
+
+    // The computer drivers: crs/<course>.ad.
+    j += "\"lines\":{";
+    if (const Volume::Entry* ad = vol.find("crs/" + course + ".ad")) {
+        const Bytes ab = vol.read(*ad);
+        const gc::AiData ai = gc::AiData::parse(ab);
+        bool first = true;
+        for (int n = 0; n < gc::AiData::kLines; ++n) {
+            if (ai.lines[size_t(n)].empty()) continue;
+            j += std::string(first ? "" : ",") + "\n\"" + std::to_string(n) + "\":[";
+            first = false;
+            for (size_t k = 0; k < ai.lines[size_t(n)].size(); ++k) {
+                const gc::AiLinePoint& p = ai.lines[size_t(n)][k];
+                j += std::string(k ? "," : "") + "[" + std::to_string(p.kind) + "," + num(p.x) + "," + num(p.y) + "," + num(p.radius) + "," +
+                     num(p.heading) + "," + std::to_string(p.speed_adjust) + "," + std::to_string(p.brake_adjust) + "," +
+                     std::to_string(p.segment) + "]";
+            }
+            j += "]";
+        }
+        j += "},\n\"sets\":[";
+        for (int s = 0; s < gc::AiData::kClasses; ++s) {
+            j += std::string(s ? "," : "") + "[";
+            if (ai.sets[size_t(s)])
+                for (size_t k = 0; k < ai.sets[size_t(s)]->size(); ++k) j += std::string(k ? "," : "") + std::to_string((*ai.sets[size_t(s)])[k]);
+            j += "]";
+        }
+        j += "]\n}\n";
+        std::printf("drivers: crs/%s.ad\n", course.c_str());
+    } else {
+        j += "},\n\"sets\":[]\n}\n";
+        std::printf("no crs/%s.ad\n", course.c_str());
+    }
+    if (!save(out + "/" + course + ".json", ByteSpan(reinterpret_cast<const u8*>(j.data()), j.size()))) return 1;
+    std::printf("road: %zu vertices, %zu triangles, %zu wall points, %zu checkpoints, %zu grid places, lap %.1f m\n", r.vertices.size(),
+                r.triangles.size(), r.wall_vertices.size(), r.checkpoints.size(), r.grid.size(), double(r.length));
+    return 0;
+}
+
+} // namespace
+
+GT3TOOL_COMMAND(gt4_dump, "gt4-dump", "<gt4 disc> <course> <outdir>",
+                "a Gran Turismo 4 course from its disc: scenery .glb and road / drivers JSON for the converter", 3, gt4_dump);
+
+} // namespace gt3r::tool

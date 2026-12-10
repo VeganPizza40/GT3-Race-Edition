@@ -790,10 +790,38 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
             slots.push_back({float(c.x + q.lat * tz), float(c.y + q.dy), float(c.z - q.lat * tx), float(std::atan2(tx, tz))});
             pl.push_back(q);
         };
-        if (in0.grid_step > 0 && pl.size() >= 2) {
-            const std::vector<Place> first{pl[0], pl[1]};
+        if (in0.grid_rows > 0 && !pl.empty()) {
+            // How far the walls are from the line's point at c, along (dx, dz).
+            auto reach = [&](const V3& c, double dx, double dz) {
+                double best = 1e300;
+                for (size_t w = 0; w < W.size();) {
+                    const size_t m = std::min(std::max<size_t>(1, W[w].tag & 0xFFFF), W.size() - w);
+                    for (size_t j = 0; m > 1 && j < m; ++j) {
+                        const V3 &a = W[w + j].p, &b = W[w + (j + 1) % m].p;
+                        const double ex = b.x - a.x, ez = b.z - a.z, den = dx * ez - dz * ex;
+                        if (std::fabs(den) < 1e-9) continue;
+                        const double t = ((a.x - c.x) * ez - (a.z - c.z) * ex) / den, u = ((a.x - c.x) * dz - (a.z - c.z) * dx) / den;
+                        if (t > 0 && u >= 0 && u <= 1) best = std::min(best, t);
+                    }
+                    w += m;
+                }
+                return best;
+            };
+            const Place first = pl[0];
             slots.clear(), pl.clear();
-            for (int k = 0; k < 8; ++k) put({first[0].s - in0.grid_step * k, first[size_t(k % 2)].lat, first[size_t(k % 2)].dy});
+            double side = 0; // the pole's side of the road's middle (+1: the line's +lat side)
+            for (int k = 0; k < 32; ++k) {
+                const int row = k / 3, lane = k % 3;
+                const double sd = first.s - in0.grid_rows * row - in0.grid_rows / 3 * lane;
+                V3 c;
+                double tx, tz;
+                at(sd, c, tx, tz);
+                const double plus = reach(c, tz, -tx), minus = reach(c, -tz, tx);
+                const double middle = plus < 1e200 && minus < 1e200 ? (plus - minus) / 2 : 0.0;
+                if (k == 0) side = first.lat >= middle ? 1 : -1;
+                const double off[3] = {5.0 * side, 0.0, -5.0 * side};
+                put({sd, middle + off[lane], first.dy});
+            }
         }
         while (slots.size() < 8) {
             const size_t i = slots.size();
@@ -997,7 +1025,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return sum;
     };
     const bool one_right = side(L1) > side(L2);
-    if (name == "hongkong") in.grid_step = 6; // (RoadInput::grid_step)
+    if (name == "hongkong") in.grid_rows = 11; // (RoadInput::grid_rows)
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 
     // The scenery, each part in the slot GT3 draws it from: the race view's (and what is drawn after the cars) in

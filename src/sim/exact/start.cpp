@@ -1106,11 +1106,18 @@ Record start_car(const StartRace& race, const StartEntry& e, int i, Car::Later* 
     // side by side).
     const int table = int(race.course->grid().size());
     const bool made = race.made_grid != MadeGrid::Off && e.grid_slot >= table;
-    if (u32(e.grid_slot) >= (made ? kMaxCars : kGt3Cars)) throw std::runtime_error("race start: a grid slot outside the grid");
-    const int slot = made && table > 0 ? e.grid_slot % table : e.grid_slot;
+    // Ours: a course whose table has more places than GT3's 8 (a GT4 course's whole grid, gt4/course_import.h
+    // RoadInput::grid_rows): in our bigger fields the places past 8 are the table's own, each facing its own way.
+    const bool listed = race.made_grid != MadeGrid::Off && e.grid_slot >= int(kGt3Cars) && e.grid_slot < table;
+    if (u32(e.grid_slot) >= (made || listed ? kMaxCars : kGt3Cars)) throw std::runtime_error("race start: a grid slot outside the grid");
+    const int slot = made && table > 0 ? e.grid_slot % table : listed ? 0 : e.grid_slot;
     const CourseQuery::Slot s = race.course->slot(slot, race.road);
     const F pi = race.data ? folded(race.data->behaviour(), kPi.bits, 0x40490FDA) : kPi; // (2002 Tokyo-Geneva's: Europe 0x18E178)
     F x = s.x, y = -s.z, z = s.y, heading = race.course->slot(0, race.road).yaw + pi;
+    if (listed) {
+        const CourseQuery::Slot& g = race.course->grid()[size_t(e.grid_slot)];
+        x = g.x, y = -g.z, z = g.y, heading = g.yaw + pi;
+    }
     if (made) {
         s32 seg = -1;
         F mx, my, mz, mh;

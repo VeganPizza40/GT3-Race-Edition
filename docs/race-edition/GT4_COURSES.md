@@ -97,6 +97,12 @@ disc ships: every course is built on the player's machine from their own discs.
    Kong's 8 places are now made 6 m apart from GT4's first two (RoadInput::grid_step), so the game's follow at 6 m:
    the field ends about 186 m back, places 27-31 in the S. With 32 cars no one hits the wall; the last two lose 5-8 s
    getting going.
+10. **Hong Kong's whole grid (converter version 14).** Even 6 m a car left places 26-31 in the S, where car 26
+   backed up and held the rest for 5-10 s. The converter now writes all 32 places itself (RoadInput::grid_rows,
+   replacing grid_step): three abreast, 11 m a row, the lanes 5 m apart about the road's middle, the field ending
+   about 120 m back, on the start straight. The game takes places past GT3's 8 from the table in our bigger fields
+   (sim/exact/start.cpp, "listed"); GT3's courses have 8 places and are unaffected. In the user's 32-car event no one
+   backs up at the start; the back rows wait for room and go.
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

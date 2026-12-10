@@ -179,6 +179,37 @@ std::string course_pictures(const CourseEntry& e, const std::string& disc_path, 
     return fields;
 }
 
+bool is_course(const std::string& label) { return entry(label) != nullptr; }
+
+bool course_movie(const std::string& label, const std::string& disc_path,
+                  std::function<void(u64 offset, void* out, size_t len)>& read, u64& size) {
+    const CourseEntry* e = entry(label);
+    if (!e || disc_path.empty()) return false;
+    // A disc opened for the videos alone (the courses' one is the converter's, under its lock), kept while a reader has it.
+    static std::mutex m;
+    static std::weak_ptr<gt4r::Disc> open;
+    static std::string open_path;
+    std::shared_ptr<gt4r::Disc> d;
+    try {
+        std::lock_guard lock(m);
+        d = open_path == disc_path ? open.lock() : nullptr;
+        if (!d) {
+            d = std::shared_ptr<gt4r::Disc>(gt4r::Disc::open(disc_path));
+            if (!game_check(*d).empty()) return false;
+            open = d, open_path = disc_path;
+        }
+    } catch (const std::exception& ex) {
+        LOG_WARN("GT4 course video: %s", ex.what());
+        return false;
+    }
+    const Volume::Entry* v = d->volume().find(std::string("mpeg/main/") + e->crs + ".pss");
+    if (!v || v->compressed) return false;
+    const Volume::Entry entry_copy = *v;
+    size = entry_copy.size;
+    read = [d, entry_copy](u64 offset, void* out, size_t len) { d->volume().read_range(entry_copy, offset, out, len); };
+    return true;
+}
+
 Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir) {
     if (!vfs || disc_path.empty() || !host_path_exists(disc_path)) return;
     thread_ = std::thread([this, vfs = std::move(vfs), disc_path = std::move(disc_path), cache_dir = std::move(cache_dir)] {

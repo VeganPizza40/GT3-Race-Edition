@@ -34,6 +34,8 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_render.h>
 
+#include "video/movie_player.h"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -292,7 +294,12 @@ public:
 private:
     enum Hit { kStrip, kStripArrow, kFooter };
     void select(App& app, int to);
+    Result update_input(App& app);
     void render_sport(App& app, Ui& ui, PickerArt& art);
+    // A GT4 course's video behind its page, looped and silent (gt4::course_movie), once the selection has settled.
+    void course_movie(App& app, const std::string& label, const SDL_FRect& dst, float alpha);
+    std::unique_ptr<video::MoviePlayer> movie_;
+    std::string movie_label_;
     bool sport_ = false;
     std::string sport_context_;
     float sport_strip_ = 0, sport_step_ = 0;

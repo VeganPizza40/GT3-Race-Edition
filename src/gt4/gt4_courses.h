@@ -5,6 +5,7 @@
 // generated files: its definition and its course file), the course file made from the GT4 disc (course_import.h) the
 // first time the game reads it and kept in <data dir>/gt4/ from then on. Nothing of either disc ships.
 
+#include <functional>
 #include <string>
 #include <thread>
 #include <memory>
@@ -58,6 +59,14 @@ private:
     std::atomic<bool> stop_{false};
     std::thread thread_;
 };
+
+// A listed course's video on the GT4 disc (mpeg/main/<crs>.pss, the one Gran Turismo 4 plays behind its course
+// page), read straight from the disc: `read(offset, out, len)` and its size. False when the label is no listed
+// course or the disc has no video. The reader keeps a handle on the disc of its own and may be called from any thread.
+bool course_movie(const std::string& label, const std::string& disc_path,
+                  std::function<void(u64 offset, void* out, size_t len)>& read, u64& size);
+// Whether `label` is a listed GT4 course.
+bool is_course(const std::string& label);
 
 // A picture of the GT4 disc (a Tex1 file such as piece/crs_logo/<crs>.img) as a PNG; empty when it has none.
 // `aspect` > 0: cropped about its middle to that width over height.

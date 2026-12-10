@@ -108,7 +108,7 @@ enum Tab { kRace, kChamp, kTime, kDay, kSettings, kExtras, kTabs };
 const char* const kTabNames[kTabs] = {"Race", "Championship", "Time Trial", "Track Day", "Settings", "Extras"};
 const char* const kTabLabels[kTabs] = {"RACE", "CHAMPIONSHIP", "TIME TRIAL", "TRACK DAY", "SETTINGS", "EXTRAS"};
 const char* const kTabHelp[kTabs] = {"Your custom races. Build a grid, a weekend and a class mix.",
-                                     "A series of races with MotoGP points, per class in multiclass.",
+                                     "A series of races with points to the top 15, per class in multiclass.",
                                      "Any car, any course, alone on track. Chase your ghost.",
                                      "Open practice with other cars on track. No grid, no flag, no finish.",
                                      "Game, controls, display and sound. Discs and developer tools.",

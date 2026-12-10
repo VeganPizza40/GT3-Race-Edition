@@ -2488,7 +2488,7 @@ private:
         std::string field = std::to_string(grid_.shown() + 1) + " cars";
         if (!cls.empty()) field += ", " + classes_summary();
         ui.text(kLeftX + 4, 28, Ui::clip(cars_[size_t(custom_.car)].name + "   " + field, kChampW - 8), colors::kText);
-        ui.text(kLeftX + 4, 42, Ui::clip("MotoGP points, top 15" + std::string(cls.empty() ? "" : " in each class") + "   " + weekend_summary(),
+        ui.text(kLeftX + 4, 42, Ui::clip("Points to the top 15" + std::string(cls.empty() ? "" : " in each class") + "   " + weekend_summary(),
                                          kChampW - 8), colors::kDim);
         const std::vector<ChampItem> items = champ_items();
         for (size_t i = 0; i < items.size(); ++i) {
@@ -2568,7 +2568,7 @@ private:
         const float x = 330, w = 302;
         if (c == 0) {
             ui.text(x, 162, "New championship", colors::kAccent);
-            for (float y = 178; const std::string& l : Ui::wrap("A series of races with one field and MotoGP points (top 15; "
+            for (float y = 178; const std::string& l : Ui::wrap("A series of races with one field and points to the top 15 ("
                                                                 "per class in multiclass). It starts from your last custom race.", w))
                 ui.text(x, y, l, colors::kText), y += 11;
             return;

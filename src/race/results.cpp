@@ -1,5 +1,7 @@
 #include "race/results.h"
 
+#include <set>
+
 #include "base/ee_float.h"
 #include "base/log.h"
 #include "formats/menu/mbl.h"
@@ -770,6 +772,25 @@ void practice_list_times(std::vector<ResultRow>& rows, std::span<const u32> best
     }
 }
 
+bool QuickMenu::items_span(const SDL_FRect& dst, SDL_FRect& out) const {
+    if (!ctl_ || !ctl_->has_page() || ctl_->depth() != 0) return false;
+    bool any = false;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    for (int i = 0; i < int(ctl_->items().size()); ++i) {
+        SDL_FRect b, clip;
+        if (!ctl_->item_box(i, b, &clip)) continue;
+        // (a scrolling row: only what its window shows)
+        const float l = std::max(b.x, clip.x), r = std::min(b.x + b.w, clip.x + clip.w);
+        if (r <= l) continue;
+        if (!any) x0 = l, x1 = r, y0 = b.y, y1 = b.y + b.h, any = true;
+        else x0 = std::min(x0, l), x1 = std::max(x1, r), y0 = std::min(y0, b.y), y1 = std::max(y1, b.y + b.h);
+    }
+    if (!any) return false;
+    const float sx = dst.w / 640.0f, sy = dst.h / 448.0f;
+    out = {dst.x + x0 * sx, dst.y + (448.0f - y1) * sy, (x1 - x0) * sx, (y1 - y0) * sy};
+    return true;
+}
+
 void QuickMenu::draw(SDL_Renderer*, const SDL_FRect& dst) {
     if (!ctl_ || !renderer_) return;
     std::vector<menu::ElementDraw> list = ctl_->draw_list();
@@ -815,6 +836,19 @@ void QuickMenu::draw(SDL_Renderer*, const SDL_FRect& dst) {
             d.has_text_color = true;
             d.text_color = {1.0f, 116.0f / 255.0f, 0.0f, 1.0f};
         }
+    }
+    if (sport_ && ctl_->has_page()) {
+        // The root page's own layers go (their parts and their alternative looks); its items and popups stay.
+        std::set<const menu::Element*> own;
+        const menu::flow::MenuSet::PageRef root = ctl_->page_at(0);
+        if (root)
+            for (const menu::Layer& l : root.layout().layers)
+                for (const auto* v : {&l.elements, &l.widgets})
+                    for (const menu::Element& e : *v) {
+                        own.insert(&e);
+                        for (const menu::Element& a : e.alt) own.insert(&a);
+                    }
+        std::erase_if(list, [&](const menu::ElementDraw& d) { return d.element && own.count(d.element); });
     }
     menu::apply_text_inset(list);
     menu::RenderOptions ro{false, false, true, true};

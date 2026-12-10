@@ -273,6 +273,9 @@ struct Shard {
     };
     std::vector<Ghost> ghosts;
     std::vector<SDL_FPoint> last; // the red shape as last drawn (window units)
+    // Its colours: GT3: Sport's red, or (the race menu's pages) the yellow of GT3's race menu buttons.
+    Color hi = kRedHi, mid = kRed, deep = kRedDeep, back{255, 180, 138};
+    void yellow() { hi = {255, 226, 96}, mid = {255, 204, 0}, deep = {214, 150, 0}, back = {255, 246, 200}; }
 
     // To a box (design units) with `seed`'s shape; `rot` in degrees.
     void to(float bx, float by, float bw, float bh, float r, u32 seed, bool animate) {
@@ -341,12 +344,12 @@ struct Shard {
             float gy = 0;
             for (auto& q : p) gy += q.y / float(p.size());
             for (auto& q : p) q.x += g.dx * v.k * t, q.y = gy + (q.y - gy) * (1 - 0.4f * t);
-            poly(r, p, with_alpha(kRed, 0.55f * (1 - t) * alpha));
+            poly(r, p, with_alpha(mid, 0.55f * (1 - t) * alpha));
         }
         // Pink layer behind, offset up and right.
         std::vector<SDL_FPoint> pk;
         for (int i = 0; i < 4; ++i) pk.push_back(place(pink[size_t(i * 2)].x, pink[size_t(i * 2 + 1)].x, v.s(6), v.s(-3)));
-        poly(r, pk, with_alpha(Color{255, 180, 138}, 0.8f * alpha));
+        poly(r, pk, with_alpha(back, 0.8f * alpha));
         // The red shard, lighter top left to darker bottom right.
         SDL_FPoint p[kPts];
         Color c[kPts];
@@ -356,7 +359,7 @@ struct Shard {
             p[i] = place(px, py);
             last.push_back(p[i]);
             const float t = std::clamp((px + py) / 200, 0.0f, 1.0f);
-            Color base = t < 0.45f ? mix(kRedHi, kRed, t / 0.45f) : mix(kRed, kRedDeep, (t - 0.45f) / 0.55f);
+            Color base = t < 0.45f ? mix(hi, mid, t / 0.45f) : mix(mid, deep, (t - 0.45f) / 0.55f);
             base = mix(base, Color{255, 200, 170}, 0.35f * flash);
             c[i] = with_alpha(base, alpha);
         }
@@ -372,20 +375,21 @@ struct Shard {
 
 // A page's heading (the home menu's panel heading): `title` (capitals) tilted up over GT3's slash, white-pink then red,
 // `sub` in a line beside it. Design units: its baseline at y 190 from x 48.
-inline void heading(Ui& ui, const View& v, std::string_view title, std::string_view sub, float alpha) {
+inline void heading(Ui& ui, const View& v, std::string_view title, std::string_view sub, float alpha, Color slash = kRed,
+                    Color slash_back = Color{255, 225, 210}, float baseline = 190) {
     SDL_Renderer* r = ui.renderer();
     Style h;
     h.em = v.s(70), h.color = with_alpha(kCream, alpha), h.rot = -3;
-    const float x = v.x(48), base = v.y(190), w = text_w(h, title);
+    const float x = v.x(48), base = v.y(baseline), w = text_w(h, title);
     const float rad = -3 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
     auto P = [&](float dx, float dy) -> SDL_FPoint { return {x + dx * cs - dy * sn, base + dx * sn + dy * cs}; };
     const float H = v.s(70) * 0.72f;
     poly(r, {P(-v.s(30), -H * 0.08f), P(w + v.s(110), -H * 0.7f), P(w + v.s(104), -H * 0.5f), P(-v.s(26), H * 0.1f)},
-         with_alpha(Color{255, 225, 210}, alpha));
+         with_alpha(slash_back, alpha));
     poly(r, {P(-v.s(16), -H * 0.22f), P(w + v.s(80), -H * 0.62f), P(w + v.s(78), -H * 0.52f), P(-v.s(14), -H * 0.1f)},
-         with_alpha(kRed, alpha));
+         with_alpha(slash, alpha));
     label(ui, x, base, title, h);
-    ui.text_face(FontFace::Body, v.s(18), x + w + v.s(40), v.y(186), sub, with_alpha(kDim, alpha));
+    ui.text_face(FontFace::Body, v.s(18), x + w + v.s(40), v.y(baseline - 4), sub, with_alpha(kDim, alpha));
 }
 
 // The home menu behind another page of its look: its scene (still playing; dimmed as behind an open panel) and its top

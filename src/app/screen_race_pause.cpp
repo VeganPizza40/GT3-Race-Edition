@@ -19,6 +19,7 @@ std::vector<std::string> RaceScreen::pause_items() const {
         std::vector<std::string> v{"Resume replay", "Restart replay", "Camera"};
         if (photo_allowed()) v.insert(v.end(), {"Photo mode", "Video export"});
         if (ss_offered_ && photo_allowed()) v.push_back(ss_item());
+        if (sport_menus()) v.insert(v.begin() + 2, "Replay options"); // (Gran Turismo 3: Sport: one list, GT3's window's too)
         if (theater_) v.push_back("Exit to theater");
         else v.insert(v.end(), {"Save replay", "Stop replay (drive)", exit});
         return v;
@@ -51,6 +52,8 @@ void RaceScreen::open_pause(App& app) {
     // A run that set a record keeps RETRY greyed out until the next run (presentation §E3).
     pause_menu_.set_retry_enabled(!retry_locked_);
     pause_menu_.open(pause_kind());
+    // Gran Turismo 3: Sport: one list (GT3's window's CONTINUE / RETRY / EXIT are in it), in its look.
+    if (sport_menus() && pause_more_allowed()) pause_more_ = true;
     silence(app);
 }
 
@@ -162,6 +165,8 @@ void RaceScreen::pause_more_choose(App& app) {
         save_current_replay();
     } else if (it == "Camera") {
         next_view(camera_, 0);
+    } else if (it == "Replay options") {
+        pause_result(app, PauseMenu::Result::ReplayOptions);
     } else if (it == "Photo mode") {
         open_photo(app);
     } else if (it == "Video export") {
@@ -195,7 +200,7 @@ bool RaceScreen::menu_pointer(App& app) {
     using K = PointerInput::Action::Kind;
     const SDL_FRect f = menu_frame_;
     for (const PointerInput::Action& a : menu_pointer_.take()) {
-        if ((a.kind != K::Hover && a.kind != K::Click) || f.w <= 0 || f.h <= 0) continue;
+        if ((a.kind != K::Hover && a.kind != K::Click) || ((f.w <= 0 || f.h <= 0) && !sport_menus())) continue;
         const bool tap = a.kind == K::Click;
         const float mx = (a.x - f.x) * 640.0f / f.w, my = 448.0f - (a.y - f.y) * 448.0f / f.h; // menu units, y up
         if (paused_ && photo_) return false; // (the pad only)
@@ -212,7 +217,7 @@ bool RaceScreen::menu_pointer(App& app) {
                 return true;
             }
         } else if (paused_) {
-            const int i = pause_more_row(app.ui(), a.x, a.y);
+            const int i = sport_menus() ? sport_row_at(a.x, a.y) : pause_more_row(app.ui(), a.x, a.y);
             if (i < 0) continue;
             if (tap && i == pause_sel_) {
                 pause_more_choose(app);
@@ -228,7 +233,7 @@ bool RaceScreen::menu_pointer(App& app) {
                 return true;
             }
         } else if (quick_ && (panel_ == Panel::Options || panel_ == Panel::Settings)) {
-            const int i = option_list_row(option_rows().size(), a.x, a.y, f);
+            const int i = sport_menus() ? sport_row_at(a.x, a.y) : option_list_row(option_rows().size(), a.x, a.y, f);
             if (i < 0) continue;
             if (tap && i == panel_sel_) change_option(app, i, 1);
             else panel_sel_ = i;
@@ -255,6 +260,10 @@ void RaceScreen::render_pause(Ui& ui) {
         if (dst.x > 0) ui.fill(0, 0, dst.x, H, dim);
         if (dst.x + dst.w < W) ui.fill(dst.x + dst.w, 0, W - dst.x - dst.w, H, dim);
         replay_opts_.draw(dst, !app_ || !split_horizontal(*app_));
+        return;
+    }
+    if (pause_more_ && sport_menus()) {
+        draw_sport_pause(ui);
         return;
     }
     if (!pause_more_) {

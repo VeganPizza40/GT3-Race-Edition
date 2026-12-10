@@ -77,6 +77,7 @@ them, then the state.
 | `screen_race_audio.cpp` | Music cues, the song controls (`song_controls`, `skip_song`), course ambience listeners, extra car sound inputs, `silence` |
 | `screen_race_select.cpp` | The standalone selection page: course / car picker and saved-replay list |
 | `screen_race_quick_menu.cpp` | Pre-race and result quick menus (layout per mode, item actions, disabled items), free run before a GT race, the run's records and Top 3 (`record_run`, `fill_top3`), options / settings / records panels |
+| `screen_race_sport.cpp` | Gran Turismo 3: Sport's in-race screens (mockup approved 2026-12-10): the race menu round GT3's yellow buttons (`QuickMenu::set_sport` keeps only the root page's items; heading, grid lined up with the buttons, the race behind sharp), SETTING (qualifying tyre, recommended strategy, start tyres, stops; the plan card with stints and estimates) and OPTIONS, the pause list (GT3's window folded into it), the results / points panel, the replay tag and bar |
 | `screen_race_pause.cpp` | The pause window (GT3's PauseMenu, REPLAY OPTIONS, our longer list), the song under it (`draw_song`, L1 / R1) |
 | `screen_race_results.cpp` | Result rows, the result latched and posted to the menus, `leave`, race display strings |
 | `screen_race_replay.cpp` | Recording / playback glue, replay view modes and REPLAY OPTIONS, the replay pad and the followed car, the camera manager's 60 Hz frames (music cut requests, view mode 1's handler), the dissolve and the post pass's grade |

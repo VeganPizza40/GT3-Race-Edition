@@ -921,7 +921,10 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     if (quick_) {
         ui.fill(0, 0, W, H, Color{0, 0, 0, 255});
         bool licence_box = preview_ && !license_event_.empty();
-        if (panel_ == Panel::None && (backdrop_ || preview_) && (!licence_box || quick_menu_.on_root()) && app.gpu() &&
+        // Gran Turismo 3: Sport: the race menu, SETTING and OPTIONS over the whole screen, the race behind them sharp.
+        const bool sport = sport_menus() && !licence_box;
+        const bool sport_panel = sport && (panel_ == Panel::Options || panel_ == Panel::Settings);
+        if ((panel_ == Panel::None || sport_panel) && (backdrop_ || preview_) && (!licence_box || quick_menu_.on_root()) && app.gpu() &&
             track_ && vehicle_) {
             // The race behind the menu (race::menu_backdrop): GT3's licence menu draws it into
             // the preview box (32, 58, 280, 210) of the menu frame, the time trial's, free run's,
@@ -930,6 +933,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             if (!view_) view_ = std::make_unique<render::View3D>(*app.gpu());
             float sx = menu_dst.w / 640.0f, sy = menu_dst.h / 448.0f;
             SDL_FRect box = licence_box ? SDL_FRect{menu_dst.x + 32 * sx, menu_dst.y + 58 * sy, 280 * sx, 210 * sy}
+                            : sport     ? SDL_FRect{0, 0, W, H}
                                         : menu_dst;
             // Concept's course license menu (without the pace car): its box on the right, (332, 62, 280, 242) of the
             // Tokyo-Geneva program's 512-line frame (ShortmenuConceptLicenseRender, 0x1337F8).
@@ -947,11 +951,14 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             // the box showed none before a run, then the map of wherever the last run ended).
             update_env_cube();
             render::DrawOptions bo = draw_options();
-            if (!licence_box) apply_depth_of_field(bo); // (the licence box: GT3's 2P-style pass, none)
+            if (!licence_box && !sport) apply_depth_of_field(bo); // (the licence box: GT3's 2P-style pass, none)
             view_->draw(ui.renderer(), box, camera_.view(), camera_.projection(box.w / box.h), eye, items_, bo);
         }
         menu_frame_ = menu_dst;
-        if (panel_ != Panel::None) draw_panel(app, menu_dst);
+        quick_menu_.set_sport(sport);
+        if (sport_panel) draw_sport_panel(app, ui);
+        else if (panel_ != Panel::None) draw_panel(app, menu_dst);
+        else if (sport) draw_sport_menu(app, ui, menu_dst);
         else quick_menu_.draw(ui.renderer(), menu_dst);
         if (toast_time_ > 0) {
             float w = std::ceil(Ui::text_width(toast_)) + 16;
@@ -1212,8 +1219,12 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     } else if (((replaying_ && preset_.hud) || attract_ || demo_replay()) && !split) {
         // Replays and the attract demo (presentation §G): the mark on its timer, in replays only
         // while no ITEM is on, in the attract demo always; the REPLAY OPTIONS items and the title.
-        if (attract_ || !replay_settings_.items)
-            hud_.draw_replay_mark(ui.renderer(), mark_timer_.alpha(), original_res_ ? &rect : nullptr, original_res_);
+        if (attract_ || !replay_settings_.items) {
+            if (!attract_ && sport_menus() && !original_res_) {
+                if (!paused_) draw_sport_replay_tag(ui, mark_timer_.alpha()); // (the pause list has its own heading)
+            }
+            else hud_.draw_replay_mark(ui.renderer(), mark_timer_.alpha(), original_res_ ? &rect : nullptr, original_res_);
+        }
         if (!attract_) draw_replay_items(app, ui, rect);
     } else if (preset_.hud) {
         HudData d = hud_data(0);
@@ -1287,10 +1298,14 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             // Car pictures in every row, as in 2P (the 1P capture of the Sunday Cup results).
             // The panel covers the whole HUD, the lap / time block too (presentation §B6).
             // A championship round's POINTS and TOTAL POINT pages follow (race::ResultPanelFlow).
-            std::vector<ResultRow> rows = result_panel_rows(result_panel_.page());
-            std::vector<SDL_FRect> icons;
-            results_.draw(ui.renderer(), hud_.fonts(), rows, result_panel_.view(finish_wait_), menu_dst, &icons);
-            for (size_t i = 0; i < rows.size() && i < icons.size(); ++i) draw_car_icon(app, rows[i].car, icons[i], i, true);
+            if (sport_menus()) {
+                draw_sport_results(app, ui); // (Gran Turismo 3: Sport's panel; the HUD stays round it)
+            } else {
+                std::vector<ResultRow> rows = result_panel_rows(result_panel_.page());
+                std::vector<SDL_FRect> icons;
+                results_.draw(ui.renderer(), hud_.fonts(), rows, result_panel_.view(finish_wait_), menu_dst, &icons);
+                for (size_t i = 0; i < rows.size() && i < icons.size(); ++i) draw_car_icon(app, rows[i].car, icons[i], i, true);
+            }
         } else if (!license_event_.empty()) {
             // Over the live race (the car under the stop driver, the race camera, the HUD):
             // a 1/3 black dim, the medal model, the word and the time; or the bluish wash

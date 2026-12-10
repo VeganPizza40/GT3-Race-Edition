@@ -31,6 +31,15 @@ void RaceScreen::start_free_run(App& app) {
             return;
         }
     }
+    // Gran Turismo 3: Sport: qualifying on SETTING's qualifying set, fresh (the race's plan back on after it).
+    const bool qualifying = launch_.request.qualifying && (practice_minutes_ <= 0 || practice_done_) && !qualifying_done_;
+    if (qualifying && race_free_tires_ && !player_tire_sets_.empty()) {
+        race::TirePlan q;
+        q.start = qual_stage();
+        LOG_INFO("Race: qualifying on %s", race::tire_choice_name(q.start).c_str());
+        fit_tires(app, q);
+        qual_fitted_ = true;
+    }
     free_run_ = true;
     quick_ = prerace_ = false;
     race_mode_ = false;
@@ -62,6 +71,11 @@ void RaceScreen::end_free_run(App& app) {
     }
     free_run_ = false;
     race_mode_ = true;
+    if (qual_fitted_) { // (qualifying's set off: the race's plan)
+        qual_fitted_ = false;
+        fit_tires(app, player_plan_);
+        player_tires_changed_ = false;
+    }
     restart();
     open_prerace_menu(app);
 }
@@ -302,6 +316,7 @@ void RaceScreen::open_prerace_menu(App& app) {
             LOG_INFO("Race pre-race list: %-40s %s%s", text::game_text_to_utf8(r.name, hud_.fonts().jis()).c_str(),
                      text::game_text_to_utf8(r.time, hud_.fonts().jis()).c_str(), r.points.empty() ? "" : (" " + r.points).c_str());
         prerace_rows_ = rows;
+        menu_rows_ = rows, sport_grid_follow_ = true;
         quick_menu_.set_rows(std::move(rows));
     }
     // "%d %s" with the realtime text's Lap (under 2) or Laps (0x12D450), in every qm_laps widget
@@ -328,6 +343,7 @@ void RaceScreen::open_quick_menu(App& app) {
         latched_rows_ ? *latched_rows_ : race::result_menu_list(result_list(), finished_, result_menu_rows(), prerace_rows_);
     for (const ResultRow& r : rows)
         LOG_INFO("Race result: %-40s %s", text::game_text_to_utf8(r.name, hud_.fonts().jis()).c_str(), r.time.c_str());
+    menu_rows_ = rows, sport_grid_follow_ = true;
     quick_menu_.set_rows(std::move(rows));
     fill_championship(nullptr);
     if (!license_event_.empty()) fill_license_menu(app); // the test's name and target times
@@ -352,6 +368,9 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
     // A run (a free run's lap) better than the ghost with the Ghost option off: the menu opens
     // on "Update Ghost?" (presentation §G11; once its root page can take the popup).
     if (ghost_ask_ && quick_menu_.on_root() && quick_menu_.open_page("ghost_dlg")) ghost_ask_ = false;
+    // Gran Turismo 3: Sport: Up / Down scroll the grid (GT3's buttons keep Left / Right and the focus).
+    if (sport_menus() && quick_menu_.on_root())
+        if (const int dv = app.menu().vertical()) sport_grid_top_ += dv, sport_grid_follow_ = false;
     QuickMenu::Choice choice = quick_menu_.update(menu_keys(app.input().pad(0)), dt);
     for (const std::string& se : quick_menu_.take_sounds()) quick_sounds_.play(app.audio().voices(), se);
     bool scripted_choice = false;
@@ -464,6 +483,7 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
         }
         panel_ = Panel::Settings;
         panel_sel_ = 0;
+        if (sport_menus() && !backdrop_ && !preview_) start_menu_backdrop(prerace_); // (Gran Turismo 3: Sport: the race behind it)
         break;
     case QmAction::NextSession:
         quick_ = false;
@@ -497,15 +517,20 @@ std::vector<OptionRow> RaceScreen::option_rows() const {
     std::vector<OptionRow> rows;
     rows.push_back({"Transmission", controls_.config().automatic ? "AT" : "MT"});
     if (panel_ == Panel::Settings) {
-        // Ours (free tires): the player's set, of those GT Mode fits on the car.
-        if (race_free_tires_ && !player_tire_sets_.empty()) {
-            // Recommended (Neutral by default): the plan an AI driver of that leaning takes, the rows below it greyed.
-            static constexpr const char* kStrategyNames[] = {"Neutral", "Aggressive", "Conservative", "OFF"};
-            rows.push_back({"Recommended pit strategy", kStrategyNames[std::clamp(tire_strategy_, 0, 3)]});
-            rows.push_back({"Tires", race::tire_choice_name(player_plan_.start), tires_recommended()});
-            for (int k = 0; k < 3; ++k) {
-                const int st = player_plan_.stops[size_t(k)];
-                rows.push_back({"Pit stop " + std::to_string(k + 1), st < 0 ? "-" : race::tire_choice_name(st), tires_recommended()});
+        // Ours (free tires): the qualifying set (a weekend with qualifying), then the race's plan. Recommended (Neutral by
+        // default): the plan an AI driver of that leaning takes, the rows below it greyed.
+        static constexpr const char* kStrategyNames[] = {"Neutral", "Aggressive", "Conservative", "OFF"};
+        for (const SetKey k : settings_keys()) {
+            switch (k) {
+            case SetKey::Trans: break; // (above)
+            case SetKey::Qual: rows.push_back({"Qualifying tires", race::tire_choice_name(qual_stage()), qualifying_done_}); break;
+            case SetKey::Strategy: rows.push_back({"Recommended strategy", kStrategyNames[std::clamp(tire_strategy_, 0, 3)]}); break;
+            case SetKey::Start: rows.push_back({"Start tires", race::tire_choice_name(player_plan_.start), tires_recommended()}); break;
+            default: {
+                const int n = int(k) - int(SetKey::Stop0);
+                const int st = player_plan_.stops[size_t(n)];
+                rows.push_back({"Pit stop " + std::to_string(n + 1), st < 0 ? "\xe2\x80\x94" : race::tire_choice_name(st), tires_recommended()});
+            }
             }
         }
         return rows;
@@ -542,28 +567,41 @@ void RaceScreen::set_tire_strategy(int s) {
 }
 
 void RaceScreen::change_option(App& app, int row, int dir) {
-    if (panel_ == Panel::Settings && row == 1) {
-        // Recommended: Neutral, Aggressive, Conservative (the player on the plan an AI driver of that leaning takes), OFF
-        // (the plan it was on kept to start from).
-        set_tire_strategy((tire_strategy_ + (dir < 0 ? 3 : 1)) % 4);
-        return;
-    }
-    if (panel_ == Panel::Settings && row >= 2 && row <= 5) {
-        // Tires and Pit stop 1 .. 3 (free tires, Recommended off): the next set (a stop also "-", fresh tires of the set it
-        // is on); the car is built again as the panel closes.
-        if (tires_recommended()) return;
-        --row;
-        std::vector<int> choices;
-        if (row > 1) choices.push_back(-1);
-        for (const race::TireSet& t : player_tire_sets_) choices.push_back(t.stage);
-        const int n = int(choices.size());
-        if (n == 0) return;
-        int& v = row == 1 ? player_plan_.start : player_plan_.stops[size_t(row - 2)];
-        int i = int(std::find(choices.begin(), choices.end(), v) - choices.begin());
-        i = i < n ? (i + (dir < 0 ? -1 : 1) + n) % n : 0;
-        v = choices[size_t(i)];
-        player_tires_changed_ = true;
-        return;
+    if (panel_ == Panel::Settings) {
+        const std::vector<SetKey> keys = settings_keys();
+        const SetKey k = row >= 0 && row < int(keys.size()) ? keys[size_t(row)] : SetKey::Trans;
+        if (k == SetKey::Strategy) {
+            // Recommended: Neutral, Aggressive, Conservative (the player on the plan an AI driver of that leaning takes), OFF
+            // (the plan it was on kept to start from).
+            set_tire_strategy((tire_strategy_ + (dir < 0 ? 3 : 1)) % 4);
+            return;
+        }
+        if (k == SetKey::Qual) {
+            if (qualifying_done_) return;
+            const int n = int(player_tire_sets_.size());
+            int i = 0;
+            while (i < n && player_tire_sets_[size_t(i)].stage != qual_stage()) ++i;
+            i = i < n ? (i + (dir < 0 ? -1 : 1) + n) % n : 0;
+            qual_tire_ = player_tire_sets_[size_t(i)].stage;
+            return;
+        }
+        if (k != SetKey::Trans) {
+            // Start tires and Pit stop 1 .. 3 (Recommended off): the next set (a stop also "-", fresh tires of the set it is
+            // on); the car is built again as the panel closes.
+            if (tires_recommended()) return;
+            const int slot = k == SetKey::Start ? 0 : int(k) - int(SetKey::Stop0) + 1;
+            std::vector<int> choices;
+            if (slot > 0) choices.push_back(-1);
+            for (const race::TireSet& t : player_tire_sets_) choices.push_back(t.stage);
+            const int n = int(choices.size());
+            if (n == 0) return;
+            int& v = slot == 0 ? player_plan_.start : player_plan_.stops[size_t(slot - 1)];
+            int i = int(std::find(choices.begin(), choices.end(), v) - choices.begin());
+            i = i < n ? (i + (dir < 0 ? -1 : 1) + n) % n : 0;
+            v = choices[size_t(i)];
+            player_tires_changed_ = true;
+            return;
+        }
     }
     switch (row) {
     case 0: controls_.config().automatic = !controls_.config().automatic; break;
@@ -623,6 +661,15 @@ void RaceScreen::apply_player_tires(App& app) {
         quick_ = true;
     }
     toast("Settings applied");
+}
+
+// The player's car built on `plan` (Gran Turismo 3: Sport: qualifying's set), the opponents on theirs; the player's plan kept.
+void RaceScreen::fit_tires(App& app, const race::TirePlan& plan) {
+    const race::TirePlan keep = player_plan_;
+    player_plan_ = plan;
+    set_tire_sources(courses_[size_t(course_sel_)].label);
+    player_plan_ = keep;
+    build_vehicle(app);
 }
 
 // Ours (Quick race's custom race): the player's and the opponents' cars on their tire plans, each set tuned for the race's

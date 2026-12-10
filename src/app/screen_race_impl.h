@@ -55,6 +55,7 @@
 #include "race/sun_glare.h"
 #include "race/replay_post.h"
 #include "race/sun_disc.h"
+#include "app/sport_look.h"
 #include "race/results.h"
 #include "race/pause_menu.h"
 #include "race/photo_camera.h"
@@ -806,6 +807,28 @@ private:
     bool menu_pointer(App& app);
     void online_pause_note(Ui& ui);
     void render_pause(Ui& ui);
+    // Gran Turismo 3: Sport's in-race screens (screen_race_sport.cpp): the race menu round GT3's buttons, SETTING and
+    // OPTIONS, the pause list, the results panel, the replay's tag and bar.
+    enum class SetKey { Trans, Qual, Strategy, Start, Stop0, Stop1, Stop2 }; // SETTINGS' rows
+    bool sport_menus() const;
+    float sport_dt();
+    void sport_cursor(Ui& ui, const sport::View& v, int key, float x, float y, float w, float h, bool yellow);
+    std::string sport_course() const;
+    std::string sport_summary() const;
+    std::string sport_class(int car) const;
+    std::string sport_row_name(const ResultRow& r);
+    void draw_sport_menu(App& app, Ui& ui, const SDL_FRect& dst);
+    void draw_sport_panel(App& app, Ui& ui);
+    void draw_sport_pause(Ui& ui);
+    void draw_sport_results(App& app, Ui& ui);
+    void draw_sport_replay_tag(Ui& ui, float alpha);
+    void draw_sport_replay_bar(Ui& ui);
+    int sport_row_at(float x, float y) const;
+    std::vector<SetKey> settings_keys() const;
+    int qual_stage() const;
+    std::vector<std::array<int, 3>> plan_stints(const race::TirePlan& plan) const;
+    const std::vector<race::TirePlan>& leaning_plans();
+    void fit_tires(App& app, const race::TirePlan& plan); // the player's car built on `plan` (qualifying's set, the race's)
 
     // Results (screen_race_results.cpp)
     static std::string ascii(const std::string& s);
@@ -1319,6 +1342,19 @@ private:
     std::vector<CarEntry> cars_;
     int course_sel_ = 0, car_sel_ = 0, column_ = 0, pause_sel_ = 0;
     bool pause_more_ = false;
+    // (screen_race_sport.cpp)
+    sport::Shard sport_cur_;
+    int sport_cur_key_ = -1;
+    bool sport_cur_yellow_ = false;
+    sport::Spring sport_bar_y_;
+    u64 sport_ticks_ = 0;
+    std::vector<SDL_FRect> sport_rows_;     // the rows last drawn (UI units): the panel's or the pause list's
+    std::vector<ResultRow> menu_rows_;      // the race menu's grid
+    int sport_grid_top_ = 0;                // its first row shown
+    bool sport_grid_follow_ = true;         // kept on the player's row until scrolled
+    int qual_tire_ = -1;                    // SETTINGS' qualifying set (-1: the softest)
+    bool qual_fitted_ = false;              // the car is on it (qualifying)
+    std::vector<race::TirePlan> leaning_plans_;
     std::optional<race::PhotoCamera> photo_; // photo mode is on (paused, over the Select list)
     float photo_alpha_ = 0;           // the paused moment: its place in the tick and the player's car there
     sim::VehicleState photo_state_;

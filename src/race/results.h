@@ -391,6 +391,11 @@ public:
     // item can. A disabled item stays focusable, is drawn darkened and refuses confirm.
     void set_items(const QuickMenuItems& items) { *items_ = items; }
     bool item_enabled(const std::string& item) const;
+    // Ours (Gran Turismo 3: Sport): draw only the root page's items (GT3's icon buttons, their focus and confirm effects)
+    // and its popups, not the root page's own layers (background, title, list, help line): the race screen draws those.
+    void set_sport(bool on) { sport_ = on; }
+    // The root page's items' span on screen (`dst` as draw()'s), while the root page is up; false otherwise.
+    bool items_span(const SDL_FRect& dst, SDL_FRect& out) const;
 
     // What the player chose: an item of the root page after its confirm feedback
     // ("start", "replay", "save_replay", "option", "exit", ...), or of a dialog page
@@ -445,6 +450,7 @@ private:
     u16 ignore_ = 0xFFFF; // keys held since the menu opened
     double acc_ = 0;
     std::vector<std::string> sounds_;
+    bool sport_ = false;
     std::shared_ptr<std::optional<QuickMenuItems>> items_ = std::make_shared<std::optional<QuickMenuItems>>();
 };
 

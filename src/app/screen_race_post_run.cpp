@@ -212,6 +212,8 @@ void RaceScreen::start_menu_backdrop(bool before_run) {
     // Concept's single race menu, before and after a race: the race behind it (its driver's loop restarts the race in
     // play mode 2 before every menu, 0x131BF4).
     if (concept_menus() && run_kind() == race::RunKind::ArcadeRace) b = race::MenuBackdrop::Race;
+    // Gran Turismo 3: Sport: the race behind its result menu too (GT3's has its own background, which goes).
+    if (sport_menus() && b == race::MenuBackdrop::None) b = race::MenuBackdrop::Race;
     switch (b) {
     case race::MenuBackdrop::None: return;
     case race::MenuBackdrop::Preview: start_preview(); return;

@@ -36,7 +36,24 @@ disc ships: every course is built on the player's machine from their own discs.
    lit pass (kind 4, ALPHA 0x58) over the road, kerbs, fences and advertising boards is added where the base
    pass's frame alpha lets it. Left as an ordinary blended layer it covered what was under it, and Tsukuba's
    boards, kerbs and Dunlop arch came out black (converter version 4).
-5. More courses, then GT4 cars.
+5. **More courses (first batch done), then GT4 cars.** Listed: Tsukuba, Suzuka, Fuji Speedway 2005 and 90's, Twin
+   Ring Motegi Road Course, Infineon Sports Car Course, Autumn Ring, Hong Kong. Each was raced headless (two cars,
+   three laps, then a 32-car field on four of them) with no car stopping on the road. What the batch needed:
+   - **Crossings.** The main line's heights are followed along the road (of the road's vertices near each point, the
+     one nearest the previous point's height), and a triangle's lap distance is its nearest point on the line's steps
+     with height weighted 10x. Before, Suzuka's bridge took the lower road's segment and the cars stopped under it.
+     GT4's gates are no height guide: Infineon's are flat, 20 m above the road.
+   - **Speed adjustment -128** on a line point means GT4's drivers pass over it when they plan their speed (GT4
+     Revisited's `drivers.cpp`): written as 0. Copied as it was, it read as 128 km/h slower and the cars crawled at
+     20 km/h into Fuji's, Motegi's, Suzuka's and Hong Kong's corners.
+   - **Driver sets**: GT4's bytes 0-8 and its corner bonus (15, 17: none) over the donor's; the donor's 20 km/h bonus
+     took the cars wide in hairpins, where they stopped at the apex and backed up.
+   - **Made in the background**: `gt4::Prebuild` makes the courses not cached yet on its own thread when the disc is
+     opened (about 8 s for the eight), so Quick race does not wait for them.
+   Still: in a 32-car field a car that is hit and spins can take GT3's drivers half a minute to get going again (Motegi);
+   that is GT3's drivers in a crowd, not the course. Fuji's two layouts share GT4's one logo in the course strip.
+   Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the city and original courses, dirt and
+   snow, which would need their surfaces checked).
 
 ## What carries over, and what does not
 

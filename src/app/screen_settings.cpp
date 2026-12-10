@@ -2429,10 +2429,11 @@ private:
                 names += (names.empty() ? "" : ", ") + std::string(e.name);
                 made += host_path_exists(app.data_dir() + "gt4/files/" + e.label);
             }
-            info("GT4 courses", names,
-                 "In the course lists with the GT3 courses. " +
-                     std::string(made == gt4::course_list().size() ? "All made and kept in the game's data folder (gt4)."
-                                 : "Each is made from your disc the first time you race it (a second or so), then kept."));
+            const size_t n = gt4::course_list().size();
+            info("GT4 courses", std::to_string(n) + " courses" + (made < n ? " (" + std::to_string(made) + " made)" : ""),
+                 names + ". In the course lists with the GT3 courses. " +
+                     std::string(made == n ? "All made and kept in the game's data folder (gt4)."
+                                           : "Each is made from your disc while the game starts (a second or so), then kept."));
         }
         if (!app.gt4_error().empty()) info("Last GT4 error", app.gt4_error());
     }

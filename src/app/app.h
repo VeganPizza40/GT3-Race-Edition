@@ -6,6 +6,7 @@
 #include "base/config.h"
 #include "disc/disc.h"
 #include "game/save_folder.h"
+#include "gt4/gt4_courses.h"
 #include "input/input_manager.h"
 #include "platform/aspect.h"
 #include "platform/display_insets.h"
@@ -332,6 +333,8 @@ private:
     // vfs/vfs.h): a disc closed while one is still read lasts until its reader goes.
     std::shared_ptr<Disc> disc_;
     std::shared_ptr<Vfs> vfs_;
+    // Makes the GT4 courses not cached yet while the menus are used (gt4::Prebuild); stopped before the Vfs changes.
+    std::unique_ptr<gt4::Prebuild> gt4_prebuild_;
     IniDocument config_;
     std::string data_dir_;
     std::string config_path_;

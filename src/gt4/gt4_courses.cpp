@@ -24,6 +24,13 @@ namespace gt3r::gt4 {
 const std::vector<CourseEntry>& course_list() {
     static const std::vector<CourseEntry> list = {
         {"tsukuba", "tsukuba_gt4", "Tsukuba Circuit"},
+        {"suzuka", "suzuka_gt4", "Suzuka Circuit"},
+        {"new_fisco", "new_fisco_gt4", "Fuji Speedway 2005"},
+        {"fisco", "fisco_gt4", "Fuji Speedway 90's"},
+        {"motegi", "motegi_gt4", "Twin Ring Motegi Road Course"},
+        {"infineon", "infineon_gt4", "Infineon Raceway Sports Car Course"},
+        {"autumn", "autumn_gt4", "Autumn Ring"},
+        {"hongkong", "hongkong_gt4", "Hong Kong"},
     };
     return list;
 }
@@ -170,6 +177,21 @@ std::string course_pictures(const CourseEntry& e, const std::string& disc_path, 
         if (host_path_exists(host)) fields += std::string(p.field) + " = " + rel + "\n";
     }
     return fields;
+}
+
+Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir) {
+    if (!vfs || disc_path.empty() || !host_path_exists(disc_path)) return;
+    thread_ = std::thread([this, vfs = std::move(vfs), disc_path = std::move(disc_path), cache_dir = std::move(cache_dir)] {
+        for (const CourseEntry& e : course_list()) {
+            if (stop_) return;
+            course_file(*vfs, e.label, disc_path, cache_dir);
+        }
+    });
+}
+
+Prebuild::~Prebuild() {
+    stop_ = true;
+    if (thread_.joinable()) thread_.join();
 }
 
 void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir) {

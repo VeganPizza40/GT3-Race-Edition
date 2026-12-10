@@ -490,8 +490,10 @@ void App::set_gt4_disc(const std::string& path) {
     config_.set("gt4", "disc", path);
     save_config();
     if (!vfs_) return;
+    gt4_prebuild_.reset();
     gt4::attach(*vfs_, path, data_dir_ + "gt4");
     rescan_mods(); // the course lists are made again with the mods
+    gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, path, data_dir_ + "gt4");
 }
 
 void App::set_mod_enabled(const std::string& id, bool enabled) {
@@ -532,6 +534,7 @@ std::string App::open_disc(const std::string& path) {
         vfs_ = std::shared_ptr<Vfs>(new Vfs(&disc_->volume()), [disc = disc_](Vfs* v) { delete v; });
         vfs_->scan_mods(mods_dir(), &config_);
         gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4");
+        gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
         race::prepare_program_data(*vfs_); // on a thread, while the menus open
         texture_pack::set_pack(vfs_->textures());
         race::set_custom_paints(race::load_custom_paints(*vfs_));
@@ -854,6 +857,7 @@ void App::reset_dynamic_scale() {
 }
 
 void App::close_disc() {
+    gt4_prebuild_.reset(); // (it reads this disc)
     if (audio_) {
         audio_->stop_music();
         audio_->forget_disc_music(); // the next disc names its music files its own way

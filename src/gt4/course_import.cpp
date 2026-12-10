@@ -59,22 +59,22 @@ struct Main {
     std::vector<double> dist;
     double lap = 0;
 
-    // Lap distance of point p: the nearest waypoint (height weighted 3x) and the step to the next.
+    // Lap distance of point p: its nearest point on the line's steps, height weighted 10x (where the road crosses
+    // itself, a bridge's triangles must go to the bridge's part of the lap however far apart the line's points are).
     double lap_s(const V3& p) const {
         size_t n = pos.size(), k = 0;
-        double best = 1e300;
+        double best = 1e300, bu = 0;
         for (size_t i = 0; i < n; ++i) {
-            double dx = pos[i].x - p.x, dy = 3 * (pos[i].y - p.y), dz = pos[i].z - p.z;
+            const V3& a = pos[i];
+            const V3& b = pos[(i + 1) % n];
+            double ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez;
+            double u = L2 > 1e-9 ? std::clamp(((p.x - a.x) * ex + (p.z - a.z) * ez) / L2, 0.0, 1.0) : 0.0;
+            double dx = a.x + ex * u - p.x, dz = a.z + ez * u - p.z, dy = 10 * (a.y + (b.y - a.y) * u - p.y);
             double d = dx * dx + dy * dy + dz * dz;
-            if (d < best) best = d, k = i;
+            if (d < best) best = d, k = i, bu = u;
         }
-        const V3& a = pos[k];
-        const V3& b = pos[(k + 1) % n];
-        double ex = b.x - a.x, ez = b.z - a.z;
-        double L2 = std::max(1e-9, ex * ex + ez * ez);
-        double u = std::clamp(((p.x - a.x) * ex + (p.z - a.z) * ez) / L2, -1.0, 1.0);
         double db = (k + 1 < n ? dist[k + 1] : lap) - dist[k];
-        return pmod(dist[k] + u * db, lap);
+        return pmod(dist[k] + bu * db, lap);
     }
     size_t nearest_xz(double x, double z) const {
         size_t k = 0;
@@ -166,15 +166,34 @@ Main line_lap(const std::vector<LinePoint>& L6, const RoadInput& in, ImportStats
         double t = (x - xs[seg]) / (xs[seg + 1] - xs[seg]);
         D[i] = pmod(vs[seg] + (vs[seg + 1] - vs[seg]) * t, in.lap);
     }
-    std::vector<V3> W(n);
+    // Each point's height: the road's under it, followed along the line. Where the road crosses itself (Suzuka's
+    // bridge) the nearest road vertex alone takes either level, and the bridge's triangles then went to the wrong part
+    // of the lap: the cars stopped there. (GT4's gates are no guide: Infineon's are flat and 20 m above the road.) Of
+    // the road's vertices near a point (up to 4 m farther than the nearest), the one nearest the height of the point
+    // before it; from a point where those are all of one level, twice round so the start settles.
+    std::vector<std::vector<double>> cand(n);
+    size_t first = 0;
+    double spread_min = 1e300;
     for (size_t i = 0; i < n; ++i) {
-        double best = 1e300, y = 0;
-        for (const V3& v : in.V) {
-            double dx = v.x - P[i].first, dz = v.z - P[i].second, d = dx * dx + dz * dz;
-            if (d < best) best = d, y = v.y;
-        }
-        W[i] = {P[i].first, y, P[i].second};
+        double dmin = 1e300;
+        for (const V3& v : in.V) dmin = std::min(dmin, std::hypot(v.x - P[i].first, v.z - P[i].second));
+        double lo = 1e300, hi = -1e300;
+        for (const V3& v : in.V)
+            if (std::hypot(v.x - P[i].first, v.z - P[i].second) <= dmin + 4)
+                cand[i].push_back(v.y), lo = std::min(lo, v.y), hi = std::max(hi, v.y);
+        if (hi - lo < spread_min) spread_min = hi - lo, first = i;
     }
+    std::vector<double> Y(n, 0);
+    double yprev = cand[first].empty() ? 0 : cand[first][0];
+    for (size_t k = 0; k < 2 * n; ++k) {
+        size_t i = (first + k) % n;
+        double y = yprev, best = 1e300;
+        for (double c : cand[i])
+            if (std::fabs(c - yprev) < best) best = std::fabs(c - yprev), y = c;
+        Y[i] = yprev = y;
+    }
+    std::vector<V3> W(n);
+    for (size_t i = 0; i < n; ++i) W[i] = {P[i].first, Y[i], P[i].second};
     size_t o = size_t(std::min_element(D.begin(), D.end()) - D.begin());
     for (size_t i = 0; i < n; ++i) m.pos.push_back(W[(i + o) % n]), m.dist.push_back(D[(i + o) % n]);
     return m;
@@ -808,7 +827,10 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     auto line = [&](int n) {
         std::vector<LinePoint> L;
         for (const gc::AiLinePoint& p : ai.lines[size_t(n)])
-            L.push_back({p.kind, p.x, p.y, p.radius, p.heading, p.speed_adjust, p.brake_adjust});
+            // (A speed adjustment of -128 marks a point GT4's drivers pass over when they plan their speed: no
+            // adjustment here. Copied as it is, it read as 128 km/h slower: the cars crawled at 20 km/h into the
+            // corner, at Fuji, Motegi, Suzuka and Hong Kong.)
+            L.push_back({p.kind, p.x, p.y, p.radius, p.heading, s8(p.speed_adjust == -128 ? 0 : p.speed_adjust), p.brake_adjust});
         return L;
     };
     const std::vector<LinePoint> L6 = line(6);
@@ -871,13 +893,15 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     // the file: slot 1 straight after the table, then the others each on 64 bytes
     std::map<int, Bytes> donor_secs;
     for (auto& [s, b] : course_sections(donor)) donor_secs[s] = std::move(b);
-    // The driver sets: the donor's, with GT4's own look-ahead for this course (bytes 6-8: full-speed distance,
-    // minimum and maximum; the same bytes in GT4's sets). The donor's (Trial Mountain: 18-50 m) is too long for tight
-    // hairpins: four-wheel-drive cars ran wide at Tsukuba's two and stopped and backed up at their apexes.
+    // The driver sets: the donor's, with GT4's own values where they mean what GT3's do (docs/formats/course.md
+    // "Driver parameter sets"): bytes 0-8 (braking distance, corner speed, steering gain, the look-ahead) and the corner
+    // bonus, 15 and 17 (GT4: none). The donor's look-ahead (Trial Mountain: 18-50 m) is too long for tight hairpins,
+    // and its bonus (20 km/h after 30 ticks in an arc) took the cars wide there: at Tsukuba's and Fuji's they stopped at
+    // the apex and backed up. GT4's other bytes are not GT3's (its stability and traction controls).
     for (int k = 0; k < gc::AiData::kClasses; ++k) {
         auto it = donor_secs.find(37 + k);
-        if (it == donor_secs.end() || it->second.size() < 9 || !ai.sets[size_t(k)] || ai.sets[size_t(k)]->size() < 9) continue;
-        for (size_t b = 6; b <= 8; ++b) it->second[b] = (*ai.sets[size_t(k)])[b];
+        if (it == donor_secs.end() || it->second.size() < 18 || !ai.sets[size_t(k)] || ai.sets[size_t(k)]->size() < 18) continue;
+        for (size_t b : {0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 17}) it->second[b] = (*ai.sets[size_t(k)])[b];
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

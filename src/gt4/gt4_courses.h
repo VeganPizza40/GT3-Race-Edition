@@ -6,6 +6,9 @@
 // first time the game reads it and kept in <data dir>/gt4/ from then on. Nothing of either disc ships.
 
 #include <string>
+#include <thread>
+#include <memory>
+#include <atomic>
 #include <vector>
 
 #include "base/bytes.h"
@@ -41,6 +44,21 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
 // converter from this disc, else made now and cached. "" when it cannot be (logged). For attach's files and tests.
 std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir);
 
+// Makes the listed courses that are not cached yet on a thread of its own, one after another, so that the menus need
+// not wait for them (a course asked for meanwhile waits only for the one being made; course_file's lock). Destroying
+// it stops after the course being made. It keeps `vfs` alive meanwhile; the disc's reads are locked (File::read_at).
+class Prebuild {
+public:
+    Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir);
+    ~Prebuild();
+    Prebuild(const Prebuild&) = delete;
+    Prebuild& operator=(const Prebuild&) = delete;
+
+private:
+    std::atomic<bool> stop_{false};
+    std::thread thread_;
+};
+
 // A picture of the GT4 disc (a Tex1 file such as piece/crs_logo/<crs>.img) as a PNG; empty when it has none.
 // `aspect` > 0: cropped about its middle to that width over height.
 Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
@@ -51,6 +69,6 @@ Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
 std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir);
 
 // The converter's version: a cached course made by another is made again.
-constexpr int kConverterVersion = 4;
+constexpr int kConverterVersion = 5;
 
 } // namespace gt3r::gt4

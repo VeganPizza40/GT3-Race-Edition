@@ -814,17 +814,18 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
             const Place first = pl[0];
             slots.clear(), pl.clear();
             double side = 0; // the pole's side of the road's middle (+1: the line's +lat side)
-            for (int k = 0; k < 32; ++k) {
-                const int row = k / 3, lane = k % 3;
-                const double sd = first.s - in0.grid_rows * row - in0.grid_rows / 3 * lane;
+            const int wide = std::clamp(in0.grid_wide, 2, 3);
+            for (int k = 0; k < std::clamp(in0.grid_cars, 8, 32); ++k) {
+                const int row = k / wide, lane = k % wide;
+                const double sd = first.s - in0.grid_rows * row - in0.grid_rows / wide * lane;
                 V3 c;
                 double tx, tz;
                 at(sd, c, tx, tz);
                 const double plus = reach(c, tz, -tx), minus = reach(c, -tz, tx);
                 const double middle = plus < 1e200 && minus < 1e200 ? (plus - minus) / 2 : 0.0;
                 if (k == 0) side = first.lat >= middle ? 1 : -1;
-                const double off[3] = {5.0 * side, 0.0, -5.0 * side};
-                put({sd, middle + off[lane], first.dy});
+                const double off3[3] = {5.0 * side, 0.0, -5.0 * side}, off2[2] = {3.5 * side, -3.5 * side};
+                put({sd, middle + (wide == 3 ? off3[lane] : off2[lane]), first.dy});
             }
         }
         while (slots.size() < 8) {
@@ -1029,7 +1030,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return sum;
     };
     const bool one_right = side(L1) > side(L2);
-    if (name == "hongkong") in.grid_rows = 11; // (RoadInput::grid_rows)
+    if (name == "hongkong") in.grid_rows = 9, in.grid_cars = 24, in.grid_wide = 2; // (RoadInput::grid_rows)
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 
     // The scenery, each part in the slot GT3 draws it from: the race view's (and what is drawn after the cars) in

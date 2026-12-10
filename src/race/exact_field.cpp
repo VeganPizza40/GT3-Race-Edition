@@ -225,7 +225,8 @@ public:
         const bool made = cfg_.made_grid && table > 0 && main_line >= 0 && !course_->ai.lines[size_t(main_line)].empty() &&
                           (opts_.kind == ex::Conductor::SinglePlayer || opts_.kind == ex::Conductor::FreePractice ||
                            opts_.kind == ex::Conductor::BattleMP); // (the last: online)
-        const int slots = made ? int(ex::kMaxCars) : table;
+        const int full = int(course_->query->grid().size()); // (more than 8: the course's whole grid, no bigger field)
+        const int slots = made ? (full > int(ex::kGt3Cars) ? std::min(full, int(ex::kMaxCars)) : int(ex::kMaxCars)) : table;
         if (slots < humans_) {
             if (error) *error = "the course has no start grid for the race";
             return false;

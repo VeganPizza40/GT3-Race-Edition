@@ -119,6 +119,9 @@ int course_field_size(const Vfs& vfs, const std::string& course) {
         const course::CourseFile cf = course::CourseFile::parse(*f);
         const int grid = int(course::Road::parse(cf.section(*f, course::kSlotRoad)).grid.size());
         if (grid <= 0) return 0;
+        // Ours: a table past GT3's 8 places is the course's whole grid (a GT4 course's, gt4/course_import.h
+        // RoadInput::grid_rows): no bigger field.
+        if (grid > 8) return std::min(grid, kMaxFieldCars);
         const ByteSpan lines = cf.section(*f, course::kSlotAiLines);
         bool line = false;
         if (!lines.empty())

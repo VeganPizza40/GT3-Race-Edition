@@ -68,12 +68,15 @@ struct RoadInput {
     };
     std::vector<Gate> gates; // in lap order (v ascending)
     std::vector<V3> grid;
-    // > 0: the whole grid made here, 32 places three abreast, this many metres a row (each row's three staggered by a
-    // third of it), the lanes 5 m apart about the road's middle between its walls, the first at GT4's first place.
-    // Past GT3's 8 the game takes them from the table in our bigger fields (sim/exact/start.cpp). Hong Kong: at GT4's
-    // spacing, and at the game's closest made places (6 m a car), 32 cars reached back round the S-bend behind the
-    // start straight and the back of the field piled into its walls.
+    // > 0: the whole grid made here, grid_cars places grid_wide abreast, this many metres a row (each row's cars
+    // staggered by a share of it), the lanes 7 m apart (three abreast: 5 m) about the road's middle between its walls,
+    // the first at GT4's first place. Past GT3's 8 the game takes them from the table in our bigger fields
+    // (sim/exact/start.cpp), and a course with more than 8 holds no bigger field than its table (app/online_pickers.cpp
+    // course_field_size). Hong Kong: at GT4's spacing, and at the game's closest made places (6 m a car), 32 cars reached
+    // back round the S-bend behind the start straight and the back of the field piled into its walls; 32 three abreast
+    // started bunched and piled up at the hairpin after the long straight; now 24 two abreast, all on the straight.
     double grid_rows = 0;
+    int grid_cars = 32, grid_wide = 3;
     double lap = 0;
 };
 

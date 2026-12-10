@@ -107,6 +107,12 @@ disc ships: every course is built on the player's machine from their own discs.
    the old grid, the new one and a rolling start: the field brakes from 250 km/h in a pack, cars get pushed into the
    paved run-off and back out. 15 km/h slower at the apex (`fit_lines_to_gt3`'s table): about a quarter less
    reversing there over 3 laps; other amounts, or the apex moved out into the run-off, did no better.
+12. **Hong Kong: 24 cars, two abreast (converter version 17).** The grid is now 24 places two abreast, 9 m a row
+   (RoadInput::grid_cars, grid_wide), all on the start straight, and a course whose table has more than 8 places holds
+   no bigger field than it (course_field_size, race/exact_field.cpp): Quick race offers 23 opponents there. At the
+   hairpin after the long straight, over 3 laps: reversing 49 samples (32 cars three abreast: about 90). Tried and
+   left out: a wall across the hairpin's outside pocket (cars stopped against it: 70), and one rounding off only its
+   corner (54).
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

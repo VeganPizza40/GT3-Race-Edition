@@ -302,6 +302,7 @@ public:
         sport::g_tab = page_ == Page::TimeTrial || tt_pick_ || picking_ == kTtCar ? 2
                      : page_ == Page::Champ || page_ == Page::ChampRound || champ_edit_ || champ_pick_ ? 1 : 0;
         render_page(app, ui);
+        course_movie_.end_frame(); // (stopped when the card was not drawn)
         sport::g_tab = 0;
     }
     void render_page(App& app, Ui& ui) {
@@ -3776,8 +3777,10 @@ private:
         const Color kGlass{18, 14, 15, 196};
         const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), PH = v.s(210), cut = v.s(26);
         std::string art = course;
-        if (!art_.course_still(app, art, SDL_FRect{X, Y, W, PH}, true)) ui.fill(X, Y, W, PH, Color{0, 0, 0, 120});
-        else art_.course_logo(app, art, SDL_FRect{X + v.s(14), Y + PH - v.s(64), v.s(190), v.s(56)});
+        // (a GT4 course: its video from the GT4 disc where GT3's courses have their still)
+        if (art_.course_still(app, art, SDL_FRect{X, Y, W, PH}, true) || course_movie_.draw(app, art, SDL_FRect{X, Y, W, PH}, 1))
+            art_.course_logo(app, art, SDL_FRect{X + v.s(14), Y + PH - v.s(64), v.s(190), v.s(56)});
+        else ui.fill(X, Y, W, PH, Color{0, 0, 0, 120});
         poly(r, {{X + W - cut, Y - 1}, {X + W + 1, Y - 1}, {X + W + 1, Y + cut}}, Color{0, 0, 0, 255}); // (the cut corner)
         ui.fill(X, Y + PH, W, v.s(d.h) - PH, with_alpha(kGlass, 1));
         if (on) ui.fill(X, Y, W, v.s(2), kRed);
@@ -3924,6 +3927,7 @@ private:
         LOG_INFO("Quick race: time trial at %s with %s%s", tt_course_.c_str(), car_key(cars_[size_t(tt_car_)]).c_str(),
                  replay.empty() ? "" : (", replay " + replay).c_str());
         tt_away_ = true;
+        course_movie_.stop(); // (the race runs over this page: no video under it)
         app.push(make_time_trial_screen(tt_course_, car_key(cars_[size_t(tt_car_)]), tt_paint_, tt_manual_, replay));
     }
 
@@ -4314,6 +4318,7 @@ private:
         (void)menu::flow::take_game_result(); // nothing stale from earlier races
         last_result_.clear();
         in_race_ = true;
+        course_movie_.stop(); // (the race runs over this page: no video under it)
         app.push(make_menu_race_screen(rq));
     }
 
@@ -4359,6 +4364,7 @@ private:
         (void)menu::flow::take_game_result(); // nothing stale from earlier races
         last_result_.clear();
         in_race_ = true;
+        course_movie_.stop(); // (the race runs over this page: no video under it)
         app.push(make_menu_race_screen(rq));
     }
 
@@ -4574,6 +4580,7 @@ private:
     float grid_scroll_ = 0, drag_scroll_ = 0; // the custom race's lineup: scrolled by (UI units), when a drag began
     bool grid_drag_ = false;   // the list's first row when a drag began
     PickerArt art_;
+    Gt4CourseMovie course_movie_; // the course card's video, for a GT4 course
     CarPicker car_picker_;
     CoursePicker course_picker_;
     CarTurntable turntable_;

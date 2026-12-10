@@ -276,6 +276,23 @@ private:
     HitList hits_;
 };
 
+// A GT4 course's video from the player's GT4 disc (gt4::course_movie), looped and silent: the course page's background,
+// the race page's course card. Drawn each frame it shows; a frame it was not drawn in (end_frame) stops it.
+class Gt4CourseMovie {
+public:
+    // Draws `label`'s video covering `dst` (clipped to it), at `alpha`; false when there is none to draw yet (not a GT4
+    // course, no disc, its first picture not decoded). `start`: whether a video not yet playing may start now (the
+    // picker waits for its selection to settle).
+    bool draw(App& app, const std::string& label, const SDL_FRect& dst, float alpha, bool start = true);
+    void end_frame();
+    void stop();
+
+private:
+    std::unique_ptr<video::MoviePlayer> player_;
+    std::string label_;
+    bool drawn_ = false;
+};
+
 class CoursePicker {
 public:
     enum class Result { None, Chosen, Cancelled };
@@ -296,10 +313,7 @@ private:
     void select(App& app, int to);
     Result update_input(App& app);
     void render_sport(App& app, Ui& ui, PickerArt& art);
-    // A GT4 course's video behind its page, looped and silent (gt4::course_movie), once the selection has settled.
-    void course_movie(App& app, const std::string& label, const SDL_FRect& dst, float alpha);
-    std::unique_ptr<video::MoviePlayer> movie_;
-    std::string movie_label_;
+    Gt4CourseMovie movie_; // a GT4 course's video behind its page
     bool sport_ = false;
     std::string sport_context_;
     float sport_strip_ = 0, sport_step_ = 0;

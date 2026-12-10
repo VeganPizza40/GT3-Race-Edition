@@ -1486,25 +1486,23 @@ void CoursePicker::select(App& app, int to) {
 
 CoursePicker::Result CoursePicker::update(App& app) {
     const Result res = update_input(app);
-    if (res != Result::None && movie_) movie_->stop(), movie_label_.clear(); // (the page closes)
+    if (res != Result::None) movie_.stop(); // (the page closes)
     return res;
 }
 
-void CoursePicker::course_movie(App& app, const std::string& label, const SDL_FRect& dst, float alpha) {
+bool Gt4CourseMovie::draw(App& app, const std::string& label, const SDL_FRect& dst, float alpha, bool start) {
+    drawn_ = true;
     if (!gt4::is_course(label)) {
-        if (movie_ && movie_->active()) movie_->stop(), movie_label_.clear();
-        return;
+        stop();
+        return false;
     }
-    if (movie_label_ != label) {
-        if (fade_ < 20) return; // (moving along the strip: not each course's)
-        if (!movie_) movie_ = std::make_unique<video::MoviePlayer>();
-        movie_->stop();
-        movie_label_ = label;
-        std::function<void(u64, void*, size_t)> read;
-        u64 size = 0;
-        if (!gt4::course_movie(label, app.gt4_disc(), read, size)) return;
+    if (label_ != label) {
+        if (!start) return false;
+        if (!player_) player_ = std::make_unique<video::MoviePlayer>();
+        player_->stop();
+        label_ = label;
         try {
-            movie_->start_loop(
+            player_->start_loop(
                 [label, disc = app.gt4_disc()]() -> std::unique_ptr<video::Movie> {
                     std::function<void(u64, void*, size_t)> rd;
                     u64 sz = 0;
@@ -1514,31 +1512,46 @@ void CoursePicker::course_movie(App& app, const std::string& label, const SDL_FR
                 0.0f);
         } catch (const std::exception& e) {
             LOG_WARN("GT4 course video %s: %s", label.c_str(), e.what());
-            movie_->stop();
+            player_->stop();
         }
     }
-    if (!movie_ || !movie_->active()) return;
+    if (!player_ || !player_->active()) return false;
     SDL_Renderer* r = app.ui().renderer();
-    movie_->update(r);
-    if (!movie_->texture()) return;
-    // Filling the page's picture (the movie shows at 4:3), its middle kept.
+    player_->update(r);
+    SDL_Texture* t = player_->texture();
+    if (!t) return false;
+    // Filling `dst` (the movie shows at 4:3), its middle kept.
     float w = dst.w, h = w * 3 / 4;
     if (h < dst.h) h = dst.h, w = h * 4 / 3;
     const SDL_FRect display{dst.x + (dst.w - w) / 2, dst.y + (dst.h - h) / 2, w, h};
+    SDL_Rect old{};
+    const bool had_clip = SDL_RenderClipEnabled(r);
+    if (had_clip) SDL_GetRenderClipRect(r, &old);
     const SDL_Rect clip{int(dst.x), int(dst.y), int(std::ceil(dst.w)), int(std::ceil(dst.h))};
     SDL_SetRenderClipRect(r, &clip);
-    SDL_SetTextureAlphaMod(movie_->texture(), u8(std::clamp(alpha, 0.0f, 1.0f) * 255));
-    if (!movie_->field_split()) {
+    SDL_SetTextureAlphaMod(t, u8(std::clamp(alpha, 0.0f, 1.0f) * 255));
+    if (!player_->field_split()) {
         // GT4's course videos hold an interlaced picture's two fields as the frame's halves; letterboxed, the seam the
         // player tells them by is black, so it may never find out: the first field, as GT4 Revisited draws it.
         float tw = 0, th = 0;
-        SDL_GetTextureSize(movie_->texture(), &tw, &th);
+        SDL_GetTextureSize(t, &tw, &th);
         const SDL_FRect src{0, 0, tw, th / 2};
-        SDL_RenderTexture(r, movie_->texture(), &src, &display);
+        SDL_RenderTexture(r, t, &src, &display);
     } else
-        movie_->draw(r, display);
-    SDL_SetTextureAlphaMod(movie_->texture(), 255);
-    SDL_SetRenderClipRect(r, nullptr);
+        player_->draw(r, display);
+    SDL_SetTextureAlphaMod(t, 255);
+    SDL_SetRenderClipRect(r, had_clip ? &old : nullptr);
+    return true;
+}
+
+void Gt4CourseMovie::end_frame() {
+    if (!drawn_) stop();
+    drawn_ = false;
+}
+
+void Gt4CourseMovie::stop() {
+    if (player_ && player_->active()) player_->stop();
+    label_.clear();
 }
 
 CoursePicker::Result CoursePicker::update_input(App& app) {
@@ -2073,7 +2086,7 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
         ui.fill(dst.x, dst.y, dst.w, dst.h, Color{10, 8, 9, 255});
         if (prev_ >= 0 && t < 1) art.course_still(app, (*courses_)[size_t(prev_)].label, dst, true, 1);
         art.course_still(app, c.label, dst, true, t);
-        course_movie(app, c.label, dst, std::clamp(float(fade_ - 20) / 15.0f, 0.0f, 1.0f));
+        movie_.draw(app, c.label, dst, std::clamp(float(fade_ - 20) / 15.0f, 0.0f, 1.0f), fade_ >= 20);
         quad(r, 0, top, ui.width() * 0.6f, dst.h, Color{0, 0, 0, 190}, Color{0, 0, 0, 60}, Color{0, 0, 0, 60}, Color{0, 0, 0, 190});
         quad(r, ui.width() * 0.6f, top, ui.width() * 0.4f, dst.h, Color{0, 0, 0, 60}, Color{0, 0, 0, 120}, Color{0, 0, 0, 120}, Color{0, 0, 0, 60});
         const float by = v.y(560 + sy);

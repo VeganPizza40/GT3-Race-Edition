@@ -180,7 +180,9 @@ void RaceScreen::update(App& app, double dt) {
     // Tests: leave for the menus a set time after the finish, as the quick menu's Exit.
     // (Also from the run's own replay, which follows the finish at once: the latched result goes back.)
     const bool run_replay = replaying_ && run_replay_ && result_latch_.has() && exit_transition_ < 0;
-    if (preset_.leave > 0 && from_menu_ && stage_ == Stage::Drive && ((finished_ && !replaying_) || run_replay)) {
+    // (The Time Trial page's free laps: leave= seconds after the start.)
+    if (preset_.leave > 0 && stage_ == Stage::Drive &&
+        ((from_menu_ && ((finished_ && !replaying_) || run_replay)) || (tt_page_ && !from_menu_))) {
         leave_clock_ += dt;
         if (leave_clock_ > preset_.leave) {
             leave_clock_ = 0;
@@ -528,6 +530,13 @@ std::unique_ptr<Screen> make_online_race_screen(const OnlineLaunch& l) { return 
 
 std::unique_ptr<Screen> make_menu_race_screen(const menu::flow::GameRequest& r) {
     return std::make_unique<RaceScreen>(MenuLaunch{r});
+}
+
+std::unique_ptr<Screen> make_time_trial_screen(const std::string& course, const std::string& car, int paint, bool manual,
+                                               const std::string& replay) {
+    auto s = std::make_unique<RaceScreen>();
+    s->set_time_trial(course, car, paint, manual, replay);
+    return s;
 }
 
 GT3R_REGISTER_PLAYER_SCREEN(race, "race", "Time trial", "Any car on any course, nothing to unlock; saved replays too.", 8,

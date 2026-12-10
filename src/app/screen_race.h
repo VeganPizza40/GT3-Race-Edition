@@ -17,6 +17,9 @@ struct GameRequest;
 }
 
 std::unique_ptr<Screen> make_menu_race_screen(const menu::flow::GameRequest& request);
+// The Time Trial page's run: `car` on `course` alone, or `replay` (a saved replay's path) watched; back to the page after.
+std::unique_ptr<Screen> make_time_trial_screen(const std::string& course, const std::string& car, int paint, bool manual,
+                                               const std::string& replay = "");
 
 // Settings -> Cameras: the camera editor (app/camera_editor.h) over a frozen moment of a race on
 // the course of the player's last race, with its car. Save writes `camera` to config.ini

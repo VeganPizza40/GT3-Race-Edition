@@ -769,7 +769,7 @@ private:
             tab_ = kRace;
             return open_panel(app);
         }
-        if (auto s = registered("race")) app.push(std::move(s));
+        app.push(make_quick_race_screen("page=tt")); // (the Time Trial page)
     }
     // Cross: open it (a race or a championship: its page in Quick race, on its Start button; a tile: its screen).
     void activate(App& app, bool edit = false) {
@@ -787,7 +787,7 @@ private:
             return;
         case kTime:
             sound(app, "ok");
-            if (auto s = registered("race")) app.push(std::move(s));
+            app.push(make_quick_race_screen("page=tt")); // (the Time Trial page)
             return;
         case kSettings:
         case kExtras: {

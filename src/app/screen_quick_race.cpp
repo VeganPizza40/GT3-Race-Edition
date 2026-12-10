@@ -67,6 +67,11 @@
 #include "race/exact_setup.h"
 #include "race/field.h"
 #include "race/results.h"
+#include "race/race_panels.h"
+#include "race/time_text.h"
+#include "race/replay.h"
+#include "race/replay_library.h"
+#include "menu/flow/options.h"
 #include "sim/exact/race_inputs.h"
 #include "vfs/vfs.h"
 
@@ -232,6 +237,10 @@ public:
             champ_result(app, res);
             took_result(res);
         }
+        if (std::exchange(tt_away_, false)) { // back from a time trial run or replay
+            app.menu().suppress();
+            tt_records_of_.clear(), tt_replays_of_.clear();
+        }
         if (script_.have) run_script(app);
         if (naming_) {
             if (name_keyboard_.is_open())
@@ -241,7 +250,7 @@ public:
             return;
         }
         if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes ||
-            page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound)
+            page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial)
             pointer_actions(app);
         if (naming_) return;
         if (page_ == Page::Cars) update_cars(app);
@@ -252,6 +261,7 @@ public:
         else if (page_ == Page::Weekend) update_weekend(app);
         else if (page_ == Page::Champ) update_champ(app);
         else if (page_ == Page::ChampRound) update_champ_round(app);
+        else if (page_ == Page::TimeTrial) update_tt(app);
         else if (page_ == Page::Setup) update_setup(app);
         else update_events(app);
     }
@@ -266,7 +276,7 @@ public:
     // The pages in Gran Turismo 3: Sport's look (drawn in the window's own units).
     bool sport_page() const {
         return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend || page_ == Page::Cars ||
-               page_ == Page::Courses;
+               page_ == Page::Courses || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial;
     }
     bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_; }
     bool clickable(float x, float y) const override {
@@ -315,13 +325,14 @@ public:
         else if (page_ == Page::Weekend) render_weekend(app, ui);
         else if (page_ == Page::Champ) render_champ(app, ui);
         else if (page_ == Page::ChampRound) render_champ_round(app, ui);
+        else if (page_ == Page::TimeTrial) render_tt(app, ui);
         else if (page_ == Page::Setup) render_setup(app, ui);
         else render_events(app, ui);
         if (naming_) render_naming(ui);
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound, TimeTrial };
     int tires_sel_ = 0; // the Tyres page's row
     int classes_sel_ = 0; // the Classes page's row (Race Edition)
     int weekend_sel_ = 0; // the Weekend page's row (Race Edition)
@@ -333,7 +344,7 @@ private:
     // The championship page's layout (the custom race's is custom_layout()).
     static constexpr float kLeftX = 8, kLeftH = 16, kGridR = 632;
     static constexpr float kButtonY = 316, kButtonH = 24;
-    static constexpr int kSetupCar = -1, kCustomCar = -2, kGroupCar = -3; // what the car page chooses, or an opponent's (0 ..)
+    static constexpr int kSetupCar = -1, kCustomCar = -2, kGroupCar = -3, kTtCar = -4; // what the car page chooses, or an opponent's (0 ..)
     int group_pick_slot_ = 0;          // kGroupCar: the Classes page's slot whose group the player's car is picked from
     std::optional<std::string> group_pick_undo_; // ... and the slot's group before (the player changed its own: a cancel restores it)
     enum Hit { kHitRow, kHitLeft, kHitRight, kHitButton, kHitFooter };
@@ -366,7 +377,7 @@ private:
         }
         int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
                  : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
-                 : page_ == Page::ChampRound ? champ_round_sel_ : custom_sel_;
+                 : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_) : custom_sel_;
         const int row = h->arg, id = h->id;
         const bool focused = sel == row;
         if (!focused) sel = row, delete_armed_ = false;
@@ -389,6 +400,7 @@ private:
         else if (page_ == Page::Weekend) weekend_action(app, row, h, cross);
         else if (page_ == Page::Champ) champ_action(app, row, h, cross);
         else if (page_ == Page::ChampRound) champ_round_action(app, row, h, cross);
+        else if (page_ == Page::TimeTrial) tt_action(app, row, h, cross);
         else custom_action(app, custom_rows()[size_t(row)], h, cross);
     }
 
@@ -396,7 +408,8 @@ private:
         if (page_ == Page::Events) choose_row(app);
         else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_
                       : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
-                      : page_ == Page::ChampRound ? champ_round_sel_ : custom_sel_, 0, true);
+                      : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_)
+                                                  : custom_sel_, 0, true);
     }
 
     void go_back(App& app) {
@@ -406,6 +419,13 @@ private:
             return;
         }
         picker_sound(app, "cancel");
+        if (page_ == Page::TimeTrial) { // (the replays' list closes; else back to the home menu)
+            if (std::exchange(tt_list_, false)) return;
+            save_tt(app);
+            app.save_config();
+            app.pop();
+            return;
+        }
         if (page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend) {
             page_ = Page::Custom;
             cur_sel_ = -1; // (the cursor lands on the race's row, not from the page's)
@@ -1183,6 +1203,12 @@ private:
     void update_cars(App& app) {
         CarPicker::Result r = car_picker_.update(app);
         if (r == CarPicker::Result::None) return;
+        if (picking_ == kTtCar) { // (the Time Trial page's car)
+            page_ = Page::TimeTrial;
+            picking_ = kSetupCar;
+            if (r == CarPicker::Result::Chosen) tt_car_ = car_picker_.car(), tt_paint_ = car_picker_.paint(), save_tt(app);
+            return;
+        }
         page_ = picking_ == kSetupCar ? Page::Setup : picking_ == kGroupCar ? Page::Classes : Page::Custom;
         if (picking_ == kGroupCar) { // (the Classes page: the player into a group, with one of its cars)
             car_picker_.lock_filter("");
@@ -2366,20 +2392,44 @@ private:
         ChItem kind;
         int round;
         UiRect r;
+        UiRect d = {}; // (design units)
     };
-    static constexpr float kChampY = 60, kChampW = kListW - kLeftX, kStandX = 330;
+    float champ_scroll_ = 0; // the rounds' scroll (design units)
+    sport::Shard ch_cur_;    // the championship pages' cursor
+    int ch_cur_sel_ = -1;
+    // (design units: the car and the series at the left, the rounds in the middle, the standings and Start at the right)
+    static constexpr float kSeriesH = 250, kRoundH = 70, kAddH = 58, kChampBtnH = 52;
+    float rounds_top() const { return kColTop + kGridHead; }
+    float rounds_bottom() const { return col_bottom() - 44; }
     std::vector<ChampItem> champ_items() const {
         std::vector<ChampItem> v;
         const game::QuickChampionship& c = champ();
-        float y = kChampY;
-        v.push_back({ChItem::Series, -1, {kLeftX, y, kChampW, kLeftH}});
-        y += kLeftH + 4;
-        for (size_t i = 0; i < c.rounds.size(); ++i, y += kLeftH) v.push_back({ChItem::Round, int(i), {kLeftX, y, kChampW, kLeftH}});
-        if (int(c.rounds.size()) < game::kChampMaxRounds) v.push_back({ChItem::Add, -1, {kLeftX, y, kChampW, kLeftH}});
-        v.push_back({ChItem::Restart, -1, {kLeftX, kButtonY, 100, kButtonH}});
-        v.push_back({ChItem::Delete, -1, {kLeftX + 106, kButtonY, 100, kButtonH}});
-        v.push_back({ChItem::Start, -1, {kGridR - 200, kButtonY, 200, kButtonH}});
+        auto add = [&](ChItem k, int round, UiRect d) { v.push_back({k, round, to_ui(d), d}); };
+        const float aw = col_a_w(), sy = kColTop + 166;
+        add(ChItem::Series, -1, {44, sy, aw, kSeriesH});
+        const float by = sy + kSeriesH + 14, bw = (aw - 12) / 2;
+        add(ChItem::Restart, -1, {44, by, bw, kChampBtnH});
+        add(ChItem::Delete, -1, {44 + bw + 12, by, bw, kChampBtnH});
+        const float bx = col_b_x(), bwid = col_c_x() - 28 - bx;
+        float y = rounds_top() - champ_scroll_;
+        for (size_t i = 0; i < c.rounds.size(); ++i, y += kRoundH) add(ChItem::Round, int(i), {bx, y, bwid, kRoundH});
+        if (int(c.rounds.size()) < game::kChampMaxRounds) add(ChItem::Add, -1, {bx, y, bwid, kAddH});
+        add(ChItem::Start, -1, {col_c_x(), col_bottom() - kStartH, col_c_w(), kStartH});
         return v;
+    }
+    // The rounds' scroll: the focused round (or Add) kept in view.
+    void follow_round() {
+        const game::QuickChampionship& c = champ();
+        const float content = float(c.rounds.size()) * kRoundH + (int(c.rounds.size()) < game::kChampMaxRounds ? kAddH : 0);
+        const float view = rounds_bottom() - rounds_top();
+        const std::vector<ChampItem> items = champ_items();
+        const ChampItem& at = items[size_t(std::clamp(champ_sel_, 0, int(items.size()) - 1))];
+        if (at.kind == ChItem::Round || at.kind == ChItem::Add) {
+            const float top = at.d.y + champ_scroll_ - rounds_top();
+            if (top < champ_scroll_) champ_scroll_ = top;
+            if (top + at.d.h > champ_scroll_ + view) champ_scroll_ = top + at.d.h - view;
+        }
+        champ_scroll_ = std::clamp(champ_scroll_, 0.0f, std::max(0.0f, content - view));
     }
 
     void champ_action(App& app, int i, int h, bool cross) {
@@ -2471,6 +2521,10 @@ private:
             delete_armed_ = false;
             picker_sound(app, "cursor");
         }
+        if (m.pressed(PadButton::Start)) {
+            start_champ_round(app);
+            return;
+        }
         if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) champ_action(app, champ_sel_, h, m.pressed(PadButton::Cross));
     }
 
@@ -2481,86 +2535,259 @@ private:
     }
 
     void render_champ(App& app, Ui& ui) {
+        using namespace sport;
         refresh_grid_order(app);
         const game::QuickChampionship& c = champ();
-        ui.header("QUICK RACE", "Championship: " + c.name);
-        const std::vector<std::string> cls = entrant_classes();
-        std::string field = std::to_string(grid_.shown() + 1) + " cars";
-        if (!cls.empty()) field += ", " + classes_summary();
-        ui.text(kLeftX + 4, 28, Ui::clip(cars_[size_t(custom_.car)].name + "   " + field, kChampW - 8), colors::kText);
-        ui.text(kLeftX + 4, 42, Ui::clip("Points to the top 15" + std::string(cls.empty() ? "" : " in each class") + "   " + weekend_summary(),
-                                         kChampW - 8), colors::kDim);
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const float dt = std::min(frame_dt_, 1.0f / 20);
+        sport_page_back(app, ui);
+        const Color kGlass{18, 14, 15, 196}, white{255, 255, 255};
+        follow_round();
         const std::vector<ChampItem> items = champ_items();
+        const int sel = std::clamp(champ_sel_, 0, int(items.size()) - 1);
+        const ChampItem& at = items[size_t(sel)];
+        const std::vector<std::string> cls = entrant_classes();
+        const int cars = grid_.shown() + 1;
+
+        std::string sum = c.finished() ? "Finished" : "Round " + std::to_string(c.done() + 1) + " of " + std::to_string(c.rounds.size());
+        sum += " \xc2\xb7 " + std::to_string(cars) + " cars \xc2\xb7 points to the top 15";
+        if (!cls.empty()) sum += " in each class";
+        heading(ui, v, upper(c.name), sum, 1);
+
+        // --- your car, the series ---
+        sport_car_card(app, ui, {44, kColTop, col_a_w(), 150}, false, cars_[size_t(custom_.car)], custom_.paint, custom_.manual, false, -1);
         for (size_t i = 0; i < items.size(); ++i) {
             const ChampItem& it = items[i];
-            const UiRect& b = it.r;
-            const bool f = int(i) == champ_sel_;
-            if (it.kind == ChItem::Restart || it.kind == ChItem::Delete || it.kind == ChItem::Start) {
-                std::string label = it.kind == ChItem::Restart ? "Restart" : it.kind == ChItem::Delete ? "Delete"
-                                  : c.finished() ? "Finished" : "Start round " + std::to_string(c.done() + 1);
-                if (it.kind != ChItem::Start && f && delete_armed_) label = "Press again";
-                ui.button(b, label, f, false, it.kind == ChItem::Start);
-                hits_.add(b, kHitButton, int(i));
-                continue;
-            }
-            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 2, 4, colors::kHighlight);
-            hits_.add({b.x, b.y, b.w, b.h - 2}, kHitRow, int(i));
-            const float ty = b.y + (b.h - 2 - Ui::kChar) / 2;
+            const bool on = int(i) == sel;
+            const float X = v.x(it.d.x), Y = v.y(it.d.y), W = v.s(it.d.w), H = v.s(it.d.h);
             if (it.kind == ChItem::Series) {
-                ui.text(b.x + 6, ty, "Series settings", f ? colors::kAccent : colors::kText);
-                ui.text(b.x + 120, ty, c.started() ? "Fixed (the series has started)" : "Car, field, classes, weekend", colors::kDim);
-            } else if (it.kind == ChItem::Add) {
-                ui.text(b.x + 6, ty, "+ Add a round", f ? colors::kAccent : colors::kDim);
+                ui.fill(X, Y, W, H, kGlass);
+                if (on) ui.fill(X, Y, W, v.s(2), kRed);
+                ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + v.s(30), "THE SERIES", kFaint);
+                const std::string go = c.started() ? "FIXED ONCE STARTED" : Ui::expand_prompts("{Cross}") + " SERIES SETTINGS \xe2\x80\xba";
+                const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+                ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(22), Y + v.s(30), go, on ? white : kFaint);
+                const std::pair<const char*, std::string> lines[] = {
+                    {"Field", std::to_string(grid_.shown()) + " opponents \xc2\xb7 " + row_value({CRow::Grid, OpponentGrid::kSkillRow, {}})},
+                    {"Classes", cls.empty() ? std::string("One class") : classes_summary()},
+                    {"Weekend", weekend_summary()},
+                    {"Tyres", tires_summary()},
+                    {"Balance (BoP)", custom_.bop ? "On" : "Off"},
+                };
+                float ly = Y + v.s(52);
+                for (size_t k = 0; k < std::size(lines); ++k, ly += v.s(38)) {
+                    ui.text_face(FontFace::Body, v.s(16), X + v.s(22), ly + v.s(25), lines[k].first, kDim);
+                    std::string val = lines[k].second;
+                    while (val.size() > 4 && ui_font::width(FontFace::Body, v.s(16), val) > W - v.s(170)) val.pop_back();
+                    const float vw = ui_font::width(FontFace::Body, v.s(16), val);
+                    ui.text_face(FontFace::Body, v.s(16), X + W - v.s(22) - vw, ly + v.s(25), val, kInk);
+                    if (k + 1 < std::size(lines)) ui.fill(X + v.s(22), ly + v.s(37), W - v.s(44), v.s(1), kLine);
+                }
+                hits_.add(it.r, kHitRow, int(i));
+            } else if (it.kind == ChItem::Restart || it.kind == ChItem::Delete) {
+                ui.fill(X, Y, W, H, on ? Color{220, 58, 18, 230} : kGlass);
+                std::string name = it.kind == ChItem::Restart ? "RESTART" : "DELETE";
+                if (on && delete_armed_) name = "PRESS AGAIN";
+                Style ns;
+                ns.em = v.s(24), ns.color = on ? white : kCream;
+                label(ui, X + W / 2 - text_w(ns, name) / 2, Y + H / 2 + v.s(9), name, ns);
+                hits_.add(it.r, kHitButton, int(i));
+            }
+        }
+
+        // --- the rounds ---
+        {
+            const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+            ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.y(col_bottom()) - v.y(kColTop), kGlass);
+            ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.s(kGridHead), Color{0, 0, 0, 64});
+            ui.text_face(FontFace::Wide, v.s(11), v.x(bx + 22), v.y(kColTop + kGridHead - 9), "ROUNDS \xc2\xb7 " + std::to_string(c.rounds.size()), kFaint);
+            const float fw = ui_font::width(FontFace::Wide, v.s(11), "YOUR FINISH");
+            ui.text_face(FontFace::Wide, v.s(11), v.x(bx + bw - 22) - fw, v.y(kColTop + kGridHead - 9), "YOUR FINISH", kFaint);
+            const SDL_Rect clip{int(v.x(bx)), int(v.y(rounds_top())), int(std::ceil(v.s(bw))), int(std::ceil(v.y(rounds_bottom()) - v.y(rounds_top())))};
+            SDL_SetRenderClipRect(r, &clip);
+            if (at.kind == ChItem::Round || at.kind == ChItem::Add) {
+                const UiRect& d = at.d;
+                if (sel != ch_cur_sel_) ch_cur_.to(d.x + 6, d.y + 3, d.w - 12, d.h - 6, 0, u32(sel * 2654435761u), ch_cur_sel_ >= 0), ch_cur_sel_ = sel;
+                else ch_cur_.x.to = d.x + 6, ch_cur_.y.to = d.y + 3, ch_cur_.w.to = d.w - 12, ch_cur_.h.to = d.h - 6;
+                ch_cur_.step(dt);
+                ch_cur_.draw(r, v, 1);
             } else {
+                ch_cur_sel_ = -1, ch_cur_.placed = false;
+            }
+            for (size_t i = 0; i < items.size(); ++i) {
+                const ChampItem& it = items[i];
+                if (it.kind != ChItem::Round && it.kind != ChItem::Add) continue;
+                if (it.d.y + it.d.h < rounds_top() || it.d.y > rounds_bottom()) continue;
+                const bool on = int(i) == sel;
+                const float X = v.x(it.d.x), Y = v.y(it.d.y), W = v.s(it.d.w), H = v.s(it.d.h);
+                if (it.kind == ChItem::Add) {
+                    Style ns;
+                    ns.em = v.s(24), ns.color = on ? white : kRedHi;
+                    label(ui, X + v.s(22), Y + v.s(37), "+ Add a round", ns);
+                    hits_.add(it.r, kHitRow, int(i));
+                    continue;
+                }
                 const int k = it.round;
-                const bool done = k < c.done(), next = k == c.done();
-                ui.text(b.x + 6, ty, "R" + std::to_string(k + 1), next ? colors::kAccent : f ? colors::kAccent : done ? colors::kDim : colors::kText);
-                const std::string text = round_text(c.rounds[size_t(k)]);
+                const bool done = k < c.done(), next = k == c.done() && !c.finished();
+                const game::ChampRound& rd = c.rounds[size_t(k)];
+                ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                Style rs;
+                rs.em = v.s(30), rs.color = on ? white : next ? kRedHi : kFaint;
+                label(ui, X + v.s(16), Y + v.s(46), "R" + std::to_string(k + 1), rs);
+                const SDL_FRect pic{X + v.s(76), Y + v.s(8), v.s(96), v.s(54)};
+                if (!art_.course_still(app, rd.course, pic, true, done && !on ? 0.45f : 0.9f)) ui.fill(pic.x, pic.y, pic.w, pic.h, Color{0, 0, 0, 90});
+                Style ns;
+                ns.em = v.s(23), ns.color = on ? white : done ? kDim : kCream;
+                const float nx = X + v.s(188);
+                std::string name = course_name(rd.course);
+                while (name.size() > 4 && text_w(ns, name) > W - v.s(188 + 150)) name.pop_back();
+                label(ui, nx, Y + v.s(32), name, ns);
+                if (next) { // the NEXT tag after the name
+                    const float tx = nx + text_w(ns, name) + v.s(10), tw = ui_font::width(FontFace::Wide, v.s(10), "NEXT") + v.s(12);
+                    ui.fill(tx, Y + v.s(15), tw, v.s(18), on ? white : kRed);
+                    ui.text_face(FontFace::Wide, v.s(10), tx + v.s(6), Y + v.s(29), "NEXT", on ? kRed : white);
+                }
+                std::string meta = std::to_string(rd.laps) + (rd.laps == 1 ? " LAP" : " LAPS");
+                if (const int t = rd.tod < 0 ? custom_.tod : rd.tod; t != 0) meta += " \xc2\xb7 " + upper(race::TimeOfDay::time_name(t));
+                if (on && !done) {
+                    const std::string a = "\xe2\x80\xb9  " + meta + "  \xe2\x80\xba";
+                    ui.text_face(FontFace::Wide, v.s(10), nx, Y + v.s(54), a, white);
+                    const float aw = ui_font::width(FontFace::Wide, v.s(10), a);
+                    hits_.add({nx - v.s(16), Y + v.s(38), v.s(40), v.s(26)}, kHitLeft, int(i));
+                    hits_.add({nx + aw - v.s(24), Y + v.s(38), v.s(40), v.s(26)}, kHitRight, int(i));
+                } else {
+                    ui.text_face(FontFace::Wide, v.s(10), nx, Y + v.s(54), meta, on ? white : kDim);
+                }
                 if (done) {
                     const game::ChampResult& x = c.results[size_t(k)];
-                    ui.text(b.x + 30, ty, Ui::clip(text, b.w - 100), colors::kDim);
-                    ui.text(b.right() - 64, ty, x.player_place ? OpponentGrid::ordinal(x.player_place) : std::string("Retired"),
-                            x.player_place == 1 ? colors::kGood : colors::kText);
-                } else if (f) {
-                    value_arrows(ui, {b.x + 26, b.y + 1, b.w - 28, b.h - 4}, text, colors::kText, hits_, kHitLeft, kHitRight, int(i), pointer_);
-                } else {
-                    ui.text(b.x + 30, ty, Ui::clip(text, b.w - 36), colors::kText);
+                    const std::string res = x.player_place ? OpponentGrid::ordinal(x.player_place) : std::string("Retired");
+                    Style ps;
+                    ps.face = FontFace::Title, ps.em = v.s(24), ps.color = on ? white : x.player_place == 1 ? kAmber : kInk;
+                    label(ui, X + W - v.s(22) - text_w(ps, res), Y + v.s(44), res, ps);
+                }
+                hits_.add(it.r, kHitRow, int(i));
+            }
+            SDL_SetRenderClipRect(r, nullptr);
+            const float content = float(c.rounds.size()) * kRoundH + (int(c.rounds.size()) < game::kChampMaxRounds ? kAddH : 0);
+            if (const float view = rounds_bottom() - rounds_top(); content > view) { // a thin scrollbar
+                const float th = view * view / content, ty = rounds_top() + (view - th) * champ_scroll_ / (content - view);
+                ui.fill(v.x(bx + bw - 6), v.y(ty), v.s(3), v.s(th), Color{255, 255, 255, 70});
+            }
+            // The focused item's help, or the page's last message.
+            const std::string hint = !champ_note_.empty()          ? champ_note_
+                                   : at.kind == ChItem::Series  ? "{Cross} your car, the opponents, the classes, the weekend"
+                                   : at.kind == ChItem::Round   ? (at.round < c.done() ? "Raced: where you finished"
+                                                                                       : "{Left}{Right} laps    {Cross} the round's course, laps and time of day")
+                                   : at.kind == ChItem::Add     ? "{Cross} one more round (12 at most)"
+                                   : at.kind == ChItem::Restart ? "Every entrant back to 0 points, from round 1 (press twice)"
+                                   : at.kind == ChItem::Delete  ? "Deletes this championship (press twice)"
+                                                                : "Race the next round";
+            const float hy = v.y(col_bottom()) - v.s(44);
+            ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
+            ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), Ui::expand_prompts(hint), champ_note_.empty() ? kDim : kAmber);
+        }
+
+        // --- the standings ---
+        {
+            const float cx = col_c_x(), cw = col_c_w(), top = kColTop, bottom = lineup_bottom();
+            ui.fill(v.x(cx), v.y(top), v.s(cw), v.y(bottom) - v.y(top), kGlass);
+            ui.fill(v.x(cx), v.y(top), v.s(cw), v.s(kGridHead), Color{0, 0, 0, 64});
+            const std::string gh = c.started() ? "STANDINGS AFTER ROUND " + std::to_string(c.done()) : "STANDINGS";
+            ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(top + kGridHead - 9), gh, kFaint);
+            const float pw = ui_font::width(FontFace::Wide, v.s(11), "POINTS");
+            ui.text_face(FontFace::Wide, v.s(11), v.x(cx + cw - 22) - pw, v.y(top + kGridHead - 9), "POINTS", kFaint);
+            const std::vector<int> entrants = champ_entrants();
+            const std::vector<std::string> which = cls.empty() ? std::vector<std::string>{""} : chosen_classes();
+            constexpr float kHead = 30, kRow = 58, kFoot = 38;
+            const float room = bottom - top - kGridHead - kFoot - (cls.empty() ? 0 : kHead * float(which.size()));
+            const int per = std::max(2, int(room / kRow) / int(which.size()));
+            float y = top + kGridHead;
+            int hidden = 0;
+            for (size_t w = 0; w < which.size(); ++w) {
+                std::vector<int> order;
+                for (int e : c.standings(OpponentGrid::kMaxCars + 1, cls, which[w]))
+                    if (std::find(entrants.begin(), entrants.end(), e) != entrants.end()) order.push_back(e);
+                if (order.empty()) continue;
+                if (!cls.empty()) {
+                    const bool mine = std::find(order.begin(), order.end(), 0) != order.end();
+                    ui.fill(v.x(cx), v.y(y), v.s(cw), v.s(kHead), Color{0, 0, 0, 46});
+                    ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(y + 20), upper(short_class_name(which[w])) + (mine ? " \xc2\xb7 YOUR CLASS" : ""), kRedHi);
+                    y += kHead;
+                }
+                // The first `per` (the player's row in place of the last when lower down).
+                std::vector<int> shown(order.begin(), order.begin() + std::min<size_t>(order.size(), size_t(per)));
+                const auto me = std::find(order.begin(), order.end(), 0);
+                if (me != order.end() && me - order.begin() >= per) shown.back() = 0;
+                hidden += int(order.size() - shown.size());
+                const int lead = c.points_of(order.front());
+                for (int e : shown) {
+                    if (y + kRow > bottom - kFoot) {
+                        ++hidden;
+                        continue;
+                    }
+                    const int pos = int(std::find(order.begin(), order.end(), e) - order.begin()) + 1;
+                    const bool mine = e == 0;
+                    const float X = v.x(cx), Y = v.y(y), W = v.s(cw), H = v.s(kRow);
+                    if (mine) quad(r, X, Y, W, H, Color{220, 58, 18, 90}, Color{220, 58, 18, 12}, Color{220, 58, 18, 12}, Color{220, 58, 18, 90});
+                    ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                    Style ps;
+                    ps.face = FontFace::Title, ps.em = v.s(24), ps.color = mine ? white : kAmber;
+                    label(ui, X + v.s(50) - text_w(ps, std::to_string(pos)), Y + v.s(38), std::to_string(pos), ps);
+                    const PickerCar* pc = mine ? &cars_[size_t(custom_.car)]
+                                        : grid_.car(e - 1).car >= 0 && size_t(grid_.car(e - 1).car) < cars_.size() ? &cars_[size_t(grid_.car(e - 1).car)]
+                                                                                                                 : nullptr;
+                    if (pc) art_.car_icon(app, car_icon_name(*pc), SDL_FRect{X + v.s(62), Y + v.s(4), v.s(100), v.s(50)});
+                    Style ns;
+                    ns.em = v.s(21), ns.color = mine ? white : kCream;
+                    std::string name = pc ? pc->name : entrant_name(e);
+                    while (name.size() > 4 && text_w(ns, name) > W - v.s(176 + 170)) name.pop_back();
+                    label(ui, X + v.s(176), Y + v.s(37), name, ns);
+                    if (mine) {
+                        const float nx = X + v.s(176) + text_w(ns, name) + v.s(10), yw = ui_font::width(FontFace::Wide, v.s(10), "YOU") + v.s(12);
+                        ui.fill(nx, Y + v.s(20), yw, v.s(18), white);
+                        ui.text_face(FontFace::Wide, v.s(10), nx + v.s(6), Y + v.s(34), "YOU", kRed);
+                    }
+                    const int pts = c.points_of(e);
+                    if (pts < lead) {
+                        const std::string gap = "-" + std::to_string(lead - pts);
+                        const float gw = ui_font::width(FontFace::Wide, v.s(11), gap);
+                        ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(96) - gw, Y + v.s(35), gap, mine ? white : kDim);
+                    }
+                    Style ts;
+                    ts.face = FontFace::Title, ts.em = v.s(24), ts.color = mine ? white : kInk;
+                    label(ui, X + W - v.s(22) - text_w(ts, std::to_string(pts)), Y + v.s(38), std::to_string(pts), ts);
+                    y += kRow;
                 }
             }
+            std::string foot = hidden ? "+ " + std::to_string(hidden) + " MORE \xc2\xb7 " : "";
+            foot += "25-20-16-13-11-10-9-8-7-6-5-4-3-2-1";
+            ui.text_face(FontFace::Wide, v.s(10), v.x(cx + 22), v.y(bottom - 14), foot, kFaint);
         }
-        if (!champ_note_.empty()) ui.text(kLeftX + 4, kButtonY - 16, Ui::clip(champ_note_, kGridR - kLeftX - 8), colors::kGood);
-        // The standings: each class's (the player's first), by points.
-        float y = 28;
-        ui.text(kStandX, y, c.started() ? "Standings after round " + std::to_string(c.done()) : "Standings", colors::kAccent);
-        y += 14;
-        const std::vector<int> entrants = champ_entrants();
-        const std::vector<std::string> which = cls.empty() ? std::vector<std::string>{""} : chosen_classes();
-        for (const std::string& w : which) {
-            if (!cls.empty()) {
-                ui.text(kStandX, y, short_class_name(w), colors::kDim);
-                y += 12;
+
+        // --- Start ---
+        {
+            const int i = int(items.size()) - 1;
+            std::string steps;
+            if (!c.finished()) {
+                const game::ChampRound& rd = c.rounds[size_t(c.done())];
+                steps = upper(course_name(rd.course));
+                if (steps.size() > 22) steps = steps.substr(0, 22);
+                steps += " \xc2\xb7 " + std::to_string(rd.laps) + (rd.laps == 1 ? " LAP" : " LAPS");
             }
-            int pos = 0;
-            for (int e : c.standings(OpponentGrid::kMaxCars + 1, cls, w)) {
-                if (std::find(entrants.begin(), entrants.end(), e) == entrants.end()) continue;
-                if (y > kButtonY - 30) break;
-                const auto col = e == 0 ? colors::kAccent : colors::kText;
-                ui.text(kStandX, y, std::to_string(++pos), colors::kDim);
-                ui.text(kStandX + 18, y, Ui::clip(entrant_name(e), 236), col);
-                const std::string pts = std::to_string(c.points_of(e));
-                ui.text(kGridR - 6 - float(pts.size()) * 6, y, pts, col);
-                y += 11;
-            }
-            y += 4;
+            sport_start_button(ui, items.back().d, sel == i, c.finished() ? "FINISHED" : "START ROUND " + std::to_string(c.done() + 1), steps, i);
         }
-        const ChampItem& at = items[size_t(std::clamp(champ_sel_, 0, int(items.size()) - 1))];
-        const std::string hint = at.kind == ChItem::Series  ? "{Cross}: your car, the opponents, the classes, the weekend"
-                               : at.kind == ChItem::Round   ? "{Left/Right}: laps   {Cross}: course, laps and time of day"
-                               : at.kind == ChItem::Add     ? "{Cross}: one more round (12 at most)"
-                               : at.kind == ChItem::Restart ? "Every entrant back to 0 points, from round 1 (press twice)"
-                               : at.kind == ChItem::Delete  ? "Delete this championship (press twice)"
-                                                            : "Race the next round: 25-20-16-13-11-10-9-8-7-6-5-4-3-2-1";
-        footer_actions(ui, hint, {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
+                     Ui::expand_prompts("{Cross} Choose    {Triangle} Back    {Start} Start round"), Color{214, 210, 206});
+    }
+
+    // Behind a Sport page: the home scene (or a dark backdrop of its own), dimmed.
+    void sport_page_back(App& app, Ui& ui) {
+        using namespace sport;
+        const View& v = sv_;
+        if (!draw_backdrop(app, ui, frame_dt_, 0))
+            quad(ui.renderer(), 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
+        ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
     }
 
     // A championship on the list's panel: its first round's course, the rounds and the leader.
@@ -2661,32 +2888,83 @@ private:
     }
 
     void render_champ_round(App& app, Ui& ui) {
+        using namespace sport;
         const game::QuickChampionship& c = champ();
-        const game::ChampRound& r = c.rounds[size_t(champ_round_)];
-        ui.header("QUICK RACE", c.name + ": round " + std::to_string(champ_round_ + 1));
-        course_art(app, ui, r.course, SDL_FRect{kTiresX, 28, kTiresW, 64});
-        static const char* const kLabels[kRoundRows] = {"Course", "Laps", "Time of day", ""};
-        for (int i = 0; i < kRoundRows; ++i) {
-            const UiRect b = classes_row_rect(i + 1);
-            const bool f = i == champ_round_sel_;
-            if (i == 3) {
-                ui.button(b, f && delete_armed_ ? "Press again" : "Remove this round", f, c.rounds.size() < 2, false);
-                hits_.add(b, kHitButton, i);
-                continue;
-            }
-            if (f) ui.fill_round(b.x, b.y, b.w, b.h - 4, 4, colors::kHighlight);
-            hits_.add({b.x, b.y, b.w, b.h - 4}, kHitRow, i);
-            ui.text(b.x + 8, b.y + (b.h - 4 - Ui::kChar) / 2, kLabels[i], f ? colors::kAccent : colors::kText);
-            const std::string value = i == 0 ? course_name(r.course) : i == 1 ? std::to_string(r.laps)
-                                    : r.tod < 0 ? "The series' (" + std::string(race::TimeOfDay::time_name(custom_.tod)) + ")"
-                                                : std::string(race::TimeOfDay::time_name(r.tod));
-            const float vx = b.x + 150;
-            value_arrows(ui, {vx, b.y + 1, b.right() - vx - 4, b.h - 6}, value, colors::kText, hits_, kHitLeft, kHitRight, i, pointer_);
+        const game::ChampRound& rd = c.rounds[size_t(champ_round_)];
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const float dt = std::min(frame_dt_, 1.0f / 20);
+        sport_page_back(app, ui);
+        const Color kGlass{18, 14, 15, 196}, white{255, 255, 255};
+        const int sel = std::clamp(champ_round_sel_, 0, kRoundRows - 1);
+        const std::string tod = rd.tod >= 0 ? std::string(race::TimeOfDay::time_name(rd.tod))
+                              : custom_.tod == 0 ? std::string("The series' (the course's own)")
+                                                 : "The series' (" + std::string(race::TimeOfDay::time_name(custom_.tod)) + ")";
+        const int tod_at = rd.tod >= 0 ? rd.tod : custom_.tod;
+        heading(ui, v, "ROUND " + std::to_string(champ_round_ + 1),
+                c.name + " \xc2\xb7 " + course_name(rd.course) + " \xc2\xb7 " + std::to_string(rd.laps) + (rd.laps == 1 ? " lap" : " laps"), 1);
+        sport_course_card(app, ui, {44, kColTop, col_a_w(), 300}, sel == 0, rd.course,
+                          tod_at ? std::string(race::TimeOfDay::time_name(tod_at)) : std::string(), 0);
+        // The round's settings.
+        const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+        const float H0 = kSecH + 3 * kSetH;
+        ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.s(H0 + 44), kGlass);
+        ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.s(kSecH), Color{0, 0, 0, 64});
+        ui.text_face(FontFace::Wide, v.s(11), v.x(bx + 22), v.y(kColTop + kSecH - 9), "THE ROUND", kFaint);
+        if (sel >= 1) {
+            const UiRect d{bx, kColTop + kSecH + float(sel - 1) * kSetH, bw, kSetH};
+            if (sel != ch_cur_sel_) ch_cur_.to(d.x + 6, d.y + 3, d.w - 12, d.h - 6, 0, u32(sel * 2654435761u), ch_cur_sel_ >= 0), ch_cur_sel_ = sel;
+            ch_cur_.step(dt);
+            ch_cur_.draw(r, v, 1);
+        } else {
+            ch_cur_sel_ = -1, ch_cur_.placed = false;
         }
-        const std::string hint = champ_round_sel_ == 0 ? "{Cross}: choose from every course   {Left/Right}: the next"
-                               : champ_round_sel_ == 3 ? "Takes the round out of the series (press twice)"
-                                                       : "{Left/Right}: change";
-        footer_actions(ui, hint, {{"{Cross}: choose", kFootChoose}, {"{Triangle}: back", kFootBack}}, hits_, kHitFooter, pointer_);
+        static const char* const kNames[] = {"Laps", "Time of day", "Remove this round"};
+        for (int i = 1; i < kRoundRows; ++i) {
+            const UiRect d{bx, kColTop + kSecH + float(i - 1) * kSetH, bw, kSetH};
+            const bool on = i == sel;
+            const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
+            ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+            Style ns;
+            ns.em = v.s(24), ns.color = on ? white : i == 3 && c.rounds.size() < 2 ? kFaint : kCream, ns.scale = on ? 1.12f : 1;
+            label(ui, X + v.s(22), Y + v.s(31), i == 3 && on && delete_armed_ ? "Press again to remove" : kNames[i - 1], ns);
+            const std::string val = i == 1 ? std::to_string(rd.laps) : i == 2 ? tod : "";
+            const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
+            const float tw = ui_font::width(FontFace::Body, v.s(19), val);
+            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, on ? white : kInk);
+            if (on && i < 3) {
+                ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", white);
+                ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", white);
+                hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, i);
+                hits_.add({vx + vw - v.s(34), Y, v.s(44), H}, kHitRight, i);
+            }
+            hits_.add(to_ui(d), i == 3 ? kHitButton : kHitRow, i);
+        }
+        const std::string hint = !champ_note_.empty() ? champ_note_
+                               : sel == 0             ? "{Cross} choose from every course    {Left}{Right} the next"
+                               : sel == 3             ? "Takes the round out of the series (press twice)"
+                                                      : "{Left}{Right} change";
+        const float hy = v.y(kColTop + H0);
+        ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
+        ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), Ui::expand_prompts(hint), champ_note_.empty() ? kDim : kAmber);
+        // The round in the series.
+        {
+            const float cx = col_c_x(), cw = col_c_w();
+            const float X = v.x(cx), Y = v.y(kColTop), W = v.s(cw);
+            ui.fill(X, Y, W, v.s(170), kGlass);
+            ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + v.s(34),
+                         "ROUND " + std::to_string(champ_round_ + 1) + " OF " + std::to_string(c.rounds.size()), kFaint);
+            Style ts;
+            ts.em = v.s(36), ts.color = kCream;
+            std::string t = course_name(rd.course) + " \xc2\xb7 " + std::to_string(rd.laps) + (rd.laps == 1 ? " lap" : " laps");
+            while (t.size() > 4 && text_w(ts, t) > W - v.s(44)) t.pop_back();
+            label(ui, X + v.s(22), Y + v.s(86), t, ts);
+            const std::string note = std::to_string(grid_.shown() + 1) + " cars \xc2\xb7 points 25-20-16-13-11 \xe2\x80\xa6 to the top 15" +
+                                     (entrant_classes().empty() ? "" : ", in each class");
+            ui.text_face(FontFace::Body, v.s(16), X + v.s(22), Y + v.s(128), note, kDim);
+        }
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
+                     Ui::expand_prompts("{Cross} Choose    {Left}{Right} Change    {Triangle} Back to the championship"), Color{214, 210, 206});
     }
 
     // --- the Weekend page (Race Edition): practice and qualifying before the race (screen_race_weekend.cpp) --------------
@@ -3346,80 +3624,11 @@ private:
         cur_.step(dt);
 
         // --- the course ---
-        {
-            const CustomRow& c = rows[0];
-            const UiRect d = c.d;
-            const bool on = sel == 0;
-            const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), PH = v.s(210), cut = v.s(26);
-            std::string art = custom_.course;
-            if (!art_.course_still(app, art, SDL_FRect{X, Y, W, PH}, true)) ui.fill(X, Y, W, PH, Color{0, 0, 0, 120});
-            else art_.course_logo(app, art, SDL_FRect{X + v.s(14), Y + PH - v.s(64), v.s(190), v.s(56)});
-            poly(r, {{X + W - cut, Y - 1}, {X + W + 1, Y - 1}, {X + W + 1, Y + cut}}, Color{0, 0, 0, 255}); // (the cut corner)
-            ui.fill(X, Y + PH, W, v.s(d.h) - PH, with_alpha(kGlass, 1));
-            if (on) ui.fill(X, Y, W, v.s(2), kRed);
-            Style ns;
-            ns.em = v.s(32), ns.color = kCream;
-            const std::string name = course_name(custom_.course);
-            label(ui, X + W / 2 - text_w(ns, name) / 2, Y + PH + v.s(44), name, ns);
-            if (on) {
-                Style as = plain(FontFace::Body, v.s(26), Color{255, 255, 255});
-                ui.text_face(as.face, as.em, X + v.s(20), Y + PH + v.s(42), "\xe2\x80\xb9", as.color);
-                ui.text_face(as.face, as.em, X + W - v.s(32), Y + PH + v.s(42), "\xe2\x80\xba", as.color);
-                hits_.add({X, Y + PH, v.s(80), v.s(d.h) - PH}, kHitLeft, 0);
-                hits_.add({X + W - v.s(80), Y + PH, v.s(80), v.s(d.h) - PH}, kHitRight, 0);
-                const std::string go = Ui::expand_prompts("{Cross}") + " ALL COURSES \xe2\x80\xba";
-                const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
-                ui.fill(X + W - gw - v.s(42), Y + v.s(12), gw + v.s(16), v.s(24), Color{0, 0, 0, 140});
-                ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(34), Y + v.s(29), go, Color{255, 255, 255});
-            }
-            std::string meta = "TRACK";
-            if (const u32 m = course_length(custom_.course)) {
-                char km[16];
-                std::snprintf(km, sizeof km, "%.1f KM", double(m) / 1000);
-                meta += std::string(" \xc2\xb7 ") + km;
-            }
-            if (custom_.tod != 0 || custom_.tod_speed > 0) meta += " \xc2\xb7 " + upper(row_value({CRow::TimeOfDay, -1, {}}));
-            const float mw = ui_font::width(FontFace::Wide, v.s(12), meta);
-            ui.text_face(FontFace::Wide, v.s(12), X + W / 2 - mw / 2, Y + PH + v.s(72), meta, kDim);
-            hits_.add(c.r, kHitRow, 0);
-        }
+        sport_course_card(app, ui, rows[0].d, sel == 0, custom_.course,
+                          custom_.tod != 0 || custom_.tod_speed > 0 ? row_value({CRow::TimeOfDay, -1, {}}) : std::string(), 0);
 
         // --- your car ---
-        {
-            const CustomRow& c = rows[1];
-            const UiRect d = c.d;
-            const bool on = sel == 1;
-            const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
-            ui.fill(X, Y, W, H, kGlass);
-            if (on) ui.fill(X, Y, W, v.s(2), kRed);
-            const PickerCar& pc = cars_[size_t(custom_.car)];
-            sport_tag(ui, d.x + 22, d.y + 16, "YOUR CAR");
-            const std::string go = Ui::expand_prompts("{Cross}") + " CHANGE CAR \xe2\x80\xba";
-            const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
-            ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(22), Y + v.s(31), go, on ? Color{255, 255, 255} : kFaint);
-            Style ns;
-            ns.em = v.s(30), ns.color = kCream;
-            const float room = W - v.s(22 + 190);
-            std::string name = pc.name;
-            while (name.size() > 4 && text_w(ns, name) > room) name.pop_back();
-            label(ui, X + v.s(22), Y + v.s(82), name, ns);
-            ui.text_face(FontFace::Wide, v.s(12), X + v.s(22), Y + v.s(106), upper(car_facts(car_key(pc), true)), kAmber);
-            art_.car_icon(app, car_icon_name(pc), SDL_FRect{X + W - v.s(182), Y + v.s(44), v.s(160), v.s(90)});
-            // Its colour and gearbox.
-            std::string paint = "Colour " + std::to_string(custom_.paint + 1);
-            const std::vector<PaintInfo> pal = car_picker_.paints(app, pc);
-            float px = X + v.s(22);
-            if (custom_.paint >= 0 && size_t(custom_.paint) < pal.size()) {
-                const u32 rgb = pal[size_t(custom_.paint)].rgb;
-                ui.fill(px, Y + v.s(119), v.s(16), v.s(16), Color{255, 255, 255, 130});
-                ui.fill(px + v.s(1), Y + v.s(120), v.s(14), v.s(14), Color{u8(rgb >> 16), u8(rgb >> 8), u8(rgb), 255});
-                px += v.s(24);
-                paint += " of " + std::to_string(pal.size());
-            }
-            const std::string opts = paint + "     " + (custom_.manual ? "Manual" : "Automatic");
-            ui.text_face(FontFace::Body, v.s(17), px, Y + v.s(133), opts, kDim);
-            hits_.add(c.r, kHitRow, 1);
-        }
+        sport_car_card(app, ui, rows[1].d, sel == 1, cars_[size_t(custom_.car)], custom_.paint, custom_.manual, true, 1);
 
         // --- the settings ---
         {
@@ -3530,30 +3739,13 @@ private:
 
         // --- Start ---
         {
-            const CustomRow& c = rows.back();
-            const int i = int(rows.size()) - 1;
-            const bool on = sel == i;
-            const float X = v.x(c.d.x), Y = v.y(c.d.y), W = v.s(c.d.w), H = v.s(c.d.h);
-            const Color top = on ? kRedHi : kRed, low = on ? kRed : Color{176, 44, 12};
-            const float rad = -1 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
-            const float cx = X + W / 2, cy = Y + H / 2;
-            auto P = [&](float px, float py) -> SDL_FPoint { const float lx = px - cx, ly = py - cy; return {cx + lx * cs - ly * sn, cy + lx * sn + ly * cs}; };
-            SDL_FPoint p[6] = {P(X + v.s(18), Y + v.s(6)), P(X + W * 0.6f, Y), P(X + W, Y + v.s(2)), P(X + W - v.s(18), Y + H), P(X + W * 0.4f, Y + H * 0.94f), P(X, Y + H)};
-            const Color cols[6] = {top, top, top, low, low, low};
-            fan(r, p, 6, cols);
-            Style bs;
-            bs.em = v.s(38), bs.color = Color{255, 255, 255}, bs.rot = -1;
-            const std::string go = champ_edit_ ? "DONE" : "START RACE";
-            label(ui, X + v.s(34), Y + v.s(46), go, bs);
             std::string steps;
             if (!champ_edit_) {
                 if (custom_.practice_minutes && !dirt_course(custom_.course)) steps += "PRACTICE \xc2\xb7 ";
                 if (custom_.qualifying && !dirt_course(custom_.course)) steps += "QUALIFY \xc2\xb7 ";
                 steps += "RACE";
             }
-            const float sw = ui_font::width(FontFace::Wide, v.s(11), steps);
-            ui.text_face(FontFace::Wide, v.s(11), X + W - sw - v.s(34), Y + v.s(38), steps, Color{255, 255, 255});
-            hits_.add(c.r, kHitButton, i);
+            sport_start_button(ui, rows.back().d, sel == int(rows.size()) - 1, champ_edit_ ? "DONE" : "START RACE", steps, int(rows.size()) - 1);
         }
 
         // --- the prompts ---
@@ -3568,6 +3760,422 @@ private:
         if (!last_result_.empty())
             ui.text_face(FontFace::Body, v.s(17), v.x(44), v.y(kColTop + 490), last_result_, Color{120, 220, 120});
     }
+    // The Sport pages' cards (design units): a course with its still, a car, the red Start button.
+    void sport_course_card(App& app, Ui& ui, const UiRect& d, bool on, const std::string& course, const std::string& tod, int row) {
+        using namespace sport;
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const Color kGlass{18, 14, 15, 196};
+        const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), PH = v.s(210), cut = v.s(26);
+        std::string art = course;
+        if (!art_.course_still(app, art, SDL_FRect{X, Y, W, PH}, true)) ui.fill(X, Y, W, PH, Color{0, 0, 0, 120});
+        else art_.course_logo(app, art, SDL_FRect{X + v.s(14), Y + PH - v.s(64), v.s(190), v.s(56)});
+        poly(r, {{X + W - cut, Y - 1}, {X + W + 1, Y - 1}, {X + W + 1, Y + cut}}, Color{0, 0, 0, 255}); // (the cut corner)
+        ui.fill(X, Y + PH, W, v.s(d.h) - PH, with_alpha(kGlass, 1));
+        if (on) ui.fill(X, Y, W, v.s(2), kRed);
+        Style ns;
+        ns.em = v.s(32), ns.color = kCream;
+        const std::string name = course_name(course);
+        label(ui, X + W / 2 - text_w(ns, name) / 2, Y + PH + v.s(44), name, ns);
+        if (on) {
+            Style as = plain(FontFace::Body, v.s(26), Color{255, 255, 255});
+            ui.text_face(as.face, as.em, X + v.s(20), Y + PH + v.s(42), "\xe2\x80\xb9", as.color);
+            ui.text_face(as.face, as.em, X + W - v.s(32), Y + PH + v.s(42), "\xe2\x80\xba", as.color);
+            hits_.add({X, Y + PH, v.s(80), v.s(d.h) - PH}, kHitLeft, row);
+            hits_.add({X + W - v.s(80), Y + PH, v.s(80), v.s(d.h) - PH}, kHitRight, row);
+            const std::string go = Ui::expand_prompts("{Cross}") + " ALL COURSES \xe2\x80\xba";
+            const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+            ui.fill(X + W - gw - v.s(42), Y + v.s(12), gw + v.s(16), v.s(24), Color{0, 0, 0, 140});
+            ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(34), Y + v.s(29), go, Color{255, 255, 255});
+        }
+        std::string meta = "TRACK";
+        if (const u32 m = course_length(course)) {
+            char km[16];
+            std::snprintf(km, sizeof km, "%.1f KM", double(m) / 1000);
+            meta += std::string(" \xc2\xb7 ") + km;
+        }
+        if (!tod.empty()) meta += " \xc2\xb7 " + upper(tod);
+        const float mw = ui_font::width(FontFace::Wide, v.s(12), meta);
+        ui.text_face(FontFace::Wide, v.s(12), X + W / 2 - mw / 2, Y + PH + v.s(72), meta, kDim);
+        hits_.add(to_ui(d), kHitRow, row);
+    }
+    void sport_car_card(App& app, Ui& ui, const UiRect& d, bool on, const PickerCar& pc, int paint_at, bool manual, bool change, int row) {
+        using namespace sport;
+        const View& v = sv_;
+        const Color kGlass{18, 14, 15, 196};
+        const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
+        ui.fill(X, Y, W, H, kGlass);
+        if (on) ui.fill(X, Y, W, v.s(2), kRed);
+        sport_tag(ui, d.x + 22, d.y + 16, "YOUR CAR");
+        if (change) {
+            const std::string go = Ui::expand_prompts("{Cross}") + " CHANGE CAR \xe2\x80\xba";
+            const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+            ui.text_face(FontFace::Wide, v.s(11), X + W - gw - v.s(22), Y + v.s(31), go, on ? Color{255, 255, 255} : kFaint);
+        }
+        Style ns;
+        ns.em = v.s(30), ns.color = kCream;
+        const float room = W - v.s(22 + 190);
+        std::string name = pc.name;
+        while (name.size() > 4 && text_w(ns, name) > room) name.pop_back();
+        label(ui, X + v.s(22), Y + v.s(82), name, ns);
+        ui.text_face(FontFace::Wide, v.s(12), X + v.s(22), Y + v.s(106), upper(car_facts(car_key(pc), true)), kAmber);
+        art_.car_icon(app, car_icon_name(pc), SDL_FRect{X + W - v.s(182), Y + v.s(44), v.s(160), v.s(90)});
+        // Its colour and gearbox.
+        std::string paint = "Colour " + std::to_string(paint_at + 1);
+        const std::vector<PaintInfo> pal = car_picker_.paints(app, pc);
+        float px = X + v.s(22);
+        if (paint_at >= 0 && size_t(paint_at) < pal.size()) {
+            const u32 rgb = pal[size_t(paint_at)].rgb;
+            ui.fill(px, Y + v.s(119), v.s(16), v.s(16), Color{255, 255, 255, 130});
+            ui.fill(px + v.s(1), Y + v.s(120), v.s(14), v.s(14), Color{u8(rgb >> 16), u8(rgb >> 8), u8(rgb), 255});
+            px += v.s(24);
+            paint += " of " + std::to_string(pal.size());
+        }
+        const std::string opts = paint + "     " + (manual ? "Manual" : "Automatic");
+        ui.text_face(FontFace::Body, v.s(17), px, Y + v.s(133), opts, kDim);
+        if (row >= 0) hits_.add(to_ui(d), kHitRow, row);
+    }
+    void sport_start_button(Ui& ui, const UiRect& d, bool on, const std::string& title, const std::string& steps, int row) {
+        using namespace sport;
+        const View& v = sv_;
+        const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
+        const Color top = on ? kRedHi : kRed, low = on ? kRed : Color{176, 44, 12};
+        const float rad = -1 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+        const float cx = X + W / 2, cy = Y + H / 2;
+        auto P = [&](float px, float py) -> SDL_FPoint { const float lx = px - cx, ly = py - cy; return {cx + lx * cs - ly * sn, cy + lx * sn + ly * cs}; };
+        SDL_FPoint p[6] = {P(X + v.s(18), Y + v.s(6)), P(X + W * 0.6f, Y), P(X + W, Y + v.s(2)), P(X + W - v.s(18), Y + H), P(X + W * 0.4f, Y + H * 0.94f), P(X, Y + H)};
+        const Color cols[6] = {top, top, top, low, low, low};
+        fan(ui.renderer(), p, 6, cols);
+        Style bs;
+        bs.em = v.s(38), bs.color = Color{255, 255, 255}, bs.rot = -1;
+        label(ui, X + v.s(34), Y + v.s(46), title, bs);
+        const float sw = ui_font::width(FontFace::Wide, v.s(11), steps);
+        ui.text_face(FontFace::Wide, v.s(11), X + W - sw - v.s(34), Y + v.s(38), steps, Color{255, 255, 255});
+        hits_.add(to_ui(d), kHitButton, row);
+    }
+    // --- the Time Trial page (Race Edition): a course and a car, alone; the course's records and saved replays -------
+
+    std::string tt_course_ = "trialmt";
+    int tt_car_ = 0, tt_paint_ = 0, tt_sel_ = 5, tt_rep_sel_ = 0;
+    bool tt_manual_ = false, tt_list_ = false, tt_pick_ = false, tt_away_ = false;
+    float tt_rep_scroll_ = 0;
+    std::vector<race::RecordEntry> tt_records_;
+    std::vector<race::ReplayFile> tt_replays_;
+    std::string tt_records_of_, tt_replays_of_; // (the course they were read for)
+    static constexpr int kTtRows = 6; // course, car, gearbox, ghost, saved replays, Start
+    static constexpr float kRecRowH = 64;
+
+    void open_tt(App& app) {
+        const IniDocument& cfg = app.config();
+        tt_course_ = cfg.get("quickrace", "tt_course").value_or("trialmt");
+        if (std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == tt_course_; }) && !courses_.empty())
+            tt_course_ = courses_[0].label;
+        const int car = find_car(cfg.get("quickrace", "tt_car").value_or("r34_gtr_v_99"));
+        tt_car_ = car >= 0 ? car : std::max(0, find_car("r34_gtr_v_99"));
+        tt_paint_ = std::max(0, std::atoi(cfg.get("quickrace", "tt_paint").value_or("0").c_str()));
+        tt_manual_ = cfg.get("quickrace", "tt_manual").value_or("off") == "on";
+        tt_sel_ = kTtRows - 1, tt_list_ = false;
+        page_ = Page::TimeTrial;
+    }
+    void save_tt(App& app) {
+        IniDocument& cfg = app.config();
+        cfg.set("quickrace", "tt_course", tt_course_);
+        if (size_t(tt_car_) < cars_.size()) cfg.set("quickrace", "tt_car", car_key(cars_[size_t(tt_car_)]));
+        cfg.set("quickrace", "tt_paint", std::to_string(tt_paint_));
+        cfg.set("quickrace", "tt_manual", tt_manual_ ? "on" : "off");
+    }
+    std::string tt_dir(App& app) const { return race::replay_dir(app.save_folder(), app.vfs() ? app.vfs()->disc_key() : std::string("us")); }
+    void tt_refresh(App& app) {
+        if (tt_records_of_ != tt_course_) tt_records_ = race::course_records(tt_dir(app), tt_course_, 8, 60), tt_records_of_ = tt_course_;
+        if (tt_replays_of_ != tt_course_) {
+            tt_replays_.clear();
+            for (const race::ReplayFile& f : race::list_replays(tt_dir(app)))
+                if (f.name.rfind(tt_course_ + "_", 0) == 0) tt_replays_.push_back(f);
+            tt_replays_of_ = tt_course_;
+        }
+    }
+    // A record's or replay's car: its name on the list (the label when the list lacks it).
+    std::string tt_car_name(const std::string& label) const {
+        const int i = find_car(label);
+        return i >= 0 ? cars_[size_t(i)].name : label;
+    }
+    // "<course>_<car>_YYYYMMDD-HHMMSS.gt3replay": its car.
+    std::string tt_replay_car(const race::ReplayFile& f) const {
+        std::string n = f.name.substr(std::min(f.name.size(), tt_course_.size() + 1));
+        if (const size_t dot = n.rfind('.'); dot != std::string::npos) n.erase(dot);
+        if (const size_t us = n.rfind('_'); us != std::string::npos && n.size() - us == 16) n.erase(us);
+        return n;
+    }
+    bool ghost_on(App& app) const { return menu::flow::option_value(&app.config(), "ghost") != "off"; }
+
+    void start_tt(App& app, const std::string& replay = "") {
+        if (cars_.empty()) return;
+        save_tt(app);
+        app.save_config();
+        picker_sound(app, "ok");
+        LOG_INFO("Quick race: time trial at %s with %s%s", tt_course_.c_str(), car_key(cars_[size_t(tt_car_)]).c_str(),
+                 replay.empty() ? "" : (", replay " + replay).c_str());
+        tt_away_ = true;
+        app.push(make_time_trial_screen(tt_course_, car_key(cars_[size_t(tt_car_)]), tt_paint_, tt_manual_, replay));
+    }
+
+    void tt_action(App& app, int row, int h, bool cross) {
+        if (tt_list_) {
+            tt_rep_sel_ = std::clamp(row, 0, std::max(0, int(tt_replays_.size()) - 1));
+            if (cross && !tt_replays_.empty()) start_tt(app, tt_replays_[size_t(tt_rep_sel_)].path);
+            return;
+        }
+        switch (row) {
+        case 0: { // the course: Cross every course, Left / Right the next
+            auto it = std::find_if(courses_.begin(), courses_.end(), [&](const PickerCourse& p) { return p.label == tt_course_; });
+            const int n = int(courses_.size()), at = it == courses_.end() ? 0 : int(it - courses_.begin());
+            if (cross) {
+                course_picker_.set_labels("Time trial", "{Triangle}: back");
+                course_picker_.set_sport(true, "Time trial \xe2\x80\xba Course");
+                course_picker_.open(courses_, at, [this](const std::string& l) { return course_length(l); });
+                tt_pick_ = true;
+                page_ = Page::Courses;
+                picker_sound(app, "ok");
+            } else if (h && n) {
+                tt_course_ = courses_[size_t((at + h + n) % n)].label;
+                save_tt(app);
+                picker_sound(app, "cursor");
+            }
+            return;
+        }
+        case 1: // the car
+            if (!cross) return;
+            picking_ = kTtCar;
+            car_picker_.set_sport(true, "Time trial \xe2\x80\xba Your car");
+            car_picker_.open(app, art_, db_, cars_, tt_car_, tt_paint_, [](int, int) { return std::string(); });
+            page_ = Page::Cars;
+            picker_sound(app, "ok");
+            return;
+        case 2: // the gearbox
+            if (!h && !cross) return;
+            tt_manual_ = !tt_manual_;
+            save_tt(app);
+            picker_sound(app, "cursor");
+            return;
+        case 3: // the ghost (GT3's option)
+            if (!h && !cross) return;
+            if (const menu::flow::GameOption* o = menu::flow::find_game_option("ghost")) {
+                const int n = int(o->values.size());
+                menu::flow::set_option(app.config(), *o, (menu::flow::option_index(&app.config(), *o) + 1) % std::max(n, 1));
+            }
+            picker_sound(app, "cursor");
+            return;
+        case 4: // the saved replays: the list at the right
+            if (!cross) return;
+            tt_refresh(app);
+            if (tt_replays_.empty()) {
+                picker_sound(app, "cancel");
+                return;
+            }
+            tt_list_ = true, tt_rep_sel_ = 0, tt_rep_scroll_ = 0;
+            picker_sound(app, "ok");
+            return;
+        default:
+            if (cross) start_tt(app);
+            return;
+        }
+    }
+
+    void update_tt(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            go_back(app);
+            return;
+        }
+        if (tt_list_) {
+            const int n = int(tt_replays_.size());
+            if (int v = m.vertical(); v && n) {
+                tt_rep_sel_ = std::clamp(tt_rep_sel_ + v, 0, n - 1);
+                picker_sound(app, "cursor");
+            }
+            if (m.pressed(PadButton::Cross)) tt_action(app, tt_rep_sel_, 0, true);
+            return;
+        }
+        if (m.pressed(PadButton::Start)) {
+            start_tt(app);
+            return;
+        }
+        if (m.pressed(PadButton::Square)) {
+            tt_manual_ = !tt_manual_;
+            save_tt(app);
+            picker_sound(app, "cursor");
+        }
+        if (int v = m.vertical()) {
+            tt_sel_ = (tt_sel_ + v + kTtRows) % kTtRows;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) tt_action(app, tt_sel_, h, m.pressed(PadButton::Cross));
+    }
+
+    void render_tt(App& app, Ui& ui) {
+        using namespace sport;
+        if (cars_.empty() || courses_.empty()) return;
+        tt_refresh(app);
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const float dt = std::min(frame_dt_, 1.0f / 20);
+        sport_page_back(app, ui);
+        const Color kGlass{18, 14, 15, 196}, white{255, 255, 255};
+        const int sel = std::clamp(tt_sel_, 0, kTtRows - 1);
+        const PickerCar& pc = cars_[size_t(tt_car_)];
+        heading(ui, v, "TIME TRIAL", course_name(tt_course_) + " \xc2\xb7 " + pc.name + " \xc2\xb7 alone on track", 1);
+        sport_course_card(app, ui, {44, kColTop, col_a_w(), 300}, !tt_list_ && sel == 0, tt_course_, "", 0);
+        sport_car_card(app, ui, {44, kColTop + 316, col_a_w(), 150}, !tt_list_ && sel == 1, pc, tt_paint_, tt_manual_, true, 1);
+
+        // --- the run's settings ---
+        const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+        struct TtRow { int row; float y; const char* head; };
+        const TtRow rows[] = {{-1, kColTop, "CAR"}, {2, kColTop + kSecH, nullptr}, {-1, kColTop + kSecH + kSetH, "THE RUN"},
+                              {3, kColTop + 2 * kSecH + kSetH, nullptr}, {4, kColTop + 2 * kSecH + 2 * kSetH, nullptr}};
+        const float H0 = 2 * kSecH + 3 * kSetH;
+        ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.s(H0 + 44), kGlass);
+        for (const TtRow& tr : rows) {
+            const float X = v.x(bx), Y = v.y(tr.y), W = v.s(bw);
+            if (tr.head) {
+                ui.fill(X, Y, W, v.s(kSecH), Color{0, 0, 0, 64});
+                ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + v.s(kSecH - 9), tr.head, kFaint);
+                continue;
+            }
+            const bool on = !tt_list_ && tr.row == sel;
+            const UiRect d{bx, tr.y, bw, kSetH};
+            if (on) {
+                if (tr.row != ch_cur_sel_) ch_cur_.to(d.x + 6, d.y + 3, d.w - 12, d.h - 6, 0, u32(tr.row * 2654435761u), ch_cur_sel_ >= 0), ch_cur_sel_ = tr.row;
+                ch_cur_.step(dt);
+                ch_cur_.draw(r, v, 1);
+            }
+            const float H = v.s(kSetH);
+            ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+            Style ns;
+            ns.em = v.s(24), ns.color = on ? white : kCream, ns.scale = on ? 1.12f : 1;
+            label(ui, X + v.s(22), Y + v.s(31), tr.row == 2 ? "Gearbox" : tr.row == 3 ? "Ghost" : "Saved replays", ns);
+            const std::string val = tr.row == 2 ? (tt_manual_ ? "Manual" : "Automatic")
+                                  : tr.row == 3 ? (ghost_on(app) ? "Your best lap" : "Off")
+                                  : tt_replays_.empty() ? "None on this course"
+                                                        : std::to_string(tt_replays_.size()) + " on this course \xe2\x80\xba";
+            const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
+            const float tw = ui_font::width(FontFace::Body, v.s(19), val);
+            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, on ? white : tr.row == 4 && tt_replays_.empty() ? kDim : kInk);
+            if (on && tr.row != 4) {
+                ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", white);
+                ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", white);
+                hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, tr.row);
+                hits_.add({vx + vw - v.s(34), Y, v.s(44), H}, kHitRight, tr.row);
+            }
+            if (!tt_list_) hits_.add(to_ui(d), kHitRow, tr.row);
+        }
+        if (tt_list_ || sel < 2 || sel > 4) ch_cur_sel_ = -1, ch_cur_.placed = false;
+        const std::string hint = tt_list_    ? "{Cross} watch the replay    {Triangle} back to the settings"
+                               : sel == 0    ? "{Cross} choose from every course    {Left}{Right} the next"
+                               : sel == 1    ? "{Cross} choose from every car, and its colour"
+                               : sel == 2    ? "{Left}{Right} change    {Square} anywhere on the page"
+                               : sel == 3    ? "Your best lap's ghost on track with you (Options' Ghost)"
+                               : sel == 4    ? "{Cross} the saved replays of this course"
+                                             : "Free laps, alone on track: every lap timed";
+        const float hy = v.y(kColTop + H0);
+        ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
+        ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), Ui::expand_prompts(hint), kDim);
+
+        // --- the records, or the saved replays ---
+        {
+            const float cx = col_c_x(), cw = col_c_w(), top = kColTop, bottom = lineup_bottom();
+            const float X = v.x(cx), W = v.s(cw);
+            ui.fill(X, v.y(top), W, v.y(bottom) - v.y(top), kGlass);
+            ui.fill(X, v.y(top), W, v.s(kGridHead), Color{0, 0, 0, 64});
+            std::string cn = upper(course_name(tt_course_));
+            if (cn.size() > 26) cn = cn.substr(0, 26);
+            const std::string gh = (tt_list_ ? "SAVED REPLAYS \xc2\xb7 " : "YOUR RECORDS \xc2\xb7 ") + cn;
+            const char* right = tt_list_ ? "NEWEST FIRST" : "BEST LAP";
+            ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), v.y(top + kGridHead - 9), gh, kFaint);
+            const float rw = ui_font::width(FontFace::Wide, v.s(11), right);
+            ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(22) - rw, v.y(top + kGridHead - 9), right, kFaint);
+            float y = top + kGridHead;
+            if (tt_list_) {
+                const float view = bottom - y;
+                const float at = float(tt_rep_sel_) * kRecRowH;
+                if (at < tt_rep_scroll_) tt_rep_scroll_ = at;
+                if (at + kRecRowH > tt_rep_scroll_ + view) tt_rep_scroll_ = at + kRecRowH - view;
+                const SDL_Rect clip{int(X), int(v.y(y)), int(std::ceil(W)), int(std::ceil(v.y(bottom) - v.y(y)))};
+                SDL_SetRenderClipRect(r, &clip);
+                const UiRect cd{cx, y + at - tt_rep_scroll_, cw, kRecRowH};
+                if (1000 + tt_rep_sel_ != ch_cur_sel_) ch_cur_.to(cd.x + 6, cd.y + 3, cd.w - 12, cd.h - 6, 0, u32(tt_rep_sel_ * 2654435761u), ch_cur_sel_ >= 1000), ch_cur_sel_ = 1000 + tt_rep_sel_;
+                else ch_cur_.y.to = cd.y + 3;
+                ch_cur_.step(dt);
+                ch_cur_.draw(r, v, 1);
+                for (size_t k = 0; k < tt_replays_.size(); ++k) {
+                    const float ry = y + float(k) * kRecRowH - tt_rep_scroll_;
+                    if (ry + kRecRowH < y || ry > bottom) continue;
+                    const bool on = int(k) == tt_rep_sel_;
+                    const float Y = v.y(ry), H = v.s(kRecRowH);
+                    ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                    const std::string car = tt_replay_car(tt_replays_[k]);
+                    const int ci = find_car(car);
+                    if (ci >= 0) art_.car_icon(app, car_icon_name(cars_[size_t(ci)]), SDL_FRect{X + v.s(16), Y + v.s(6), v.s(104), v.s(52)});
+                    Style ns;
+                    ns.em = v.s(21), ns.color = on ? white : kCream;
+                    std::string name = tt_car_name(car);
+                    while (name.size() > 4 && text_w(ns, name) > W - v.s(136 + 40)) name.pop_back();
+                    label(ui, X + v.s(136), Y + v.s(30), name, ns);
+                    const std::string date = race::record_date(tt_replays_[k].name);
+                    ui.text_face(FontFace::Wide, v.s(10), X + v.s(136), Y + v.s(50), date.empty() ? tt_replays_[k].name : date, on ? white : kDim);
+                    if (on) {
+                        const std::string go = Ui::expand_prompts("{Cross}") + " WATCH \xe2\x80\xba";
+                        const float gw = ui_font::width(FontFace::Wide, v.s(11), go);
+                        ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(22) - gw, Y + v.s(38), go, white);
+                    }
+                    hits_.add({X, std::max(Y, v.y(y)), W, H}, kHitRow, int(k));
+                }
+                SDL_SetRenderClipRect(r, nullptr);
+            } else if (tt_records_.empty()) {
+                ui.text_face(FontFace::Body, v.s(18), X + v.s(22), v.y(y + 48), "No laps here yet.", kDim);
+                ui.text_face(FontFace::Body, v.s(16), X + v.s(22), v.y(y + 78), "Your best laps on this course show here, from your saved replays", kFaint);
+                ui.text_face(FontFace::Body, v.s(16), X + v.s(22), v.y(y + 102), "(Pause \xe2\x80\xba Save replay while driving).", kFaint);
+            } else {
+                const race::RecordEntry& best = tt_records_.front();
+                Style bs;
+                bs.face = FontFace::Title, bs.em = v.s(64), bs.color = kAmber;
+                label(ui, X + v.s(22), v.y(y + 86), race::menu_time_text(best.lap), bs);
+                std::string sub = "YOUR BEST HERE \xc2\xb7 " + upper(tt_car_name(best.car));
+                if (!best.date.empty()) sub += " \xc2\xb7 " + best.date;
+                while (sub.size() > 4 && ui_font::width(FontFace::Wide, v.s(11), sub) > W - v.s(44)) sub.pop_back();
+                ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), v.y(y + 116), sub, kDim);
+                y += 138;
+                for (size_t k = 0; k < tt_records_.size() && y + kRecRowH <= bottom - 30; ++k, y += kRecRowH) {
+                    const race::RecordEntry& e = tt_records_[k];
+                    const float Y = v.y(y), H = v.s(kRecRowH);
+                    if (k == 0) quad(r, X, Y, W, H, Color{244, 168, 28, 56}, Color{244, 168, 28, 8}, Color{244, 168, 28, 8}, Color{244, 168, 28, 56});
+                    ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                    Style ps;
+                    ps.face = FontFace::Title, ps.em = v.s(22), ps.color = kAmber;
+                    label(ui, X + v.s(46) - text_w(ps, std::to_string(k + 1)), Y + v.s(40), std::to_string(k + 1), ps);
+                    const int ci = find_car(e.car);
+                    if (ci >= 0) art_.car_icon(app, car_icon_name(cars_[size_t(ci)]), SDL_FRect{X + v.s(62), Y + v.s(6), v.s(104), v.s(52)});
+                    Style ns;
+                    ns.em = v.s(21), ns.color = kCream;
+                    std::string name = tt_car_name(e.car);
+                    while (name.size() > 4 && text_w(ns, name) > W - v.s(180 + 160)) name.pop_back();
+                    label(ui, X + v.s(180), Y + v.s(30), name, ns);
+                    if (!e.date.empty()) ui.text_face(FontFace::Wide, v.s(10), X + v.s(180), Y + v.s(50), e.date, kDim);
+                    Style ts;
+                    ts.face = FontFace::Title, ts.em = v.s(24), ts.color = kInk;
+                    const std::string t = race::menu_time_text(e.lap);
+                    label(ui, X + W - v.s(22) - text_w(ts, t), Y + v.s(40), t, ts);
+                }
+                ui.text_face(FontFace::Wide, v.s(10), X + v.s(22), v.y(bottom - 14), "YOUR BEST LAP IN EACH CAR, FROM YOUR SAVED REPLAYS", kFaint);
+            }
+        }
+        sport_start_button(ui, {col_c_x(), col_bottom() - kStartH, col_c_w(), kStartH}, !tt_list_ && sel == kTtRows - 1, "START TIME TRIAL",
+                           "ALONE \xc2\xb7 FREE LAPS", kTtRows - 1);
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
+                     Ui::expand_prompts(tt_list_ ? "{Cross} Watch    {Triangle} Back"
+                                                 : "{Cross} Change    {Square} AT / MT    {Triangle} Back    {Start} Start time trial"),
+                     Color{214, 210, 206});
+    }
+
     // A small tilted red tag (the home menu's), design units.
     void sport_tag(Ui& ui, float x, float y, std::string_view s) {
         using namespace sport;
@@ -3581,6 +4189,11 @@ private:
     void update_courses(App& app) {
         CoursePicker::Result r = course_picker_.update(app);
         if (r == CoursePicker::Result::None) return;
+        if (std::exchange(tt_pick_, false)) { // (the Time Trial page's course)
+            page_ = Page::TimeTrial;
+            if (r == CoursePicker::Result::Chosen) tt_course_ = courses_[size_t(course_picker_.course())].label, save_tt(app);
+            return;
+        }
         if (std::exchange(champ_pick_, false)) { // (Race Edition: a championship round's course)
             page_ = Page::ChampRound;
             if (r != CoursePicker::Result::Chosen || champ_at_ < 0) return;
@@ -3779,6 +4392,11 @@ private:
         Script s = script_;
         script_.have = false;
         if (!error_.empty()) return;
+        if (s.page == "tt" || s.page == "tt_replays") { // (the home menu's Time Trial; tests: its replays' list)
+            open_tt(app);
+            if (s.page == "tt_replays") tt_action(app, 4, 0, true);
+            return;
+        }
         if (has_custom_ && !s.champ.empty()) { // (tests: a championship's page; with start, its next round)
             if (s.champ == "new") s.champ = new_champ(app); // (the home menu's New championship)
             read_champs(app);

@@ -260,6 +260,13 @@ class RaceScreen : public Screen {
 public:
     RaceScreen() : preset_(read_preset()) {}
     explicit RaceScreen(DebugPreset p) : preset_(std::move(p)) {}
+    // The Time Trial page's run (or one of its saved replays): straight onto the course, and back to the page after.
+    void set_time_trial(const std::string& course, const std::string& car, int paint, bool manual, const std::string& replay) {
+        tt_page_ = true;
+        preset_.have = true;
+        preset_.course = course, preset_.car = car, preset_.paint = paint, preset_.manual = manual;
+        if (!replay.empty()) preset_.replay = replay;
+    }
     // A home menu scene (screen_race_scene.cpp): frozen and showing, and its last picture read back.
     bool scene_ready() const { return scene_; }
     // The cycles a scene's picture may loop in (s), shortest first: scene_loop alone when given, else each running
@@ -1321,6 +1328,7 @@ private:
     std::vector<double> opp_trip_m_; // each opponent's trip this race (m)
     std::vector<float> opp_top_kmh_; // each opponent's speedometer top speed (-1: not yet read)
     bool from_menu_ = false;
+    bool tt_page_ = false; // run from the Time Trial page: back to it rather than to the course / car lists
     bool scripted_ = false; // a menu launch with GT3R_RACE set (no pre-run quick menu unless qm=)
     App* app_ = nullptr;
     bool debug_ = SDL_getenv("GT3R_RACE_DEBUG") != nullptr;

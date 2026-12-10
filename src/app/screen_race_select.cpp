@@ -7,6 +7,11 @@
 namespace gt3r::race_screen {
 
 void RaceScreen::update_select(App& app) {
+    if (tt_page_) { // (the Time Trial page's run is over, or could not start)
+        if (!error_.empty()) LOG_WARN("Race: time trial: %s", error_.c_str());
+        app.pop();
+        return;
+    }
     const MenuInput& m = app.menu();
     // The VR pointer: a hover selects the row under it; a click on a replay watches it.
     const XrList::Hit hover = xr_list_.take_hover(), click = xr_list_.take_click();

@@ -8,8 +8,11 @@
 #include <string>
 #include <vector>
 
+#include "base/bytes.h"
+
 namespace gt3r {
 class Vfs;
+class Volume;
 }
 
 namespace gt3r::gt4 {
@@ -37,6 +40,15 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
 // The course file of `label` (a course_list() label) for `vfs`'s GT3 disc: the cached one when it was made by this
 // converter from this disc, else made now and cached. "" when it cannot be (logged). For attach's files and tests.
 std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir);
+
+// A picture of the GT4 disc (a Tex1 file such as piece/crs_logo/<crs>.img) as a PNG; empty when it has none.
+// `aspect` > 0: cropped about its middle to that width over height.
+Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
+
+// The menus' pictures of a listed course from the GT4 disc: its logo (piece/crs_logo, also its small tile, as GT3's
+// courses' tiles are their logos) and map (piece/crs_map), made into <cache_dir>/pictures/<label>_{logo,map,icon}.png when missing.
+// The fields of its course definition that name those there are ("logo = pictures/..."), one a line.
+std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir);
 
 // The converter's version: a cached course made by another is made again.
 constexpr int kConverterVersion = 2;

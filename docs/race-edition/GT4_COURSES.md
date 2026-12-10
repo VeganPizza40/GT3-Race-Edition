@@ -18,7 +18,11 @@ disc ships: every course is built on the player's machine from their own discs.
    the disc the first time the game reads it into <data dir>/gt4/files/<label> (Tsukuba: 0.6 s) and read from there
    after, while the converter's version and the disc path are those it was made with. A course made before races with
    the disc away. The list: `gt4::course_list()` (a course joins once raced and its AI checked).
-3. GT4 courses in the course picker with their names, logos and maps.
+3. **Names, logos and maps (done).** Each listed course's definition names pictures made from the GT4 disc into
+   <data dir>/gt4/pictures when missing: its logo (`piece/crs_logo/<crs>.img`, also the strip's tile, as GT3's
+   courses' tiles are their logos) and its map (`piece/crs_map`). `gt3tool gt4-pic` / `gt4-ls` look at the disc's
+   pictures. Not yet: a still behind the picker and on the race page's course card (GT4 has a photo of
+   `tsukuba_wet` only, in an event flyer's frame).
 4. GT4's own skies and lighting.
 5. More courses, then GT4 cars.
 

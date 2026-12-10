@@ -8,6 +8,7 @@
 #include "base/file.h"
 #include "formats/model/gltf_export.h"
 #include "gt4/course_import.h"
+#include "gt4/gt4_courses.h"
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
@@ -150,7 +151,27 @@ int gt4_course(Disc& gt3, const Args& a) {
     return 0;
 }
 
+// gt4-ls: the GT4 disc's files whose path contains `text`.
+int gt4_ls(Disc&, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    for (const auto& e : disc->volume().entries())
+        if (a.size() < 2 || e.path.find(a[1]) != std::string::npos) std::printf("%10llu  %s\n", (unsigned long long)e.size, e.path.c_str());
+    return 0;
+}
+
+// gt4-pic: a GT4 disc picture (Tex1 .img) as PNG.
+int gt4_pic(Disc&, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    const Bytes png = gt3r::gt4::picture_png(disc->volume(), a[1]);
+    if (png.empty()) return std::printf("no picture %s\n", a[1].c_str()), 1;
+    return save(a[2], png) ? 0 : 1;
+}
+
 } // namespace
+
+GT3TOOL_COMMAND(gt4_pic, "gt4-pic", "<gt4 disc> <vol path> <out.png>", "a Gran Turismo 4 disc picture as PNG", 3, gt4_pic);
+
+GT3TOOL_COMMAND(gt4_ls, "gt4-ls", "<gt4 disc> [text]", "list the Gran Turismo 4 disc's files (whose path contains text)", 1, gt4_ls);
 
 GT3TOOL_COMMAND(gt4_course, "gt4-course", "<gt4 disc> <course> <out> [donor vol-path] [noscenery] [stamp=..] [id=..]",
                 "a GT3 course file made from a Gran Turismo 4 course on its disc", 3, gt4_course);

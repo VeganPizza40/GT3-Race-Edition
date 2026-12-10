@@ -4,12 +4,16 @@
 
 #include "base/file.h"
 #include "base/log.h"
+#include "formats/gs_memory.h"
+#include "formats/png_writer.h"
+#include "formats/tex1.h"
 #include "gt4/course_import.h"
 #include "gt4r/disc/disc.h"
 #include "vfs/vfs.h"
 
 #include <SDL3/SDL_filesystem.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -53,6 +57,32 @@ const CourseEntry* entry(const std::string& label) {
 std::string text_of(const std::optional<Bytes>& b) { return b ? std::string(b->begin(), b->end()) : std::string(); }
 
 } // namespace
+
+Bytes picture_png(Volume& vol, const std::string& path, float aspect) {
+    try {
+        const Volume::Entry* e = vol.find(path);
+        if (!e) return {};
+        const Bytes data = vol.read(*e);
+        if (!Tex1::is_tex1(data)) return {};
+        const Tex1 set = Tex1::parse(data);
+        if (set.textures.empty()) return {};
+        GsMemory gs;
+        set.upload(data, gs);
+        const Tex1::Image img = set.decode(gs, 0);
+        if (aspect <= 0 || !img.width || !img.height) return encode_png(img.width, img.height, img.rgba);
+        u32 w = img.width, h = img.height;
+        if (float(w) / float(h) > aspect) w = std::max(1u, u32(float(h) * aspect + 0.5f));
+        else h = std::max(1u, u32(float(w) / aspect + 0.5f));
+        const u32 x0 = (img.width - w) / 2, y0 = (img.height - h) / 2;
+        std::vector<u32> out(size_t(w) * h);
+        for (u32 y = 0; y < h; ++y)
+            for (u32 x = 0; x < w; ++x) out[size_t(y) * w + x] = img.rgba[size_t(y0 + y) * img.width + x0 + x];
+        return encode_png(w, h, out);
+    } catch (const std::exception& ex) {
+        LOG_WARN("GT4 picture %s: %s", path.c_str(), ex.what());
+        return {};
+    }
+}
 
 DiscCheck check_disc(const std::string& path) {
     DiscCheck c;
@@ -114,6 +144,34 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
     }
 }
 
+std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir) {
+    struct Pic {
+        const char* field;
+        const char* folder;
+        const char* suffix;
+        float aspect;
+    };
+    static const Pic pics[] = {{"logo", "crs_logo", "logo", 0}, {"map", "crs_map", "map", 0}, {"icon", "crs_logo", "icon", 0}};
+    std::string fields;
+    const std::string dir = cache_dir + "/pictures";
+    for (const Pic& p : pics) {
+        const std::string rel = "pictures/" + std::string(e.label) + "_" + p.suffix + ".png", host = cache_dir + "/" + rel;
+        if (!host_path_exists(host) && host_path_exists(disc_path)) {
+            try {
+                std::lock_guard lock(g_mutex);
+                gt4r::Disc& d = open_disc(disc_path);
+                const Bytes png = game_check(d).empty() ? picture_png(d.volume(), std::string("piece/") + p.folder + "/" + e.crs + ".img", p.aspect) : Bytes();
+                SDL_CreateDirectory(dir.c_str());
+                if (!png.empty() && !write_host_file(host, png)) LOG_WARN("GT4 courses: cannot write %s", host.c_str());
+            } catch (const std::exception& ex) {
+                LOG_WARN("GT4 course %s pictures: %s", e.label, ex.what());
+            }
+        }
+        if (host_path_exists(host)) fields += std::string(p.field) + " = " + rel + "\n";
+    }
+    return fields;
+}
+
 void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir) {
     Vfs::Generated g;
     g.mod_id = "gt4";
@@ -123,7 +181,7 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
         SDL_CreateDirectory((cache_dir + "/courses").c_str());
         for (const CourseEntry& e : course_list()) {
             const std::string ini = cache_dir + "/courses/" + e.label + ".ini";
-            const std::string text = std::string("[course]\nname = ") + e.name + "\nsurface = tarmac\n";
+            const std::string text = std::string("[course]\nname = ") + e.name + "\nsurface = tarmac\n" + course_pictures(e, disc_path, cache_dir);
             if (text_of(read_host_file(ini)) != text && !write_host_file(ini, ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size())))
                 continue;
             // a course made before is raced even while the disc is away

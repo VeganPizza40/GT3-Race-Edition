@@ -837,26 +837,35 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     const bool one_right = side(L1) > side(L2);
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 
-    // the scenery: the race view's (and what is drawn after the cars), the backdrop, the sky
-    Bytes glb;
+    // The scenery, each part in the slot GT3 draws it from: the race view's (and what is drawn after the cars) in
+    // slot 1, the backdrop in 22, the sky in 21, the cars' reflection picture's scenery and sky in 5 and 23, the
+    // mirror's sky in 24. Each a .glb of one layer (a course's glTF slot loads its "scenery" layer).
+    std::map<int, Bytes> models;
     if (opt.scenery) {
-        auto layer = [&](bool world, bool far, bool sky, const char* nm) {
-            gc::ModelOptions o;
-            o.world = o.after = world;
-            o.far = far;
-            o.sky = sky;
-            return gc::build_course_model(data, o, nm);
+        struct Part {
+            int slot;
+            void (*set)(gc::ModelOptions&);
         };
-        const scene::Model scenery = layer(true, false, false, "scenery");
-        const scene::Model backdrop = layer(false, true, false, "backdrop");
-        const scene::Model sky = layer(false, false, true, "sky");
-        std::vector<GlbLayer> layers{{&scenery, "scenery"}};
-        if (!backdrop.meshes.empty()) layers.push_back({&backdrop, "backdrop"});
-        if (!sky.meshes.empty()) layers.push_back({&sky, "sky"});
-        GlbExportOptions eo;
-        eo.passes = true;
-        glb = export_glb_layers(layers, eo);
-        if (st) st->scenery_meshes = scenery.meshes.size() + backdrop.meshes.size() + sky.meshes.size(), st->glb_bytes = glb.size();
+        static const Part parts[] = {
+            {1, [](gc::ModelOptions& o) { o.world = o.after = true; }},
+            {22, [](gc::ModelOptions& o) { o.far = true; }},
+            {21, [](gc::ModelOptions& o) { o.sky = true; }},
+            {5, [](gc::ModelOptions& o) { o.environment = true; }},
+            {23, [](gc::ModelOptions& o) { o.env_sky = true; }},
+            {24, [](gc::ModelOptions& o) { o.mirror_sky = true; }},
+        };
+        for (const Part& p : parts) {
+            gc::ModelOptions o;
+            o.world = o.after = o.far = o.sky = false;
+            p.set(o);
+            const scene::Model m = gc::build_course_model(data, o, "scenery");
+            if (m.meshes.empty() && p.slot != 1) continue;
+            GlbExportOptions eo;
+            eo.passes = true;
+            const std::vector<GlbLayer> layers{{&m, "scenery"}};
+            models[p.slot] = export_glb_layers(layers, eo);
+            if (st) st->scenery_meshes += m.meshes.size(), st->glb_bytes += models[p.slot].size();
+        }
     }
 
     // the file: slot 1 straight after the table, then the others each on 64 bytes
@@ -870,16 +879,38 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         if (it == donor_secs.end() || it->second.size() < 9 || !ai.sets[size_t(k)] || ai.sets[size_t(k)]->size() < 9) continue;
         for (size_t b = 6; b <= 8; ++b) it->second[b] = (*ai.sets[size_t(k)])[b];
     }
+    // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
+    // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's
+    // multiply by +0x38, which the scenery's colours (gc::scenery_color_scale), its fog and its lights already
+    // undo. The sun's disc is drawn at RGB x gain / 2 before that multiply in GT4, after it here: twice the gain.
+    {
+        auto it = donor_secs.find(32);
+        const ByteSpan env = file.section(data, gc::kSlotEnv);
+        if (it != donor_secs.end() && env.size() >= 0xF40 && std::memcmp(env.data(), "Env0", 4) == 0) {
+            Bytes& e = it->second;
+            const size_t n = std::min<size_t>(0xF40, e.size());
+            std::memcpy(e.data() + 0x10, env.data() + 0x10, n - 0x10);
+            if (e.size() >= 0x9DC) {
+                float g;
+                std::memcpy(&g, e.data() + 0x9D8, 4);
+                g *= 2;
+                std::memcpy(e.data() + 0x9D8, &g, 4);
+            }
+        }
+    }
     Bytes f(kSlots * 4, 0);
     std::vector<u32> table(kSlots, 0);
-    if (!glb.empty()) {
+    if (models.count(1)) {
         table[1] = u32(f.size());
-        f.insert(f.end(), glb.begin(), glb.end());
+        f.insert(f.end(), models[1].begin(), models[1].end());
     }
     std::set<int> slots(std::begin(kDonorSlots), std::end(kDonorSlots));
     slots.insert({28, 31});
+    for (const auto& [s, b] : models)
+        if (s != 1) slots.insert(s);
     for (int s : slots) {
         const Bytes* b = s == 28 ? &road.gtrw : s == 31 ? &road.ai : nullptr;
+        if (!b && s != 1 && models.count(s)) b = &models[s];
         if (!b) {
             auto it = donor_secs.find(s);
             if (it == donor_secs.end()) continue;

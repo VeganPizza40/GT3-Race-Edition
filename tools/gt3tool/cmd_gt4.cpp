@@ -167,7 +167,17 @@ int gt4_pic(Disc&, const Args& a) {
     return save(a[2], png) ? 0 : 1;
 }
 
+// gt4-file: a file of the GT4 disc's volume as it is.
+int gt4_file(Disc&, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    const Volume::Entry* e = disc->volume().find(a[1]);
+    if (!e) return std::printf("no file %s\n", a[1].c_str()), 1;
+    return save(a[2], disc->volume().read(*e)) ? 0 : 1;
+}
+
 } // namespace
+
+GT3TOOL_COMMAND(gt4_file, "gt4-file", "<gt4 disc> <vol path> <out>", "a file of the Gran Turismo 4 disc's volume", 3, gt4_file);
 
 GT3TOOL_COMMAND(gt4_pic, "gt4-pic", "<gt4 disc> <vol path> <out.png>", "a Gran Turismo 4 disc picture as PNG", 3, gt4_pic);
 

@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+namespace gt3r::gtm1 {
+struct ClutSet;
+}
+
 namespace gt4r::course {
 
 enum Slot : int {
@@ -68,6 +72,8 @@ struct ModelOptions {
     bool sky = false;
     bool course_line = false;
     bool environment = false; // the reflection picture's scenery (overlaps the world)
+    bool env_sky = false;     // the reflection picture's sky (slot 23)
+    bool mirror_sky = false;  // the mirror's sky (slot 24)
     bool road = false;        // the road's triangles by kind, its walls and start grid (runway.h)
     bool textures = true;
     int lod = 0;
@@ -80,6 +86,8 @@ float scenery_color_scale(ByteSpan env);
 // when the block has none.
 int scenery_multiply_fix(ByteSpan env);
 // The course's scenery as one model, a mesh per model of each set ("world/...", "far/...").
-gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt = {}, const std::string& name = {});
+// `clut_sets` (when given) receives the sets' CLUT animations (their textures in the model's numbering).
+gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt = {}, const std::string& name = {},
+                                      std::vector<gt3r::gtm1::ClutSet>* clut_sets = nullptr);
 
 } // namespace gt4r::course

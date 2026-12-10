@@ -1,3 +1,4 @@
+#include "formats/model/gtm1.h"
 #include "gt4r/formats/course/course_file.h"
 
 #include "formats/course/course_model.h"
@@ -80,7 +81,8 @@ int scenery_multiply_fix(ByteSpan env) {
     return int(std::min(std::max(f * 128.0f, 0.0f), 255.0f)); // (cvt.w.s: toward zero)
 }
 
-gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, const std::string& name) {
+gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, const std::string& name,
+                                      std::vector<gt3r::gtm1::ClutSet>* clut_sets) {
     const CourseFile file = CourseFile::parse(data);
     gt3r::scene::Model model;
     model.name = name;
@@ -99,7 +101,11 @@ gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, co
         o.gs_state = true;
         mdls::Scene scene;
         scene.color_scale = color_scale;
+        std::vector<gt3r::gtm1::ClutSet> sets;
+        if (clut_sets) o.clut_sets = &sets;
         gt3r::scene::Model m = mdls::build_model(s, o, scene, label);
+        if (clut_sets)
+            for (gt3r::gtm1::ClutSet& c : sets) c.first += int(model.textures.size()), clut_sets->push_back(std::move(c));
         for (gt3r::scene::Mesh& mesh : m.meshes) mesh.name = std::string(label) + "/" + mesh.name;
         gt3r::course::append_model(model, std::move(m));
     };
@@ -109,6 +115,8 @@ gt3r::scene::Model build_course_model(ByteSpan data, const ModelOptions& opt, co
     if (opt.after) add(kSlotAfter, "after");
     if (opt.far) add(kSlotFar, "far");
     if (opt.sky) add(kSlotSky, "sky");
+    if (opt.env_sky) add(kSlotEnvSky, "env_sky");
+    if (opt.mirror_sky) add(kSlotMirrorSky, "mirror_sky");
     if (opt.road && Runway::is_runway(file.section(data, kSlotRunway))) {
         const Runway r = Runway::parse(file.section(data, kSlotRunway));
         model.meshes.push_back(make_road_mesh(r));

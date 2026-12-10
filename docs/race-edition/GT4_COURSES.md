@@ -23,7 +23,17 @@ disc ships: every course is built on the player's machine from their own discs.
    courses' tiles are their logos) and its map (`piece/crs_map`). `gt3tool gt4-pic` / `gt4-ls` look at the disc's
    pictures. Not yet: a still behind the picker and on the race page's course card (GT4 has a photo of
    `tsukuba_wet` only, in an event flyer's frame).
-4. GT4's own skies and lighting.
+4. **GT4's own skies and lighting (done).** The converted file holds GT4's scenery in the slots GT3 draws each
+   part from, each a one-layer .glb: the race view's (1), the backdrop (22, which was missing before), the sky
+   (21), the cars' reflection picture's scenery and sky (5, 23) and the mirror's sky (24). GT4's `Env0` replaces
+   the donor's from +0x10 to +0xF40 (GT4 Revisited's course.md: every field GT3 reads is at the same offset):
+   fog, far clip, car and scene lights, sun, shadows, mirror fog. GT4 keeps colours at half strength for its
+   picture's multiply by +0x38; the scenery's colours (`scenery_color_scale`), its fog and its lights already
+   come out at GT3's strength, but the sun's disc is drawn before that multiply in GT4, so its gain (+0x9D8) is
+   doubled. Still the donor's: the tyre smoke texture (26) and the driver sets (37-40). Not carried: the scenery's
+   CLUT animations (Tsukuba: two textures, most likely the start lights; `build_course_model` can now return
+   them). Tsukuba's big screen boards (a dark Polyphony Digital picture) draw nearly black; their stored colours
+   say GT4 draws them as dark, not compared with the original.
 5. More courses, then GT4 cars.
 
 ## What carries over, and what does not

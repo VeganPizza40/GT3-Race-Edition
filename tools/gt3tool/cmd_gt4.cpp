@@ -7,6 +7,7 @@
 
 #include "base/file.h"
 #include "formats/model/gltf_export.h"
+#include "gt4/course_import.h"
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
@@ -128,7 +129,31 @@ int gt4_dump(Disc&, const Args& a) {
     return 0;
 }
 
+// gt4-course: the GT3 course file made from a GT4 course (gt4/course_import.h), its donor a course of the GT3 disc.
+int gt4_course(Disc& gt3, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    const std::string donor_path = a.size() > 3 ? a[3] : "courses/US/trialmt";
+    const Bytes donor = gt3.volume().read(need(gt3.volume(), donor_path));
+    gt3r::gt4::ImportOptions opt;
+    for (size_t i = 4; i < a.size(); ++i) {
+        if (a[i] == "noscenery") opt.scenery = false;
+        else if (a[i].rfind("stamp=", 0) == 0) opt.stamp = a[i].substr(6) + "\n";
+        else if (a[i].rfind("id=", 0) == 0) opt.course_id = u32(std::stoul(a[i].substr(3), nullptr, 0));
+    }
+    gt3r::gt4::ImportStats st;
+    const Bytes f = gt3r::gt4::import_course(disc->volume(), a[1], donor, opt, &st);
+    if (!save(a[2], f)) return 1;
+    std::printf("%s: %zu bytes; lap %.1f m, %zu triangles (%zu holes filled), %zu segments, %zu wall points (%zu loops dropped), "
+                "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), scenery %zu meshes in %zu bytes\n",
+                a[2].c_str(), f.size(), double(st.lap), st.triangles, st.holes_filled, st.segments, st.walls, st.wall_loops_dropped,
+                st.checkpoints, st.gates_crossed, st.line_points, st.line_points_off_road, st.scenery_meshes, st.glb_bytes);
+    return 0;
+}
+
 } // namespace
+
+GT3TOOL_COMMAND(gt4_course, "gt4-course", "<gt4 disc> <course> <out> [donor vol-path] [noscenery] [stamp=..] [id=..]",
+                "a GT3 course file made from a Gran Turismo 4 course on its disc", 3, gt4_course);
 
 GT3TOOL_COMMAND(gt4_dump, "gt4-dump", "<gt4 disc> <course> <outdir>",
                 "a Gran Turismo 4 course from its disc: scenery .glb and road / drivers JSON for the converter", 3, gt4_dump);

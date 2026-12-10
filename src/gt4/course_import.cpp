@@ -1,0 +1,889 @@
+// A GT4 course made into a GT3 course file (course_import.h). The road section's layout and the drivers' file are
+// GT3's (docs/formats/course.md "The road" and "The drivers' file"); the steps follow the course converter the first
+// imported course (Tsukuba) was raced with.
+
+#include "gt4/course_import.h"
+
+#include "base/log.h"
+#include "disc/volume.h"
+#include "formats/model/gltf_export.h"
+#include "gt4r/formats/course/ai_line.h"
+#include "gt4r/formats/course/course_file.h"
+#include "gt4r/formats/course/runway.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <functional>
+#include <array>
+#include <map>
+#include <numeric>
+#include <set>
+#include <unordered_map>
+
+namespace gt3r::gt4 {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kSegLen = 30.0; // road segments' length (metres)
+constexpr double kCell = 8.0;    // lookup grids' cell
+constexpr int kSlots = 48;       // a GT3 course file's slot table
+constexpr int kDonorSlots[] = {21, 23, 24, 26, 32, 37, 38, 39, 40};
+
+// Python's floor modulo.
+double pmod(double a, double m) {
+    double r = std::fmod(a, m);
+    return r < 0 ? r + m : r;
+}
+s64 floordiv(double a, double b) { return s64(std::floor(a / b)); }
+// round half to even, as the reference converter's rounding
+s32 rnd(double v) { return s32(std::nearbyint(v)); }
+
+template <class T> void put(Bytes& b, size_t at, T v) { std::memcpy(b.data() + at, &v, sizeof v); }
+template <class T> void push(Bytes& b, T v) {
+    const u8* p = reinterpret_cast<const u8*>(&v);
+    b.insert(b.end(), p, p + sizeof v);
+}
+
+struct Seg {
+    std::vector<u32> tris;  // global triangle indices, ascending
+    std::vector<u32> verts; // global vertex indices used, ascending
+    std::vector<std::array<u16, 3>> local;
+    double s0 = 0, s1 = 0;
+};
+
+// The main waypoints and their lap distances.
+struct Main {
+    std::vector<V3> pos;
+    std::vector<double> dist;
+    double lap = 0;
+
+    // Lap distance of point p: the nearest waypoint (height weighted 3x) and the step to the next.
+    double lap_s(const V3& p) const {
+        size_t n = pos.size(), k = 0;
+        double best = 1e300;
+        for (size_t i = 0; i < n; ++i) {
+            double dx = pos[i].x - p.x, dy = 3 * (pos[i].y - p.y), dz = pos[i].z - p.z;
+            double d = dx * dx + dy * dy + dz * dz;
+            if (d < best) best = d, k = i;
+        }
+        const V3& a = pos[k];
+        const V3& b = pos[(k + 1) % n];
+        double ex = b.x - a.x, ez = b.z - a.z;
+        double L2 = std::max(1e-9, ex * ex + ez * ez);
+        double u = std::clamp(((p.x - a.x) * ex + (p.z - a.z) * ez) / L2, -1.0, 1.0);
+        double db = (k + 1 < n ? dist[k + 1] : lap) - dist[k];
+        return pmod(dist[k] + u * db, lap);
+    }
+    size_t nearest_xz(double x, double z) const {
+        size_t k = 0;
+        double best = 1e300;
+        for (size_t i = 0; i < pos.size(); ++i) {
+            double dx = pos[i].x - x, dz = pos[i].z - z, d = dx * dx + dz * dz;
+            if (d < best) best = d, k = i;
+        }
+        return k;
+    }
+};
+
+// --- The main line -----------------------------------------------------------------------------------------------
+
+// The world (x, z) points along a line, about `step` metres apart: straights, and arcs of radius r about the centre
+// on the left of the point's heading.
+std::vector<std::pair<double, double>> trace(const std::vector<LinePoint>& L, double step = 1.0) {
+    std::vector<std::pair<double, double>> out;
+    size_t n = L.size();
+    for (size_t i = 0; i < n; ++i) {
+        const LinePoint& p = L[i];
+        const LinePoint& q = L[(i + 1) % n];
+        double ax = p.x, ay = p.y, bx = q.x, by = q.y;
+        if (p.kind && p.r != 0) {
+            double cx = ax - std::cos(p.h) * p.r, cy = ay - std::sin(p.h) * p.r;
+            double a0 = std::atan2(ay - cy, ax - cx), a1 = std::atan2(by - cy, bx - cx);
+            double da = pmod(a1 - a0 + kPi, 2 * kPi) - kPi;
+            double R = std::hypot(ax - cx, ay - cy);
+            int k = std::max(2, int(std::fabs(da * p.r) / step));
+            for (int j = 0; j < k; ++j) {
+                double ang = a0 + da * (double(j) / k);
+                out.push_back({-(cx + R * std::cos(ang)), cy + R * std::sin(ang)});
+            }
+        } else {
+            int k = std::max(1, int(std::hypot(bx - ax, by - ay) / step));
+            for (int j = 0; j < k; ++j) {
+                double t = double(j) / k;
+                out.push_back({-(ax + (bx - ax) * t), ay + (by - ay) * t});
+            }
+        }
+    }
+    return out;
+}
+
+// Where p->q crosses a->b: the parameter along p->q in [0, 1), else -1.
+double seg_cross(double px, double pz, double qx, double qz, double ax, double az, double bx, double bz) {
+    double rx = qx - px, rz = qz - pz, sx = bx - ax, sz = bz - az;
+    double den = rx * sz - rz * sx;
+    if (std::fabs(den) < 1e-12) return -1;
+    double t = ((ax - px) * sz - (az - pz) * sx) / den;
+    double u = ((ax - px) * rz - (az - pz) * rx) / den;
+    return t >= 0 && t < 1 && u >= 0 && u <= 1 ? t : -1;
+}
+
+// The main line traced finely, each point's lap distance from where it crosses the gates (in order, the first
+// crossing after the last), heights from the nearest road vertex; starting at the lowest distance.
+Main line_lap(const std::vector<LinePoint>& L6, const RoadInput& in, ImportStats* st) {
+    auto P = trace(L6);
+    size_t n = P.size();
+    std::vector<std::pair<double, double>> hits;
+    size_t start = 0;
+    for (const auto& g : in.gates) {
+        for (size_t k = 0; k < n; ++k) {
+            size_t i = (start + k) % n, j = (i + 1) % n;
+            double t = seg_cross(P[i].first, P[i].second, P[j].first, P[j].second, g.left.x, g.left.z, g.right.x, g.right.z);
+            if (t >= 0) {
+                hits.push_back({double(i) + t, g.v});
+                start = i + 1;
+                break;
+            }
+        }
+    }
+    if (hits.size() < 2) throw FormatError("GT4 course: the main line crosses too few checkpoint gates");
+    std::sort(hits.begin(), hits.end());
+    if (st) st->gates_crossed = hits.size();
+    for (size_t k = 1; k < hits.size(); ++k)
+        while (hits[k].second < hits[k - 1].second - in.lap / 2)
+            for (size_t m = k; m < hits.size(); ++m) hits[m].second += in.lap;
+    std::vector<double> xs, vs;
+    for (int rep = -1; rep <= 1; ++rep)
+        for (const auto& h : hits) xs.push_back(h.first + double(rep) * double(n)), vs.push_back(h.second + rep * in.lap);
+    Main m;
+    m.lap = in.lap;
+    std::vector<double> D(n);
+    size_t seg = 0;
+    for (size_t i = 0; i < n; ++i) {
+        double x = double(i);
+        while (seg + 2 < xs.size() && xs[seg + 1] <= x) ++seg;
+        double t = (x - xs[seg]) / (xs[seg + 1] - xs[seg]);
+        D[i] = pmod(vs[seg] + (vs[seg + 1] - vs[seg]) * t, in.lap);
+    }
+    std::vector<V3> W(n);
+    for (size_t i = 0; i < n; ++i) {
+        double best = 1e300, y = 0;
+        for (const V3& v : in.V) {
+            double dx = v.x - P[i].first, dz = v.z - P[i].second, d = dx * dx + dz * dz;
+            if (d < best) best = d, y = v.y;
+        }
+        W[i] = {P[i].first, y, P[i].second};
+    }
+    size_t o = size_t(std::min_element(D.begin(), D.end()) - D.begin());
+    for (size_t i = 0; i < n; ++i) m.pos.push_back(W[(i + o) % n]), m.dist.push_back(D[(i + o) % n]);
+    return m;
+}
+
+// --- The road mesh -----------------------------------------------------------------------------------------------
+
+using Edge = std::pair<u32, u32>;
+struct EdgeHash {
+    size_t operator()(const Edge& e) const { return (size_t(e.first) << 32) ^ e.second; }
+};
+
+// The mesh's boundary as closed vertex loops (edges of one triangle, in the triangles' direction).
+std::vector<std::vector<u32>> boundary_loops(const std::vector<RoadInput::Tri>& T) {
+    std::unordered_map<Edge, int, EdgeHash> cnt;
+    auto tri_edges = [](const RoadInput::Tri& t) { return std::array<Edge, 3>{Edge{t.a, t.b}, Edge{t.b, t.c}, Edge{t.c, t.a}}; };
+    for (const auto& t : T)
+        for (auto [u, v] : tri_edges(t)) ++cnt[{std::min(u, v), std::max(u, v)}];
+    std::vector<u32> order; // starts in first-seen order
+    std::unordered_map<u32, std::vector<u32>> nxt;
+    for (const auto& t : T)
+        for (auto [u, v] : tri_edges(t))
+            if (cnt[{std::min(u, v), std::max(u, v)}] == 1) {
+                if (!nxt.count(u)) order.push_back(u);
+                nxt[u].push_back(v);
+            }
+    std::vector<std::vector<u32>> loops;
+    std::unordered_map<Edge, bool, EdgeHash> seen;
+    for (u32 s : order) {
+        const std::vector<u32> firsts = nxt[s];
+        for (u32 first : firsts) {
+            if (seen.count({s, first})) continue;
+            std::vector<u32> loop{s};
+            u32 u = s, v = first;
+            bool ok = true;
+            while (true) {
+                seen[{u, v}] = true;
+                if (v == s) break;
+                loop.push_back(v);
+                u32 cand = 0;
+                bool have = false;
+                for (u32 w : nxt[v])
+                    if (!seen.count({v, w})) {
+                        cand = w, have = true;
+                        break;
+                    }
+                if (!have || loop.size() > 5000) {
+                    ok = false;
+                    break;
+                }
+                u = v, v = cand;
+            }
+            if (ok && loop.size() >= 3) loops.push_back(std::move(loop));
+        }
+    }
+    return loops;
+}
+
+template <class K> K most_common(const std::vector<K>& xs) {
+    std::vector<std::pair<K, int>> c; // insertion order, as the reference's counter
+    for (K x : xs) {
+        auto it = std::find_if(c.begin(), c.end(), [&](auto& e) { return e.first == x; });
+        if (it == c.end()) c.push_back({x, 1});
+        else ++it->second;
+    }
+    auto best = c.begin();
+    for (auto it = c.begin(); it != c.end(); ++it)
+        if (it->second > best->second) best = it;
+    return best->first;
+}
+
+// Close the road's small holes (a wheel over one finds no road): each boundary loop under 80 m round that runs the
+// other way from the mesh's outer edges, filled with a fan from its middle.
+void fill_holes(std::vector<V3>& V, std::vector<RoadInput::Tri>& T, ImportStats* st) {
+    auto loops = boundary_loops(T);
+    std::unordered_map<Edge, u32, EdgeHash> edge_tri;
+    std::vector<double> areas;
+    for (u32 t = 0; t < T.size(); ++t) {
+        const auto& r = T[t];
+        edge_tri[{r.a, r.b}] = t, edge_tri[{r.b, r.c}] = t, edge_tri[{r.c, r.a}] = t;
+        const V3 &A = V[r.a], &B = V[r.b], &C = V[r.c];
+        areas.push_back((B.x - A.x) * (C.z - A.z) - (B.z - A.z) * (C.x - A.x));
+    }
+    std::vector<double> sorted = areas;
+    std::sort(sorted.begin(), sorted.end());
+    size_t h = sorted.size() / 2;
+    double med = sorted.size() % 2 ? sorted[h] : (sorted[h - 1] + sorted[h]) / 2;
+    auto sign = [](double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; };
+    int tri_sign = sign(med);
+    size_t filled = 0;
+    const size_t nT = T.size();
+    (void)nT;
+    for (const auto& L : loops) {
+        double per = 0, area = 0;
+        V3 c{};
+        for (size_t i = 0; i < L.size(); ++i) {
+            const V3 &p = V[L[i]], &q = V[L[(i + 1) % L.size()]];
+            per += std::hypot(q.x - p.x, q.z - p.z);
+            area += p.x * q.z - q.x * p.z;
+            c.x += p.x, c.y += p.y, c.z += p.z;
+        }
+        area *= 0.5;
+        if (per > 80.0 || std::fabs(area) < 1e-4 || sign(area) == tri_sign) continue;
+        std::vector<u8> ss, ff;
+        for (size_t i = 0; i < L.size(); ++i) {
+            auto it = edge_tri.find({L[i], L[(i + 1) % L.size()]});
+            if (it != edge_tri.end()) ss.push_back(T[it->second].surface), ff.push_back(T[it->second].flags);
+        }
+        u8 sf = ss.empty() ? 0 : most_common(ss), fl = ff.empty() ? 0 : most_common(ff);
+        double k = double(L.size());
+        u32 ci = u32(V.size());
+        V.push_back({c.x / k, c.y / k, c.z / k});
+        for (size_t i = 0; i < L.size(); ++i) T.push_back({L[(i + 1) % L.size()], L[i], ci, sf, fl});
+        ++filled;
+    }
+    if (st) st->holes_filled = filled;
+    LOG_INFO("GT4 import: road %zu boundary loops, %zu holes filled", loops.size(), filled);
+}
+
+// Segments touching (a shared vertex, or vertices within 0.6 m across and 1.5 m in height): previous and next first,
+// then the most touching; at most 20, kept symmetric.
+std::vector<std::vector<u16>> neighbours(const std::vector<V3>& V, const std::vector<RoadInput::Tri>& T, const std::vector<u32>& sid,
+                                         size_t nseg) {
+    std::map<u32, std::set<u32>> vseg;
+    for (u32 t = 0; t < T.size(); ++t)
+        for (u32 v : {T[t].a, T[t].b, T[t].c}) vseg[v].insert(sid[t]);
+    std::map<std::pair<u32, u32>, int> touch;
+    for (auto& [v, ss] : vseg)
+        for (u32 a : ss)
+            for (u32 b : ss)
+                if (a != b) ++touch[{a, b}];
+    // close vertices of different segments: a 0.6 m hash
+    std::vector<u32> vs;
+    for (auto& [v, ss] : vseg) vs.push_back(v);
+    std::unordered_map<s64, std::vector<size_t>> cells;
+    auto key = [](s64 ix, s64 iz) { return (ix << 32) ^ (iz & 0xFFFFFFFF); };
+    for (size_t i = 0; i < vs.size(); ++i) cells[key(floordiv(V[vs[i]].x, 0.6), floordiv(V[vs[i]].z, 0.6))].push_back(i);
+    for (size_t i = 0; i < vs.size(); ++i) {
+        const V3& p = V[vs[i]];
+        s64 cx = floordiv(p.x, 0.6), cz = floordiv(p.z, 0.6);
+        for (s64 dx = -1; dx <= 1; ++dx)
+            for (s64 dz = -1; dz <= 1; ++dz) {
+                auto it = cells.find(key(cx + dx, cz + dz));
+                if (it == cells.end()) continue;
+                for (size_t j : it->second) {
+                    if (j <= i) continue;
+                    const V3& q = V[vs[j]];
+                    if (std::hypot(p.x - q.x, p.z - q.z) > 0.6 || std::fabs(p.y - q.y) >= 1.5) continue;
+                    for (u32 a : vseg[vs[i]])
+                        for (u32 b : vseg[vs[j]])
+                            if (a != b) ++touch[{a, b}], ++touch[{b, a}];
+                }
+            }
+    }
+    std::vector<std::vector<u16>> out(nseg);
+    for (size_t i = 0; i < nseg; ++i) {
+        u32 p = u32((i + nseg - 1) % nseg), n = u32((i + 1) % nseg);
+        std::vector<std::pair<int, u32>> others;
+        for (auto it = touch.lower_bound({u32(i), 0}); it != touch.end() && it->first.first == i; ++it) {
+            u32 b = it->first.second;
+            if (b != i && b != p && b != n) others.push_back({-it->second, b});
+        }
+        std::sort(others.begin(), others.end());
+        out[i] = {u16(p), u16(n)};
+        for (auto& o : others) out[i].push_back(u16(o.second));
+    }
+    auto has = [](const std::vector<u16>& l, size_t x) { return std::find(l.begin(), l.end(), u16(x)) != l.end(); };
+    for (int round = 0; round < 3; ++round) {
+        for (size_t i = 0; i < nseg; ++i)
+            if (out[i].size() > 20) {
+                std::vector<u16> drop(out[i].begin() + 20, out[i].end());
+                out[i].resize(20);
+                for (u16 b : drop) {
+                    auto it = std::find(out[b].begin(), out[b].end(), u16(i));
+                    if (it != out[b].end() && it - out[b].begin() >= 2) out[b].erase(it);
+                }
+            }
+        for (size_t i = 0; i < nseg; ++i)
+            for (size_t k = 0; k < out[i].size(); ++k) {
+                u16 b = out[i][k];
+                if (!has(out[b], i) && out[b].size() < 20) out[b].push_back(u16(i));
+            }
+    }
+    return out;
+}
+
+// --- Checkpoints ---------------------------------------------------------------------------------------------------
+
+// {x0, z0, x1, z1, distance, dir x, dir z, d}: the direction against travel, d the plane's constant.
+using Gate = std::array<double, 8>;
+
+bool in_span(const std::vector<Gate>& R, size_t i, double x, double z) {
+    const Gate &A = R[i], &B = R[(i + 1) % R.size()];
+    double pa = A[5] * x + A[6] * z + A[7], pb = B[5] * x + B[6] * z + B[7];
+    double c0 = (B[0] - A[0]) * (z - A[1]) - (B[1] - A[1]) * (x - A[0]);
+    double c1 = (B[2] - A[2]) * (z - A[3]) - (B[3] - A[3]) * (x - A[2]);
+    return pa <= 0 && pb >= 0 && c0 >= 0 && c1 <= 0;
+}
+
+std::vector<Gate> checkpoint_records(const RoadInput& in) {
+    size_t n = in.gates.size();
+    std::vector<V3> mid(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto& g = in.gates[i];
+        mid[i] = {(g.left.x + g.right.x) / 2, (g.left.y + g.right.y) / 2, (g.left.z + g.right.z) / 2};
+    }
+    std::vector<Gate> R(n);
+    for (size_t i = 0; i < n; ++i) {
+        const V3 &a = in.gates[i].left, &b = in.gates[i].right;
+        const V3 &nx = mid[(i + 1) % n], &pv = mid[(i + n - 1) % n];
+        double tx = nx.x - pv.x, tz = nx.z - pv.z;
+        double gx = b.x - a.x, gz = b.z - a.z, L = std::max(1e-9, std::hypot(gx, gz));
+        double nrx = -gz / L, nrz = gx / L;
+        if (nrx * tx + nrz * tz > 0) nrx = -nrx, nrz = -nrz;
+        R[i] = {a.x, a.z, b.x, b.z, in.gates[i].v, nrx, nrz, -(nrx * a.x + nrz * a.z)};
+    }
+    // which end is "0": the game's end-line tests must pass in the middle between two gates
+    auto ok = [&](const std::vector<Gate>& G) {
+        int good = 0;
+        for (size_t i = 0; i < n; ++i) {
+            double x = (G[i][0] + G[i][2] + G[(i + 1) % n][0] + G[(i + 1) % n][2]) / 4;
+            double z = (G[i][1] + G[i][3] + G[(i + 1) % n][1] + G[(i + 1) % n][3]) / 4;
+            good += in_span(G, i, x, z);
+        }
+        return good;
+    };
+    std::vector<Gate> sw = R;
+    for (auto& g : sw) std::swap(g[0], g[2]), std::swap(g[1], g[3]);
+    int g1 = ok(R), g2 = ok(sw);
+    if (g2 > g1) R = sw, g1 = g2;
+    LOG_INFO("GT4 import: %zu checkpoints, the middle of %d spans passes the game's test", n, g1);
+    return R;
+}
+
+// --- Walls ---------------------------------------------------------------------------------------------------------
+
+// Wall loops GT3's collision cannot use: narrow ones (under 3 m wide on average) and small ones (under 4 m across),
+// the biggest loop always kept.
+std::vector<RoadInput::Wall> drop_islands(const std::vector<RoadInput::Wall>& W, ImportStats* st) {
+    std::vector<std::pair<size_t, size_t>> loops;
+    for (size_t i = 0; i < W.size();) {
+        size_t n = std::max<size_t>(1, W[i].tag & 0xFFFF);
+        n = std::min(n, W.size() - i);
+        loops.push_back({i, n});
+        i += n;
+    }
+    if (loops.empty()) return W;
+    size_t big = 0;
+    for (size_t k = 0; k < loops.size(); ++k)
+        if (loops[k].second > loops[big].second) big = k;
+    std::vector<RoadInput::Wall> keep;
+    size_t dropped = 0;
+    for (size_t k = 0; k < loops.size(); ++k) {
+        auto [s, n] = loops[k];
+        double area = 0, per = 0, x0 = 1e300, x1 = -1e300, z0 = 1e300, z1 = -1e300;
+        for (size_t i = 0; i < n; ++i) {
+            const V3 &p = W[s + i].p, &q = W[s + (i + 1) % n].p;
+            area += p.x * q.z - q.x * p.z;
+            per += std::hypot(q.x - p.x, q.z - p.z);
+            x0 = std::min(x0, p.x), x1 = std::max(x1, p.x), z0 = std::min(z0, p.z), z1 = std::max(z1, p.z);
+        }
+        area = std::fabs(area) / 2;
+        double diag = std::hypot(x1 - x0, z1 - z0);
+        if (k != big && (diag < 4.0 || 2 * area / std::max(per, 1e-9) < 3.0)) {
+            ++dropped;
+            continue;
+        }
+        keep.insert(keep.end(), W.begin() + long(s), W.begin() + long(s + n));
+    }
+    if (st) st->wall_loops_dropped = dropped;
+    return keep;
+}
+
+// --- The lookup grids ----------------------------------------------------------------------------------------------
+
+// cell -> segment -> ids
+using CellItems = std::map<size_t, std::map<u32, std::vector<u32>>>;
+
+Bytes lookup_grid(const std::vector<double>& xs, const std::vector<double>& zs, const CellItems& items, size_t base) {
+    Bytes head;
+    push<u32>(head, 0);
+    push<s16>(head, s16(xs.size()));
+    push<s16>(head, s16(zs.size()));
+    for (double x : xs) push<float>(head, float(x));
+    for (double z : zs) push<float>(head, float(z));
+    size_t ncell = (xs.size() - 1) * (zs.size() - 1);
+    size_t cells_at = base + head.size(), lists_at = cells_at + 4 * ncell;
+    Bytes lists(4, 0); // the shared empty list
+    std::vector<u32> offs;
+    for (size_t c = 0; c < ncell; ++c) {
+        auto it = items.find(c);
+        if (it == items.end() || it->second.empty()) {
+            offs.push_back(u32(lists_at));
+            continue;
+        }
+        offs.push_back(u32(lists_at + lists.size()));
+        for (const auto& [sg, idsv] : it->second) {
+            std::vector<u32> ids = idsv;
+            std::sort(ids.begin(), ids.end());
+            for (size_t k = 0; k < ids.size(); k += 4000) {
+                size_t m = std::min<size_t>(4000, ids.size() - k);
+                push<u16>(lists, u16(m));
+                push<u16>(lists, u16(sg));
+                for (size_t j = 0; j < m; ++j) push<u16>(lists, u16(ids[k + j]));
+            }
+        }
+        push<u32>(lists, 0);
+    }
+    put<u32>(head, 0, u32(cells_at));
+    for (u32 o : offs) push<u32>(head, o);
+    head.insert(head.end(), lists.begin(), lists.end());
+    return head;
+}
+
+// --- The drivers' file -----------------------------------------------------------------------------------------------
+
+Bytes write_ai(const std::map<int, const std::vector<LinePoint>*>& lines, const std::vector<int>& brake,
+               const std::function<int(double, double)>& seg_of, const std::string& stamp, ImportStats* st) {
+    Bytes body(0x48, 0);
+    u32 offs[7] = {};
+    size_t miss_all = 0;
+    for (const auto& [li, pts] : lines) {
+        offs[li] = u32(body.size());
+        push<u32>(body, u32(pts->size()));
+        for (size_t pi = 0; pi < pts->size(); ++pi) {
+            const LinePoint& p = (*pts)[pi];
+            int seg = seg_of(-p.x, p.y);
+            if (seg < 0) ++miss_all, seg = 0;
+            int b = pi < brake.size() ? brake[pi] : 0;
+            s32 flags = s32((p.kind ? 1 : 0) | ((b & 0xFF) << 8) | ((p.speed & 0xFF) << 16));
+            s32 hk = rnd(p.h * 4096 / (2 * kPi)) & 0xFFFF;
+            s32 rec[10] = {flags, rnd(p.x * 4096), rnd(p.y * 4096), 0, seg, 0, p.kind ? rnd(p.r * 4096) : 0, 0, 0, hk};
+            for (s32 v : rec) push<s32>(body, v);
+        }
+    }
+    put<u32>(body, 4, 8);
+    put<u32>(body, 8, 0);
+    for (int i = 0; i < 7; ++i) put<u32>(body, 0x0C + 4 * size_t(i), offs[i]);
+    std::memcpy(body.data() + 0x28, stamp.data(), std::min<size_t>(stamp.size(), 0x20));
+    while (body.size() % 16) body.push_back(0);
+    put<u32>(body, 0, u32(body.size()));
+    if (st) st->line_points_off_road = miss_all;
+    return body;
+}
+
+std::string now_stamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char b[40];
+    std::strftime(b, sizeof b, "build %m/%d/%y %H:%M:%S\n", &tm);
+    return b;
+}
+
+} // namespace
+
+// --- The road section --------------------------------------------------------------------------------------------------
+
+RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, const std::vector<LinePoint>& right_line,
+                      const std::vector<LinePoint>& left_line, u32 course_id, const std::string& stamp, ImportStats* st) {
+    const Main main = line_lap(L6, in0, st);
+    LOG_INFO("GT4 import: main line %zu points", main.pos.size());
+    std::vector<V3> V = in0.V;
+    std::vector<RoadInput::Tri> T = in0.T;
+    fill_holes(V, T, st);
+    const double lap = in0.lap;
+
+    // segments by the lap distance of each triangle's centre
+    size_t nseg = std::max<size_t>(3, size_t(std::nearbyint(lap / kSegLen)));
+    double seg_len = lap / double(nseg);
+    std::vector<u32> sid(T.size());
+    std::vector<Seg> segs(nseg);
+    for (u32 t = 0; t < T.size(); ++t) {
+        const V3 &a = V[T[t].a], &b = V[T[t].b], &c = V[T[t].c];
+        double s = main.lap_s({(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3});
+        sid[t] = u32(std::min<s64>(s64(nseg) - 1, s64(s / seg_len)));
+        segs[sid[t]].tris.push_back(t);
+    }
+    for (size_t i = 0; i < nseg; ++i) {
+        Seg& g = segs[i];
+        g.s0 = double(i) * seg_len, g.s1 = double(i + 1) * seg_len;
+        std::vector<u32> used;
+        for (u32 t : g.tris) used.insert(used.end(), {T[t].a, T[t].b, T[t].c});
+        std::sort(used.begin(), used.end());
+        used.erase(std::unique(used.begin(), used.end()), used.end());
+        g.verts = used;
+        if (used.size() > 0xFFFF) throw FormatError("GT4 course: a road segment has too many vertices");
+        auto loc = [&](u32 v) { return u16(std::lower_bound(used.begin(), used.end(), v) - used.begin()); };
+        for (u32 t : g.tris) g.local.push_back({loc(T[t].a), loc(T[t].b), loc(T[t].c)});
+    }
+    if (st) st->segments = nseg, st->triangles = T.size(), st->lap = float(lap);
+    auto nb = neighbours(V, T, sid, nseg);
+    auto R = checkpoint_records(in0);
+    if (st) st->checkpoints = R.size();
+
+    // each segment's checkpoint spans: those holding any of its triangles' points, and those over its lap range
+    std::vector<std::vector<u16>> seg_cps(nseg);
+    for (size_t gi = 0; gi < nseg; ++gi) {
+        const Seg& g = segs[gi];
+        std::set<u16> ids;
+        if (!g.tris.empty()) {
+            std::vector<std::pair<double, double>> pts;
+            for (u32 t : g.tris) {
+                const V3 &a = V[T[t].a], &b = V[T[t].b], &c = V[T[t].c];
+                pts.push_back({(a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3});
+            }
+            for (u32 k = 0; k < 3; ++k)
+                for (u32 t : g.tris) {
+                    const V3& p = V[k == 0 ? T[t].a : k == 1 ? T[t].b : T[t].c];
+                    pts.push_back({p.x, p.z});
+                }
+            for (size_t i = 0; i < R.size(); ++i) {
+                double ds = pmod(R[i][4] - (g.s0 + g.s1) / 2 + lap / 2, lap) - lap / 2;
+                if (std::fabs(ds) >= 250 + (g.s1 - g.s0) / 2) continue;
+                for (auto& [x, z] : pts)
+                    if (in_span(R, i, x, z)) {
+                        ids.insert(u16(i));
+                        break;
+                    }
+            }
+        }
+        for (size_t i = 0; i < R.size(); ++i) {
+            double a = R[i][4], b = R[(i + 1) % R.size()][4];
+            if (b < a) b += lap;
+            for (double off : {0.0, lap})
+                if (a < g.s1 + off + 5 && b > g.s0 + off - 5) ids.insert(u16(i));
+        }
+        seg_cps[gi].assign(ids.begin(), ids.end());
+    }
+
+    // walls, and the lookup grids' extent
+    const std::vector<RoadInput::Wall> W = drop_islands(in0.walls, st);
+    if (st) st->walls = W.size();
+    double lox = 1e300, loz = 1e300, hix = -1e300, hiz = -1e300;
+    for (const V3& v : V) lox = std::min(lox, v.x), loz = std::min(loz, v.z), hix = std::max(hix, v.x), hiz = std::max(hiz, v.z);
+    for (const auto& w : W) lox = std::min(lox, w.p.x), loz = std::min(loz, w.p.z), hix = std::max(hix, w.p.x), hiz = std::max(hiz, w.p.z);
+    double x0 = std::floor(lox / kCell) * kCell - kCell, z0 = std::floor(loz / kCell) * kCell - kCell;
+    size_t nx = size_t(std::ceil((hix - x0) / kCell)) + 2, nz = size_t(std::ceil((hiz - z0) / kCell)) + 2;
+    if (nx > 32000 || nz > 32000) throw FormatError("GT4 course: too large for GT3's road grid");
+    std::vector<double> xs(nx), zs(nz);
+    for (size_t i = 0; i < nx; ++i) xs[i] = x0 + kCell * double(i);
+    for (size_t i = 0; i < nz; ++i) zs[i] = z0 + kCell * double(i);
+    s64 nx1 = s64(nx) - 1, nz1 = s64(nz) - 1;
+    CellItems tri_cells, wall_cells;
+    for (size_t gi = 0; gi < nseg; ++gi)
+        for (size_t li = 0; li < segs[gi].tris.size(); ++li) {
+            const auto& t = T[segs[gi].tris[li]];
+            double ax = std::min({V[t.a].x, V[t.b].x, V[t.c].x}), bx = std::max({V[t.a].x, V[t.b].x, V[t.c].x});
+            double az = std::min({V[t.a].z, V[t.b].z, V[t.c].z}), bz = std::max({V[t.a].z, V[t.b].z, V[t.c].z});
+            s64 ix0 = floordiv(ax - xs[0], kCell), ix1 = floordiv(bx - xs[0], kCell);
+            s64 iz0 = floordiv(az - zs[0], kCell), iz1 = floordiv(bz - zs[0], kCell);
+            for (s64 iz = std::max<s64>(0, iz0); iz <= std::min(nz1 - 1, iz1); ++iz)
+                for (s64 ix = std::max<s64>(0, ix0); ix <= std::min(nx1 - 1, ix1); ++ix)
+                    tri_cells[size_t(iz * nx1 + ix)][u32(gi)].push_back(u32(li));
+        }
+    // wall points filed by lap distance like the road's triangles (a wall is in the car's piece or a neighbour)
+    for (size_t i = 0; i < W.size(); ++i) {
+        double s = main.lap_s(W[i].p);
+        u32 wseg = u32(std::min<s64>(s64(nseg) - 1, s64(s / seg_len)));
+        s64 ix = floordiv(W[i].p.x - xs[0], kCell), iz = floordiv(W[i].p.z - zs[0], kCell);
+        wall_cells[size_t(iz * nx1 + ix)][wseg].push_back(u32(i));
+    }
+
+    // layout
+    Bytes out(0x60, 0);
+    auto place = [&](const Bytes& b, size_t align = 16) {
+        while (out.size() % align) out.push_back(0);
+        size_t at = out.size();
+        out.insert(out.end(), b.begin(), b.end());
+        return at;
+    };
+    // markers: the start, then two sector marks at a third and two thirds of the lap
+    Bytes marks;
+    struct Mark {
+        u16 a;
+        s16 b;
+        float v;
+    };
+    const Mark mk[4] = {{0, -1, 0.0f}, {1, -1, 0.025f}, {2, 0, float(lap / 3)}, {2, 0, float(2 * lap / 3)}};
+    for (const Mark& m : mk) push(marks, m.a), push(marks, m.b), push(marks, m.v);
+    size_t mark_at = place(marks);
+    // the start grid: 8 places facing along the lap
+    Bytes grid;
+    std::vector<std::array<float, 4>> slots;
+    for (size_t i = 0; i < in0.grid.size() && i < 8; ++i) {
+        const V3& p = in0.grid[i];
+        size_t k = 0;
+        double best = 1e300;
+        for (size_t j = 0; j < main.pos.size(); ++j) {
+            double dx = main.pos[j].x - p.x, dy = main.pos[j].y - p.y, dz = main.pos[j].z - p.z, d = dx * dx + dy * dy + dz * dz;
+            if (d < best) best = d, k = j;
+        }
+        size_t n = main.pos.size();
+        const V3 &a = main.pos[(k + n - 1) % n], &b = main.pos[(k + 1) % n];
+        slots.push_back({float(p.x), float(p.y), float(p.z), float(std::atan2(b.x - a.x, b.z - a.z))});
+    }
+    if (slots.empty()) throw FormatError("GT4 course: no start grid");
+    while (slots.size() < 8) slots.push_back(slots.back());
+    for (auto& s : slots)
+        for (float f : s) push(grid, f);
+    size_t grid_at = place(grid);
+    place(Bytes(0x30, 0));
+    size_t seg_at = place(Bytes(0x40 * nseg, 0), 64);
+    for (size_t gi = 0; gi < nseg; ++gi) {
+        const Seg& g = segs[gi];
+        Bytes vb, tb, cb;
+        for (u32 v : g.verts) {
+            push<float>(vb, float(V[v].x)), push<float>(vb, float(V[v].y)), push<float>(vb, float(V[v].z));
+            push<u16>(vb, 0xFFFF), push<u16>(vb, 0xFFFF);
+        }
+        size_t v_at = place(vb);
+        for (size_t k = 0; k < g.tris.size(); ++k) {
+            const auto& t = T[g.tris[k]];
+            const u16 rec[8] = {g.local[k][0], g.local[k][1], g.local[k][2], 0, t.surface, 0, t.flags, 0};
+            for (u16 x : rec) push(tb, x);
+        }
+        size_t t_at = place(tb);
+        for (u16 id : seg_cps[gi]) push(cb, id);
+        push<u16>(cb, 0);
+        size_t c_at = place(cb);
+        size_t r = seg_at + 0x40 * gi;
+        put<u16>(out, r, u16(g.verts.size()));
+        put<u16>(out, r + 2, u16(g.tris.size()));
+        put<u32>(out, r + 4, u32(v_at));
+        put<u32>(out, r + 8, u32(t_at));
+        put<u32>(out, r + 0x10, u32(c_at));
+        put<u16>(out, r + 0x14, u16(seg_cps[gi].size()));
+        put<u16>(out, r + 0x16, u16(nb[gi].size()));
+        for (size_t k = 0; k < nb[gi].size() && k < 20; ++k) put<u16>(out, r + 0x18 + 2 * k, nb[gi][k]);
+    }
+    Bytes wb, cpb;
+    for (const auto& w : W) push<float>(wb, float(w.p.x)), push<float>(wb, float(w.p.y)), push<float>(wb, float(w.p.z)), push<u32>(wb, w.tag);
+    size_t wall_at = place(wb);
+    for (const Gate& g : R)
+        for (double f : g) push<float>(cpb, float(f));
+    size_t cp_at = place(cpb);
+    size_t ga_at = out.size() + ((16 - out.size() % 16) % 16);
+    place(lookup_grid(xs, zs, tri_cells, ga_at));
+    size_t gb_at = out.size() + ((16 - out.size() % 16) % 16);
+    place(lookup_grid(xs, zs, wall_cells, gb_at));
+    size_t end_at = place(Bytes(16, 0));
+    std::memcpy(out.data(), "GTRW", 4);
+    put<u32>(out, 4, 0), put<u32>(out, 8, 0), put<u32>(out, 0x0C, u32(out.size() - 16));
+    put<u32>(out, 0x10, 9), put<u32>(out, 0x14, course_id), put<float>(out, 0x18, float(lap)), put<float>(out, 0x1C, 0.025f);
+    put<u16>(out, 0x20, 1), put<u16>(out, 0x22, 4), put<u32>(out, 0x24, u32(mark_at));
+    put<u32>(out, 0x28, u32(slots.size())), put<u32>(out, 0x2C, u32(grid_at));
+    put<u32>(out, 0x30, u32(nseg)), put<u32>(out, 0x34, u32(seg_at));
+    put<u32>(out, 0x38, u32(W.size())), put<u32>(out, 0x3C, u32(wall_at));
+    put<u32>(out, 0x40, u32(R.size())), put<u32>(out, 0x44, u32(cp_at));
+    put<u32>(out, 0x48, u32(ga_at)), put<u32>(out, 0x4C, u32(gb_at));
+    put<u32>(out, 0x50, 0), put<u32>(out, 0x54, u32(end_at));
+    put<u32>(out, 0x58, 0), put<u32>(out, 0x5C, u32(end_at));
+    while (out.size() % 64) out.push_back(0);
+    LOG_INFO("GT4 import: road section %zu bytes, %zu segments, %zu walls, %zu checkpoints", out.size(), nseg, W.size(), R.size());
+
+    // the drivers' lines: each point's segment, the road triangle under it nearest in height to the main line
+    auto seg_of = [&](double x, double z) -> int {
+        double y = main.pos[main.nearest_xz(x, z)].y, best = 1e300, near = 25.0; // 5 m, squared
+        int seg = -1, near_seg = -1;
+        for (u32 t = 0; t < T.size(); ++t) {
+            const V3 &a = V[T[t].a], &b = V[T[t].b], &c = V[T[t].c];
+            auto cr = [&](const V3& p, const V3& q) { return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x); };
+            double e0 = cr(a, b), e1 = cr(b, c), e2 = cr(c, a);
+            if (!((e0 <= 0 && e1 <= 0 && e2 <= 0) || (e0 >= 0 && e1 >= 0 && e2 >= 0))) {
+                // a point on an edge can fall outside both triangles by rounding: the nearest triangle within 5 m
+                double dx = (a.x + b.x + c.x) / 3 - x, dz = (a.z + b.z + c.z) / 3 - z;
+                if (dx * dx + dz * dz < near) near = dx * dx + dz * dz, near_seg = int(sid[t]);
+                continue;
+            }
+            double d = std::fabs((a.y + b.y + c.y) / 3 - y);
+            if (d < best) best = d, seg = int(sid[t]);
+        }
+        return seg >= 0 ? seg : near_seg;
+    };
+    std::vector<int> brake;
+    for (const auto& p : L6) brake.push_back(p.brake);
+    std::map<int, const std::vector<LinePoint>*> lines{{0, &right_line}, {1, &left_line}, {5, &L6}};
+    RoadOutput o;
+    o.gtrw = std::move(out);
+    o.ai = write_ai(lines, brake, seg_of, stamp.empty() ? now_stamp() : stamp, st);
+    if (st) st->line_points = L6.size() + right_line.size() + left_line.size();
+    return o;
+}
+
+std::vector<std::pair<int, Bytes>> course_sections(ByteSpan d) {
+    if (d.size() < kSlots * 4) throw FormatError("course file too short");
+    std::vector<u32> offs(kSlots);
+    std::memcpy(offs.data(), d.data(), kSlots * 4);
+    std::vector<u32> starts;
+    for (u32 o : offs)
+        if (o) starts.push_back(o);
+    std::sort(starts.begin(), starts.end());
+    std::vector<std::pair<int, Bytes>> out;
+    for (int s = 0; s < kSlots; ++s) {
+        u32 o = offs[size_t(s)];
+        if (!o || o > d.size()) continue;
+        auto nx = std::upper_bound(starts.begin(), starts.end(), o);
+        size_t end = nx == starts.end() ? d.size() : std::min<size_t>(*nx, d.size());
+        out.push_back({s, Bytes(d.begin() + o, d.begin() + long(end))});
+    }
+    return out;
+}
+
+// --- The whole course ----------------------------------------------------------------------------------------------
+
+Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
+    namespace gc = gt4r::course;
+    const Volume::Entry* crs = vol.find("crs/" + name);
+    const Volume::Entry* ad = vol.find("crs/" + name + ".ad");
+    if (!crs || !ad) throw FormatError("GT4 disc: no course crs/" + name);
+    const Bytes data = vol.read(*crs);
+    const gc::CourseFile file = gc::CourseFile::parse(data);
+    const gc::Runway rw = gc::Runway::parse(file.section(data, gc::kSlotRunway));
+    const Bytes ab = vol.read(*ad);
+    const gc::AiData ai = gc::AiData::parse(ab);
+
+    RoadInput in;
+    in.lap = rw.length;
+    auto v3 = [](const gc::Vec3& p) { return V3{p.x, p.y, p.z}; };
+    for (const auto& v : rw.vertices) in.V.push_back(v3(v.pos));
+    for (const auto& t : rw.triangles) in.T.push_back({t.v[0], t.v[1], t.v[2], t.bits, t.kind});
+    for (const auto& w : rw.wall_vertices) in.walls.push_back({v3(w.pos), w.tag});
+    for (const auto& c : rw.checkpoints) in.gates.push_back({v3(c.left), v3(c.right), c.v});
+    std::stable_sort(in.gates.begin(), in.gates.end(), [](auto& a, auto& b) { return a.v < b.v; });
+    for (const auto& g : rw.grid) in.grid.push_back(v3(g.pos));
+
+    auto line = [&](int n) {
+        std::vector<LinePoint> L;
+        for (const gc::AiLinePoint& p : ai.lines[size_t(n)])
+            L.push_back({p.kind, p.x, p.y, p.radius, p.heading, p.speed_adjust, p.brake_adjust});
+        return L;
+    };
+    const std::vector<LinePoint> L6 = line(6);
+    std::vector<LinePoint> L1 = line(1), L2 = line(2);
+    if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
+    if (L1.empty()) L1 = L6;
+    if (L2.empty()) L2 = L6;
+    // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by their mean side of the main line
+    auto side = [&](const std::vector<LinePoint>& L) {
+        double sum = 0;
+        for (const auto& p : L) {
+            double px = -p.x, pz = p.y;
+            size_t k = 0;
+            double best = 1e300;
+            for (size_t i = 0; i < L6.size(); ++i) {
+                double dx = -L6[i].x - px, dz = L6[i].y - pz, d = dx * dx + dz * dz;
+                if (d < best) best = d, k = i;
+            }
+            size_t n = L6.size();
+            double fx = -L6[(k + 1) % n].x + L6[(k + n - 1) % n].x, fz = L6[(k + 1) % n].y - L6[(k + n - 1) % n].y;
+            double f = std::max(1e-9, std::hypot(fx, fz));
+            sum += (px + L6[k].x) * (-fz / f) + (pz - L6[k].y) * (fx / f);
+        }
+        return L.empty() ? 0.0 : sum / double(L.size());
+    };
+    const bool one_right = side(L1) > side(L2);
+    RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
+
+    // the scenery: the race view's (and what is drawn after the cars), the backdrop, the sky
+    Bytes glb;
+    if (opt.scenery) {
+        auto layer = [&](bool world, bool far, bool sky, const char* nm) {
+            gc::ModelOptions o;
+            o.world = o.after = world;
+            o.far = far;
+            o.sky = sky;
+            return gc::build_course_model(data, o, nm);
+        };
+        const scene::Model scenery = layer(true, false, false, "scenery");
+        const scene::Model backdrop = layer(false, true, false, "backdrop");
+        const scene::Model sky = layer(false, false, true, "sky");
+        std::vector<GlbLayer> layers{{&scenery, "scenery"}};
+        if (!backdrop.meshes.empty()) layers.push_back({&backdrop, "backdrop"});
+        if (!sky.meshes.empty()) layers.push_back({&sky, "sky"});
+        GlbExportOptions eo;
+        eo.passes = true;
+        glb = export_glb_layers(layers, eo);
+        if (st) st->scenery_meshes = scenery.meshes.size() + backdrop.meshes.size() + sky.meshes.size(), st->glb_bytes = glb.size();
+    }
+
+    // the file: slot 1 straight after the table, then the others each on 64 bytes
+    std::map<int, Bytes> donor_secs;
+    for (auto& [s, b] : course_sections(donor)) donor_secs[s] = std::move(b);
+    Bytes f(kSlots * 4, 0);
+    std::vector<u32> table(kSlots, 0);
+    if (!glb.empty()) {
+        table[1] = u32(f.size());
+        f.insert(f.end(), glb.begin(), glb.end());
+    }
+    std::set<int> slots(std::begin(kDonorSlots), std::end(kDonorSlots));
+    slots.insert({28, 31});
+    for (int s : slots) {
+        const Bytes* b = s == 28 ? &road.gtrw : s == 31 ? &road.ai : nullptr;
+        if (!b) {
+            auto it = donor_secs.find(s);
+            if (it == donor_secs.end()) continue;
+            b = &it->second;
+        }
+        while (f.size() % 64) f.push_back(0);
+        table[size_t(s)] = u32(f.size());
+        f.insert(f.end(), b->begin(), b->end());
+    }
+    while (f.size() % 64) f.push_back(0);
+    std::memcpy(f.data(), table.data(), kSlots * 4);
+    return f;
+}
+
+} // namespace gt3r::gt4

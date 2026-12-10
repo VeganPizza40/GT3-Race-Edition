@@ -1,0 +1,28 @@
+# GT4 courses
+
+With a Gran Turismo 4 disc as well as GT3's, the player's GT4 courses race in Gran Turismo 3: Sport. Nothing of either
+disc ships: every course is built on the player's machine from their own discs.
+
+## Status
+
+1. **Converter (done).** `src/gt4/course_import.{h,cpp}` makes a GT3 course file from a GT4 course: GT4 Revisited's
+   readers (`src/gt4r`) read the disc, the scenery becomes slot 1's `.glb` (layers scenery, backdrop, sky), GT4's
+   road (RNW4) becomes GT3's road section (GTRW, slot 28), and GT4's own driving lines (`crs/<name>.ad`) become GT3's
+   drivers' file (slot 31: GT4's main line 6 as file line 5, its passing lines 1 / 2 as file lines 0 / 1 by side).
+   Skies, smoke, lighting and driver sets come from a GT3 donor course (Trial Mountain) for now.
+   `gt3tool gt4-course <gt3 disc> <gt4 disc> <course> <out>` writes one; Tsukuba takes about a second.
+2. A setting for the GT4 disc; courses built on first use into a local cache.
+3. GT4 courses in the course picker with their names, logos and maps.
+4. GT4's own skies and lighting.
+5. More courses, then GT4 cars.
+
+## What carries over, and what does not
+
+- GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass): copied as they are.
+- GT4's checkpoint gates are kept as the disc has them. In hairpins they fan from the bend's centre, so their middles
+  are off the road: the waypoints the road is cut into 30 m segments by are traced along the main driving line instead,
+  each given its lap distance from where the line crosses the gates.
+- Wall loops GT3's collision cannot use (narrow or small islands) are dropped; small holes in the road mesh are filled.
+- Tsukuba, raced headless with 32 Castrol NSXs over 3 laps: every car finishes, laps 54-58 s.
+
+Tests: `tests/test_gt4_course_import.cpp` (a made-up ring track; no game data).

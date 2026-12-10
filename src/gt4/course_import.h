@@ -1,0 +1,90 @@
+#pragma once
+
+// A Gran Turismo 4 course made into a GT3 course file, from the player's own GT4 disc (the readers in src/gt4r).
+//
+// The file is a mod course's (docs/formats/course.md): slot 1 the scenery as binary glTF (layers scenery, backdrop,
+// sky), slot 28 the road section (GTRW) built from GT4's road (RNW4: triangles, surfaces, walls, checkpoint gates,
+// start grid), slot 31 the computer drivers' lines from GT4's own (crs/<name>.ad: its main line 6 as GT3's main line,
+// its passing lines 1 and 2 as GT3's), and from a GT3 donor course the skies (21, 23, 24), the smoke texture (26), the
+// lighting (Env0, 32) and the driver parameter sets (37-40).
+//
+// GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass). GT4's gates are kept as the disc has them: in its
+// hairpins they fan from the bend's centre, so the waypoints the road is cut into segments by are traced along the
+// main driving line, each given its lap distance from where it crosses the gates.
+//
+// Nothing of it ships: it is built on the player's machine from the two discs.
+
+#include "base/bytes.h"
+
+#include <string>
+#include <vector>
+
+namespace gt3r {
+class Volume;
+}
+
+namespace gt3r::gt4 {
+
+struct ImportOptions {
+    u32 course_id = 0x5BA40001; // the road section's course number
+    bool scenery = true;        // build slot 1's .glb (the slow part); off: slot 1 left empty (tests)
+    std::string stamp;          // the drivers' file's build line ("build mm/dd/yy hh:mm:ss\n"); empty: now
+};
+
+struct ImportStats {
+    size_t triangles = 0, holes_filled = 0, segments = 0, walls = 0, wall_loops_dropped = 0, checkpoints = 0;
+    size_t gates_crossed = 0, line_points = 0, line_points_off_road = 0, scenery_meshes = 0, glb_bytes = 0;
+    float lap = 0;
+};
+
+// The course file for GT4 course `name` (crs/<name> and crs/<name>.ad on `gt4`), with `donor` a GT3 disc course
+// file. Throws FormatError when the GT4 course or its drivers' file is missing or unreadable.
+Bytes import_course(Volume& gt4, const std::string& name, ByteSpan donor, const ImportOptions& opt = {},
+                    ImportStats* stats = nullptr);
+
+// --- The parts, for the tool and tests ---------------------------------------------------------------------------
+
+struct V3 {
+    double x = 0, y = 0, z = 0;
+};
+
+// The road as the converter takes it.
+struct RoadInput {
+    std::vector<V3> V;
+    struct Tri {
+        u32 a, b, c;
+        u8 surface, flags;
+    };
+    std::vector<Tri> T;
+    struct Wall {
+        V3 p;
+        u32 tag;
+    };
+    std::vector<Wall> walls;
+    struct Gate {
+        V3 left, right;
+        double v;
+    };
+    std::vector<Gate> gates; // in lap order (v ascending)
+    std::vector<V3> grid;
+    double lap = 0;
+};
+
+// A driving line's point in the drivers' file frame (world x = -x, z = y).
+struct LinePoint {
+    int kind = 0;
+    double x = 0, y = 0, r = 0, h = 0;
+    int speed = 0, brake = 0;
+};
+
+// The road section (GTRW) and the drivers' file (lines file 0 right passing, 1 left passing, 5 main).
+struct RoadOutput {
+    Bytes gtrw, ai;
+};
+RoadOutput build_road(const RoadInput& in, const std::vector<LinePoint>& main_line, const std::vector<LinePoint>& right_line,
+                      const std::vector<LinePoint>& left_line, u32 course_id, const std::string& stamp, ImportStats* stats);
+
+// A course file's sections by slot (GT3: 48 slots).
+std::vector<std::pair<int, Bytes>> course_sections(ByteSpan file);
+
+} // namespace gt3r::gt4

@@ -1019,10 +1019,20 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     }
     std::set<int> slots(std::begin(kDonorSlots), std::end(kDonorSlots));
     slots.insert({28, 31});
+    // The race display's course map: GT4's as it is (GT4 Revisited's docs/formats/race_display.md: GT3's layout and
+    // world-to-map transform, with a table of the road's edges after it that GT3 does not read).
+    Bytes course_map;
+    {
+        const ByteSpan m = file.section(data, gc::kSlotMiniMap);
+        if (m.size() >= 0x30 && std::memcmp(m.data(), "GTCM", 4) == 0) {
+            course_map.assign(m.begin(), m.end());
+            slots.insert(33);
+        }
+    }
     for (const auto& [s, b] : models)
         if (s != 1) slots.insert(s);
     for (int s : slots) {
-        const Bytes* b = s == 28 ? &road.gtrw : s == 31 ? &road.ai : nullptr;
+        const Bytes* b = s == 28 ? &road.gtrw : s == 31 ? &road.ai : s == 33 ? &course_map : nullptr;
         if (!b && s != 1 && models.count(s)) b = &models[s];
         if (!b) {
             auto it = donor_secs.find(s);

@@ -78,6 +78,6 @@ Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
 std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir);
 
 // The converter's version: a cached course made by another is made again.
-constexpr int kConverterVersion = 8;
+constexpr int kConverterVersion = 9;
 
 } // namespace gt3r::gt4

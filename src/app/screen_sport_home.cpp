@@ -364,6 +364,7 @@ private:
     bool loaded_ = false;
     u64 last_tick_ = 0;
     bool music_tried_ = false, scripted_ = false;
+    bool intro_song_ = false; // the start screen's song goes on into the menu
     View view_;
     SizedTexture logo_;
     float logo_w_ = 0, logo_h_ = 0;
@@ -467,8 +468,8 @@ private:
             slash_ += dt;
             if (intro_leave_ >= 0.225f) { // the wipe covers the middle: the menu under it from here
                 intro_ = false, g_intro_done = true;
-                audio.stop_music();
-                music_tried_ = false;
+                intro_song_ = true; // (the start screen's song plays on to its end; the menu's mix after it)
+                music_tried_ = true;
                 place_cursor(false);
             }
         }
@@ -874,6 +875,14 @@ private:
     }
     void music(App& app, double dt = 0) {
         if (!app.vfs()) return;
+        if (intro_song_) { // the start screen's song still playing: the mix waits for its end
+            AudioEngine& a = app.audio();
+            if (a.bgm().current() == bgm::kCarGet && a.bgm().playing(a)) return;
+            intro_song_ = false;
+            music_tried_ = true;
+            next_piece(app);
+            return;
+        }
         if (!music_tried_) { // (the menu shown again: its piece goes on if it still plays)
             music_tried_ = true;
             if (!mix_playing(app)) next_piece(app);

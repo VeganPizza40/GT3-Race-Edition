@@ -1644,7 +1644,7 @@ sport::View sport_begin(App& app, Ui& ui, u64& tick, float* sx, float* sy, bool 
     using namespace sport;
     g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
     const sport::View v = fit_view(ui, sx, sy);
-    if (!draw_backdrop(app, ui, sport_dt(tick), 0))
+    if (!draw_backdrop(app, ui, sport_dt(tick), g_tab))
         quad(ui.renderer(), 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
     if (dim) ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
     return v;

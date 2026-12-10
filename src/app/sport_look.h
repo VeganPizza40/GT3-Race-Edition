@@ -104,6 +104,8 @@ inline std::array<SDL_FPoint, 4> pink_shape(u32 seed) {
 // --- drawing -----------------------------------------------------------------------------------
 // One output pixel in render units, this frame (ui_font::pixels_per_unit): the width of the shapes' soft edges.
 inline float g_pixel = 1;
+// The home menu tab lit in the top bar behind a page (0 Race, 1 Championship, 2 Time Trial), set by the page drawing.
+inline int g_tab = 0;
 
 // A filled polygon (star-shaped about its centroid), a colour per corner, anti-aliased: SDL_RenderGeometry
 // has none, so the edge gets a fringe one pixel wide, from the colour at its inside to clear at its outside,

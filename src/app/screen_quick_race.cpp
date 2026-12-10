@@ -297,6 +297,13 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        // The home menu's tab behind the page: Time Trial's, a championship's (its pages, its series settings), else Race.
+        sport::g_tab = page_ == Page::TimeTrial || tt_pick_ || picking_ == kTtCar ? 2
+                     : page_ == Page::Champ || page_ == Page::ChampRound || champ_edit_ || champ_pick_ ? 1 : 0;
+        render_page(app, ui);
+        sport::g_tab = 0;
+    }
+    void render_page(App& app, Ui& ui) {
         // A screen pushed from another's update renders before its own first update.
         if (!init_) init(app);
         ui.clear();
@@ -2785,7 +2792,7 @@ private:
     void sport_page_back(App& app, Ui& ui) {
         using namespace sport;
         const View& v = sv_;
-        if (!draw_backdrop(app, ui, frame_dt_, 0))
+        if (!draw_backdrop(app, ui, frame_dt_, sport::g_tab))
             quad(ui.renderer(), 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
     }
@@ -3109,7 +3116,7 @@ private:
         SDL_Renderer* r = ui.renderer();
         const View& v = sv_;
         const float dt = std::min(frame_dt_, 1.0f / 20);
-        if (!draw_backdrop(app, ui, frame_dt_, 0))
+        if (!draw_backdrop(app, ui, frame_dt_, sport::g_tab))
             quad(r, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 60});
         const std::string race = champ_edit_ && champ_at_ >= 0 ? champ().name : saved_name_.empty() ? "Custom race" : saved_name_;
@@ -3591,7 +3598,7 @@ private:
         SDL_Renderer* r = ui.renderer();
         const View& v = sv_;
         const float dt = std::min(frame_dt_, 1.0f / 20);
-        if (!draw_backdrop(app, ui, frame_dt_, 0)) { // (no home menu behind: a dark backdrop of its own)
+        if (!draw_backdrop(app, ui, frame_dt_, sport::g_tab)) { // (no home menu behind: a dark backdrop of its own)
             quad(r, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         }
         // (darker than a home panel: the scene behind is not blurred yet, and this page is busier)

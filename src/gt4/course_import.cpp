@@ -863,7 +863,9 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
     if (L1.empty()) L1 = L6;
     if (L2.empty()) L2 = L6;
-    // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by their mean side of the main line
+    // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by the side most of their points lie
+    // on (a mean let a few far points decide: Fuji 2005's line 2, left at 46 of its points, read as right; the two
+    // cars side by side each steered for the other's side and crossed into each other)
     auto side = [&](const std::vector<LinePoint>& L) {
         double sum = 0;
         for (const auto& p : L) {
@@ -877,9 +879,10 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             size_t n = L6.size();
             double fx = -L6[(k + 1) % n].x + L6[(k + n - 1) % n].x, fz = L6[(k + 1) % n].y - L6[(k + n - 1) % n].y;
             double f = std::max(1e-9, std::hypot(fx, fz));
-            sum += (px + L6[k].x) * (-fz / f) + (pz - L6[k].y) * (fx / f);
+            const double off = (px + L6[k].x) * (-fz / f) + (pz - L6[k].y) * (fx / f);
+            sum += off > 0.5 ? 1 : off < -0.5 ? -1 : 0;
         }
-        return L.empty() ? 0.0 : sum / double(L.size());
+        return sum;
     };
     const bool one_right = side(L1) > side(L2);
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);

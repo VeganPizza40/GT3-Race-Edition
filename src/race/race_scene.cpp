@@ -231,6 +231,7 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
         env_scenery_ = std::make_unique<render::GpuModel>(ctx, env_scenery);
         cluts_.add(env_scenery_.get(), std::move(env_cluts));
     }
+    if (!cluts_.empty()) LOG_INFO("Course: %zu color animations over %zu textures", cluts_.animations(), cluts_.textures());
     eo.scenery2 = false;
     eo.sky_object = true;
     scene::Model env_sky = course::build_course_model(data, eo, name + "/env_sky");

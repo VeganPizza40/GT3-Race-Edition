@@ -7,6 +7,20 @@ void ClutAnimations::add(render::GpuModel* model, std::vector<gtm1::ClutSet>&& s
     if (model && !sets.empty()) models_.push_back({model, std::move(sets)});
 }
 
+size_t ClutAnimations::animations() const {
+    size_t n = 0;
+    for (const Model& m : models_)
+        for (const gtm1::ClutSet& s : m.sets) n += s.textures.player().animations().size();
+    return n;
+}
+
+size_t ClutAnimations::textures() const {
+    size_t n = 0;
+    for (const Model& m : models_)
+        for (const gtm1::ClutSet& s : m.sets) n += s.textures.records().size();
+    return n;
+}
+
 void ClutAnimations::restart(float countdown) {
     for (Model& m : models_)
         for (gtm1::ClutSet& s : m.sets) {

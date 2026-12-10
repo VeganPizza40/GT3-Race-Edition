@@ -31,6 +31,10 @@ const std::vector<CourseEntry>& course_list() {
         {"infineon", "infineon_gt4", "Infineon Raceway Sports Car Course"},
         {"autumn", "autumn_gt4", "Autumn Ring"},
         {"hongkong", "hongkong_gt4", "Hong Kong"},
+        {"newyork", "newyork_gt4", "New York"},
+        {"seoul", "seoul_gt4", "Seoul Central"},
+        {"paris_tarmac", "paris_tarmac_gt4", "Opera Paris"},
+        {"montecarlo", "montecarlo_gt4", "Cote d'Azur"},
     };
     return list;
 }

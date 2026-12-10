@@ -330,6 +330,90 @@ void apply_livery(scene::Model& m, scene::Mesh& body, const std::vector<LiveryPa
     }
 }
 
+// A layer's color animations (docs/formats/gltf.md "Color animations"), appended to `out`. `decode` reads a glTF
+// texture's picture; `remap` (when given) takes a record's model texture (ClutSet::first + its index) to the texture the
+// reader made of it, -1 to leave the record out, and the sets come out with `first` 0.
+void read_color_sets(const Glb& g, const Value& layer_root, const std::function<void(int, scene::Texture&)>& decode,
+                     const std::function<int(int, u32, u32)>& remap, std::vector<gtm1::ClutSet>* clut_sets) {
+    const Value& nodes = g.doc["nodes"];
+    const Value& lx = layer_root["extras"]["gt3r"];
+    if (!lx["colorSets"].size()) return;
+    auto child_with = [&](const char* flag) -> const Value* {
+        for (const Value& c : layer_root["children"].items())
+            if (nodes[size_t(c.integer())]["extras"]["gt3r"][flag].boolean()) return &nodes[size_t(c.integer())];
+        return nullptr;
+    };
+    {
+        std::map<std::pair<int, int>, std::vector<u32>> colors; // (set, animation) -> its picture's texels
+        std::map<std::pair<int, int>, std::pair<u32, u32>> sizes;
+        if (const Value* holder = child_with("colorAnimations"))
+            for (const Value& qn : (*holder)["children"].items()) {
+                const Value& qv = nodes[size_t(qn.integer())];
+                const Value& cx = qv["extras"]["gt3r"]["colors"];
+                if (!cx.is_object() || !qv.has("mesh")) continue;
+                const Value& prim = g.doc["meshes"][size_t(qv["mesh"].integer())]["primitives"][0];
+                const Value& mat = g.doc["materials"][size_t(prim["material"].integer(-1))];
+                const int t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"].integer(-1);
+                if (t < 0) continue;
+                scene::Texture tx;
+                decode(t, tx);
+                const std::pair<int, int> key{cx["set"].integer(-1), cx["animation"].integer(-1)};
+                sizes[key] = {tx.width, tx.height};
+                colors[key] = std::vector<u32>(tx.rgba.begin(), tx.rgba.end());
+            }
+        for (size_t si = 0; si < lx["colorSets"].size(); ++si) {
+            const Value& cs = lx["colorSets"][si];
+            std::vector<Tex1::ClutAnimation> anims;
+            for (size_t ai = 0; ai < cs["animations"].size(); ++ai) {
+                const Value& av = cs["animations"][ai];
+                Tex1::ClutAnimation a;
+                a.group = u16(av["group"].integer(0)), a.mode = u16(av["mode"].integer(0));
+                a.words = u32(av["words"].integer(0)), a.target = u32(av["target"].integer(0));
+                for (size_t f = 0; f < av["seconds"].size(); ++f)
+                    a.frames.push_back({float(av["seconds"][f].number(0)), u32(av["sources"][f].integer(0))});
+                const std::pair<int, int> key{int(si), int(ai)};
+                const auto sz = sizes.find(key);
+                if (a.frames.empty() || a.words == 0 || a.words > 256 || sz == sizes.end() || sz->second.first != a.words ||
+                    sz->second.second != a.frames.size())
+                    throw FormatError("glTF: a color animation's picture is missing or the wrong size");
+                a.colours = colors[key];
+                anims.push_back(std::move(a));
+            }
+            std::vector<ClutTextures::Record> recs;
+            for (const Value& rv : cs["records"].items()) {
+                ClutTextures::Record r;
+                r.index = u32(rv["texture"].integer(0));
+                r.width = u32(rv["width"].integer(0)), r.height = u32(rv["height"].integer(0));
+                r.tcc = rv["tcc"].boolean(), r.cpsm = u32(rv["cpsm"].integer(0));
+                std::vector<u8> bytes;
+                if (!gltf_state::from_base64(rv["texels"].string(), r.texels) || r.texels.size() != size_t(r.width) * r.height ||
+                    !gltf_state::from_base64(rv["palette"].string(), bytes) || bytes.size() != sizeof r.palette)
+                    throw FormatError("glTF: a color animation's texture is malformed");
+                std::memcpy(r.palette, bytes.data(), sizeof r.palette);
+                if (!gltf_state::from_base64(rv["source"].string(), bytes) || bytes.size() != sizeof r.source)
+                    throw FormatError("glTF: a color animation's texture is malformed");
+                std::memcpy(r.source, bytes.data(), sizeof r.source);
+                for (s32 src : r.source)
+                    if (src >= 0 && (size_t(src >> 16) >= anims.size() || u32(src & 0xFFFF) >= anims[size_t(src >> 16)].words))
+                        throw FormatError("glTF: a color animation's texture is malformed");
+                recs.push_back(std::move(r));
+            }
+            int first = cs["firstTexture"].integer(0);
+            if (remap) {
+                std::vector<ClutTextures::Record> kept;
+                for (ClutTextures::Record& r : recs) {
+                    const int t = remap(first + int(r.index), r.width, r.height);
+                    if (t >= 0) r.index = u32(t), kept.push_back(std::move(r));
+                }
+                recs = std::move(kept);
+                first = 0;
+                if (recs.empty()) continue;
+            }
+            clut_sets->push_back({first, ClutTextures(std::move(anims), std::move(recs))});
+        }
+    }
+}
+
 scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, std::vector<LiveryPart>* parts) {
     const Glb g = parse_glb(d);
 
@@ -566,6 +650,52 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
             if (wanted(int(i))) visit(int(i), Mat4{}, 0);
     }
     if (body.indices.empty()) throw FormatError("glTF: no triangles");
+    // The layer's color animations, their textures as this reader numbered them (a texture no primitive draws is left
+    // out, and so is one whose picture was made another size).
+    if (opt.clut_sets && scenes.size()) {
+        const std::string want = opt.layer.empty() ? "scenery" : opt.layer;
+        const Value* root = nullptr;
+        for (const Value& n : scenes[size_t(g.doc["scene"].integer(0))]["nodes"].items())
+            if (layer_of(g.doc["nodes"][size_t(n.integer())]) == want) root = &g.doc["nodes"][size_t(n.integer())];
+        if (root) {
+            const Value& gx = (*root)["extras"]["gt3r"];
+            const Value& tlist = g.doc["textures"];
+            auto remap = [&](int t, u32 w, u32 h) -> int {
+                std::vector<int> imgs; // its image, and the copy written as seen (texelScale)
+                int gt = -1;
+                if (gx["textures"].is_array()) {
+                    if (t < 0 || size_t(t) >= gx["textures"].size()) return -1;
+                    const Value& e = gx["textures"][size_t(t)];
+                    for (const char* key : {"image", "seen"}) {
+                        if (!e.has(key)) continue;
+                        const std::string image = e[key].string();
+                        for (size_t i = 0; i < g.doc["images"].size(); ++i)
+                            if (g.doc["images"][i]["name"].string() == image) imgs.push_back(int(i));
+                    }
+                } else {
+                    gt = gx["firstTexture"].integer(0) + t;
+                    if (gt < 0 || size_t(gt) >= tlist.size()) return -1;
+                    imgs.push_back(tlist[size_t(gt)]["source"].integer(-1));
+                }
+                int found = -1;
+                for (const auto& [key, idx] : image_tex)
+                    if (std::find(imgs.begin(), imgs.end(), key.first) != imgs.end() && idx > 0 &&
+                        model.textures[size_t(idx)].width == w && model.textures[size_t(idx)].height == h &&
+                        (found < 0 || key.second == gt))
+                        found = idx;
+                if (found < 0 || model.textures[size_t(found)].width != w || model.textures[size_t(found)].height != h) return -1;
+                return found;
+            };
+            auto decode = [&](int t, scene::Texture& out) {
+                const Value& im = g.doc["images"][size_t(tlist[size_t(t)]["source"].integer(-1))];
+                if (!im.has("bufferView")) return;
+                PngImage png = decode_png(g.view(im["bufferView"].integer()), opt.max_texture_dim);
+                out.width = png.width, out.height = png.height;
+                out.rgba = std::move(png.rgba);
+            };
+            read_color_sets(g, *root, decode, remap, opt.clut_sets);
+        }
+    }
     if (opt.livery && parts) apply_livery(model, body, *parts, opt);
     if (opt.course) {
         // One mesh per primitive, holding only its own vertices.
@@ -979,64 +1109,7 @@ scene::Model load_glb_model(ByteSpan d, const std::string& layer, u32 max_textur
             for (scene::Mesh& m : mp.meshes()) model.meshes.push_back(std::move(m));
     }
     // Color animations (docs/formats/gltf.md "Color animations").
-    if (layer_root && clut_sets && lx["colorSets"].size()) {
-        std::map<std::pair<int, int>, std::vector<u32>> colors; // (set, animation) -> its picture's texels
-        std::map<std::pair<int, int>, std::pair<u32, u32>> sizes;
-        if (const Value* holder = child_with("colorAnimations"))
-            for (const Value& qn : (*holder)["children"].items()) {
-                const Value& qv = nodes[size_t(qn.integer())];
-                const Value& cx = qv["extras"]["gt3r"]["colors"];
-                if (!cx.is_object() || !qv.has("mesh")) continue;
-                const Value& prim = g.doc["meshes"][size_t(qv["mesh"].integer())]["primitives"][0];
-                const Value& mat = g.doc["materials"][size_t(prim["material"].integer(-1))];
-                const int t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"].integer(-1);
-                if (t < 0) continue;
-                scene::Texture tx;
-                decode(t, tx);
-                const std::pair<int, int> key{cx["set"].integer(-1), cx["animation"].integer(-1)};
-                sizes[key] = {tx.width, tx.height};
-                colors[key] = std::vector<u32>(tx.rgba.begin(), tx.rgba.end());
-            }
-        for (size_t si = 0; si < lx["colorSets"].size(); ++si) {
-            const Value& cs = lx["colorSets"][si];
-            std::vector<Tex1::ClutAnimation> anims;
-            for (size_t ai = 0; ai < cs["animations"].size(); ++ai) {
-                const Value& av = cs["animations"][ai];
-                Tex1::ClutAnimation a;
-                a.group = u16(av["group"].integer(0)), a.mode = u16(av["mode"].integer(0));
-                a.words = u32(av["words"].integer(0)), a.target = u32(av["target"].integer(0));
-                for (size_t f = 0; f < av["seconds"].size(); ++f)
-                    a.frames.push_back({float(av["seconds"][f].number(0)), u32(av["sources"][f].integer(0))});
-                const std::pair<int, int> key{int(si), int(ai)};
-                const auto sz = sizes.find(key);
-                if (a.frames.empty() || a.words == 0 || a.words > 256 || sz == sizes.end() || sz->second.first != a.words ||
-                    sz->second.second != a.frames.size())
-                    throw FormatError("glTF: a color animation's picture is missing or the wrong size");
-                a.colours = colors[key];
-                anims.push_back(std::move(a));
-            }
-            std::vector<ClutTextures::Record> recs;
-            for (const Value& rv : cs["records"].items()) {
-                ClutTextures::Record r;
-                r.index = u32(rv["texture"].integer(0));
-                r.width = u32(rv["width"].integer(0)), r.height = u32(rv["height"].integer(0));
-                r.tcc = rv["tcc"].boolean(), r.cpsm = u32(rv["cpsm"].integer(0));
-                std::vector<u8> bytes;
-                if (!gltf_state::from_base64(rv["texels"].string(), r.texels) || r.texels.size() != size_t(r.width) * r.height ||
-                    !gltf_state::from_base64(rv["palette"].string(), bytes) || bytes.size() != sizeof r.palette)
-                    throw FormatError("glTF: a color animation's texture is malformed");
-                std::memcpy(r.palette, bytes.data(), sizeof r.palette);
-                if (!gltf_state::from_base64(rv["source"].string(), bytes) || bytes.size() != sizeof r.source)
-                    throw FormatError("glTF: a color animation's texture is malformed");
-                std::memcpy(r.source, bytes.data(), sizeof r.source);
-                for (s32 src : r.source)
-                    if (src >= 0 && (size_t(src >> 16) >= anims.size() || u32(src & 0xFFFF) >= anims[size_t(src >> 16)].words))
-                        throw FormatError("glTF: a color animation's texture is malformed");
-                recs.push_back(std::move(r));
-            }
-            clut_sets->push_back({cs["firstTexture"].integer(0), ClutTextures(std::move(anims), std::move(recs))});
-        }
-    }
+    if (layer_root && clut_sets) read_color_sets(g, *layer_root, decode, nullptr, clut_sets);
     model.compute_bounds();
     return model;
 }

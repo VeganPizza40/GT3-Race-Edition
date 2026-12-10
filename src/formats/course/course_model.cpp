@@ -139,7 +139,11 @@ scene::Model build_course_model(ByteSpan data, const CourseModelOptions& opt, co
             GlbOptions go;
             go.course = true;
             go.max_texture_dim = 4096;
+            std::vector<gtm1::ClutSet> sets;
+            if (clut_sets) go.clut_sets = &sets;
+            const int base = int(model.textures.size());
             append_model(model, load_glb(s, go, label));
+            for (gtm1::ClutSet& c : sets) c.first += base, clut_sets->push_back(std::move(c));
             return;
         }
         if (s.empty() || !gtm1::Gtm1::is_gtm1(s)) return;

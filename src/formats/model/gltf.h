@@ -59,6 +59,9 @@ struct GlbOptions {
     // (the vertex colours, unlit), no reflection passes, and one mesh per glTF primitive (so the renderer culls
     // each piece on its own).
     bool course = false;
+    // (when given) receives the loaded layer's color animations (GlbLayer::clut_sets), their textures in the model's
+    // numbering (ClutSet::first 0).
+    std::vector<gtm1::ClutSet>* clut_sets = nullptr;
 };
 
 // Mesh "body" (all materials), plus "body_env" (reflection passes) when

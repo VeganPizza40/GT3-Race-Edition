@@ -33,7 +33,7 @@ struct ImportOptions {
 
 struct ImportStats {
     size_t triangles = 0, holes_filled = 0, segments = 0, walls = 0, wall_loops_dropped = 0, checkpoints = 0;
-    size_t gates_crossed = 0, line_points = 0, line_points_off_road = 0, scenery_meshes = 0, glb_bytes = 0;
+    size_t gates_crossed = 0, line_points = 0, line_points_off_road = 0, scenery_meshes = 0, glb_bytes = 0, color_sets = 0;
     float lap = 0;
 };
 

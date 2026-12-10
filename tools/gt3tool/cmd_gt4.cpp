@@ -145,9 +145,9 @@ int gt4_course(Disc& gt3, const Args& a) {
     const Bytes f = gt3r::gt4::import_course(disc->volume(), a[1], donor, opt, &st);
     if (!save(a[2], f)) return 1;
     std::printf("%s: %zu bytes; lap %.1f m, %zu triangles (%zu holes filled), %zu segments, %zu wall points (%zu loops dropped), "
-                "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), scenery %zu meshes in %zu bytes\n",
+                "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), scenery %zu meshes in %zu bytes, %zu color animation sets\n",
                 a[2].c_str(), f.size(), double(st.lap), st.triangles, st.holes_filled, st.segments, st.walls, st.wall_loops_dropped,
-                st.checkpoints, st.gates_crossed, st.line_points, st.line_points_off_road, st.scenery_meshes, st.glb_bytes);
+                st.checkpoints, st.gates_crossed, st.line_points, st.line_points_off_road, st.scenery_meshes, st.glb_bytes, st.color_sets);
     return 0;
 }
 

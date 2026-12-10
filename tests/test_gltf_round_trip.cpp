@@ -692,6 +692,67 @@ TEST(gltf_moving_parts_speed_edit) {
     CHECK(same.animators == mp.animators);
 }
 
+// A course's scenery read as a mod course's (load_glb, as the GT4 courses are): its color animations come back on the
+// textures as that reader numbers them (only those a surface draws, in the order drawn).
+TEST(gltf_color_animations_course_reader) {
+    Tex1::ClutAnimation a;
+    a.group = 0, a.mode = 0, a.words = 1, a.target = 0x40;
+    a.frames = {{0.5f, 0}, {0.5f, 1}};
+    a.colours = {0x80FF0000u, 0x8000FF00u};
+    ClutTextures::Record r;
+    r.index = 1, r.width = 4, r.height = 2, r.tcc = true, r.cpsm = 0;
+    r.texels = {0, 1, 1, 0, 0, 1, 1, 0};
+    for (u32 i = 0; i < 256; ++i) r.palette[i] = 0xFF000000u | i, r.source[i] = -1;
+    r.source[1] = 0;
+    std::vector<gtm1::ClutSet> sets;
+    sets.push_back({3, ClutTextures({a}, {r})}); // model texture 4
+    scene::Model m;
+    m.name = "test";
+    m.textures.resize(5);
+    for (size_t i = 0; i < m.textures.size(); ++i) {
+        scene::Texture& t = m.textures[i];
+        t.name = "t" + std::to_string(i);
+        t.width = 4, t.height = 2, t.rgba = std::vector<u32>(8, 0xFF000000u | u32(i * 40));
+    }
+    scene::Mesh mesh;
+    mesh.name = "m";
+    for (int k = 0; k < 6; ++k) {
+        scene::Vertex v;
+        v.pos[0] = float(k % 3), v.pos[2] = float(k / 3 * 5 + (k % 3 == 2 ? 1 : 0));
+        v.uv[0] = float(k % 2), v.normal[1] = 1;
+        v.color = 0xFFFFFFFFu;
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {0, 1, 2, 3, 4, 5};
+    mesh.primitives.push_back({0, 3, 2, 0}); // texture 2 first: the reader numbers it 1
+    mesh.primitives.push_back({3, 3, 4, 0}); // the animated one: 2
+    m.meshes.push_back(mesh);
+    GlbExportOptions eo;
+    eo.passes = true;
+    const Bytes glb = export_glb_layers({{&m, "scenery", nullptr, &sets}}, eo);
+    GlbOptions go;
+    go.course = true;
+    std::vector<gtm1::ClutSet> back;
+    go.clut_sets = &back;
+    const scene::Model mb = load_glb(glb, go);
+    CHECK(back.size() == 1);
+    if (back.size() != 1) return;
+    CHECK(back[0].first == 0);
+    const std::vector<u32> recs = back[0].textures.records();
+    CHECK(recs.size() == 1);
+    if (recs.size() != 1) return;
+    int drawn = -1; // the texture the second surface draws
+    for (const scene::Mesh& me : mb.meshes)
+        for (const scene::Primitive& p : me.primitives)
+            if (p.texture > 0 && mb.textures[size_t(p.texture)].rgba == m.textures[4].rgba) drawn = p.texture;
+    CHECK(drawn > 0 && recs[0] == u32(drawn));
+    // and it plays: its texels take the animation's colours
+    back[0].textures.player().reset();
+    back[0].textures.refresh();
+    const std::vector<u32>* px = back[0].textures.rgba(recs[0]);
+    CHECK(px && px->size() == 8);
+}
+
 // A texture whose palette entries 1 and 2 an animation fades between two pairs of colors.
 TEST(gltf_color_animations_round_trip) {
     Tex1::ClutAnimation a;

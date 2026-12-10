@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "disc/volume.h"
 #include "formats/model/coplanar_overlays.h"
+#include "formats/model/gtm1.h"
 #include "formats/model/gltf_export.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
@@ -968,12 +969,16 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             gc::ModelOptions o;
             o.world = o.after = o.far = o.sky = false;
             p.set(o);
-            scene::Model m = gc::build_course_model(data, o, "scenery");
+            std::vector<gtm1::ClutSet> cluts; // its color animations: flashing lights, signs, the start lights
+            scene::Model m = gc::build_course_model(data, o, "scenery", &cluts);
             if (p.slot == 1) LOG_INFO("GT4 course %s: %d primitives drawn over others' surfaces", name.c_str(), mark_overlays(m));
             if (m.meshes.empty() && p.slot != 1) continue;
             GlbExportOptions eo;
             eo.passes = true;
-            const std::vector<GlbLayer> layers{{&m, "scenery"}};
+            GlbLayer layer{&m, "scenery"};
+            if (!cluts.empty()) layer.clut_sets = &cluts;
+            if (st) st->color_sets += cluts.size();
+            const std::vector<GlbLayer> layers{layer};
             models[p.slot] = export_glb_layers(layers, eo);
             if (st) st->scenery_meshes += m.meshes.size(), st->glb_bytes += models[p.slot].size();
         }

@@ -52,8 +52,27 @@ disc ships: every course is built on the player's machine from their own discs.
      opened (about 8 s for the eight), so Quick race does not wait for them.
    Still: in a 32-car field a car that is hit and spins can take GT3's drivers half a minute to get going again (Motegi);
    that is GT3's drivers in a crowd, not the course. Fuji's two layouts share GT4's one logo in the course strip.
-   Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the city and original courses, dirt and
-   snow, which would need their surfaces checked).
+   Since: GT4's coplanar overlays marked across the meshes (Motegi's road shook); the passing lines' sides by the sign
+   of each point's offset, not the mean (Fuji 2005's were swapped and its cars swerved into each other); grid places 7
+   and 8 a row behind 5 and 6, 2.5 m clear of the walls (Hong Kong's grid went single file); GT4's course video
+   (`mpeg/main/<crs>.pss`, its first field) behind the course picker and on the race page's course card; GT4's race
+   display map (slot 33, `GTCM`, the same layout and transform as GT3's).
+6. **The city courses (four of six).** New York, Seoul Central, Opera Paris and Côte d'Azur (`montecarlo`), raced
+   with 2 and with 32 cars over 4 laps: every car finishes, reversing 0.03-0.06 % of the samples. Not listed: Costa di
+   Amalfi (`capri`) and Citta di Aria (`assisi`). Amalfi's double hairpin turns on 7.3 m and 5.6 m: GT3's drivers reach
+   its apex 2 m wide, their aim swings past the 60 degrees at which they brake (`tick_ai.cpp`, `DecideK::theta`), and
+   they stop and back up every lap. Widening the arcs to 9 m moved the stop with them. Aria's drivers hit a building's
+   corner that juts into a bend, 1.3 m inside the line; moving the line out from it did not stop that either.
+7. **Color animations.** GT4's CLUT animations (flashing lights, signs, the start lights; GT4 Revisited's course.md
+   "Color animations") go into each part's .glb with the shared layout (docs/formats/gltf.md "Color animations"), and
+   the course reader (`load_glb` with `GlbOptions::clut_sets`) gives them back on the textures as it numbers them, so
+   `CourseScene` plays them as it plays a GT3 course's. Tsukuba's start signal (2 animations), Hong Kong 11, New York 8,
+   Seoul 7, Opera Paris 1, Côte d'Azur 15, Motegi, Infineon and Autumn Ring one set each. Not carried yet: the animated
+   models (scripts: Tsukuba's flags, Seoul's turning sign, the people of the loose-surface courses) and Seoul's
+   aeroplanes in the sky.
+   Converter version 10.
+   Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
+   would need their surfaces checked).
 
 ## What carries over, and what does not
 

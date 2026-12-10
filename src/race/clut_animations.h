@@ -18,6 +18,8 @@ public:
     // `sets`' `first` index `model`'s textures.
     void add(render::GpuModel* model, std::vector<gtm1::ClutSet>&& sets);
     bool empty() const { return models_.empty(); }
+    size_t animations() const; // over every set
+    size_t textures() const;   // the textures they recolour
 
     // A run's start; `countdown` seconds of start hold (0 without one).
     void restart(float countdown);

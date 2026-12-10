@@ -23,6 +23,10 @@ disc ships: every course is built on the player's machine from their own discs.
   are off the road: the waypoints the road is cut into 30 m segments by are traced along the main driving line instead,
   each given its lap distance from where the line crosses the gates.
 - Wall loops GT3's collision cannot use (narrow or small islands) are dropped; small holes in the road mesh are filled.
-- Tsukuba, raced headless with 32 Castrol NSXs over 3 laps: every car finishes, laps 54-58 s.
+- The driver sets take GT4's look-ahead (bytes 6-8) for the course: with the donor's (18-50 m) four-wheel-drive cars ran
+  wide at Tsukuba's hairpins and stopped and backed up at the apexes (the GT-R in a 2-car race: laps up to 64 s);
+  with GT4's (3-25 m) it laps 54.7-55 s and never stops, and the NSX gains half a second.
+- Tsukuba, raced headless with 32 Castrol NSXs over 3 laps: every car finishes, laps 54-58 s. A mixed 32-car field
+  still has the odd stop in lap-1 and pile-up traffic on the narrow track.
 
 Tests: `tests/test_gt4_course_import.cpp` (a made-up ring track; no game data).

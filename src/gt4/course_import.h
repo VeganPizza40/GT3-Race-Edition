@@ -6,7 +6,7 @@
 // sky), slot 28 the road section (GTRW) built from GT4's road (RNW4: triangles, surfaces, walls, checkpoint gates,
 // start grid), slot 31 the computer drivers' lines from GT4's own (crs/<name>.ad: its main line 6 as GT3's main line,
 // its passing lines 1 and 2 as GT3's), and from a GT3 donor course the skies (21, 23, 24), the smoke texture (26), the
-// lighting (Env0, 32) and the driver parameter sets (37-40).
+// lighting (Env0, 32) and the driver parameter sets (37-40), these with GT4's look-ahead distances for the course.
 //
 // GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass). GT4's gates are kept as the disc has them: in its
 // hairpins they fan from the bend's centre, so the waypoints the road is cut into segments by are traced along the

@@ -862,6 +862,14 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     // the file: slot 1 straight after the table, then the others each on 64 bytes
     std::map<int, Bytes> donor_secs;
     for (auto& [s, b] : course_sections(donor)) donor_secs[s] = std::move(b);
+    // The driver sets: the donor's, with GT4's own look-ahead for this course (bytes 6-8: full-speed distance,
+    // minimum and maximum; the same bytes in GT4's sets). The donor's (Trial Mountain: 18-50 m) is too long for tight
+    // hairpins: four-wheel-drive cars ran wide at Tsukuba's two and stopped and backed up at their apexes.
+    for (int k = 0; k < gc::AiData::kClasses; ++k) {
+        auto it = donor_secs.find(37 + k);
+        if (it == donor_secs.end() || it->second.size() < 9 || !ai.sets[size_t(k)] || ai.sets[size_t(k)]->size() < 9) continue;
+        for (size_t b = 6; b <= 8; ++b) it->second[b] = (*ai.sets[size_t(k)])[b];
+    }
     Bytes f(kSlots * 4, 0);
     std::vector<u32> table(kSlots, 0);
     if (!glb.empty()) {

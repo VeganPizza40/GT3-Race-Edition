@@ -696,7 +696,67 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
         slots.push_back({float(p.x), float(p.y), float(p.z), float(std::atan2(b.x - a.x, b.z - a.z))});
     }
     if (slots.empty()) throw FormatError("GT4 course: no start grid");
-    while (slots.size() < 8) slots.push_back(slots.back());
+    // GT4's grids have 6 places, GT3's table 8: the rest carry on the grid's two lanes, each a row behind the place two
+    // ahead of it, as far from the main line. (Copies of the last one put three cars on one place, and the game's places
+    // past the table, made from the last two, then fell into one file.)
+    {
+        const size_t n = main.pos.size();
+        auto at = [&](double sd, V3& c, double& tx, double& tz) { // the line's point at lap distance sd, and its direction
+            sd = pmod(sd, main.lap);
+            size_t k = size_t(std::upper_bound(main.dist.begin(), main.dist.end(), sd) - main.dist.begin());
+            k = k == 0 ? 0 : k - 1;
+            const V3 &a = main.pos[k], &b = main.pos[(k + 1) % n];
+            const double db = (k + 1 < n ? main.dist[k + 1] : main.lap) - main.dist[k], u = db > 1e-9 ? (sd - main.dist[k]) / db : 0;
+            c = {a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u};
+            const double l = std::max(1e-9, std::hypot(b.x - a.x, b.z - a.z));
+            tx = (b.x - a.x) / l, tz = (b.z - a.z) / l;
+        };
+        struct Place {
+            double s, lat, dy;
+        };
+        std::vector<Place> pl;
+        for (const auto& g : slots) {
+            const V3 p{g[0], g[1], g[2]};
+            const double sd = main.lap_s(p);
+            V3 c;
+            double tx, tz;
+            at(sd, c, tx, tz);
+            pl.push_back({sd, (p.x - c.x) * tz - (p.z - c.z) * tx, p.y - c.y});
+        }
+        while (slots.size() < 8) {
+            const size_t i = slots.size();
+            if (i < 4) {
+                slots.push_back(slots.back());
+                pl.push_back(pl.back());
+                continue;
+            }
+            const double row = pmod(pl[i - 4].s - pl[i - 2].s + main.lap / 2, main.lap) - main.lap / 2;
+            Place q{pl[i - 2].s - (row > 1 ? row : 16.0), pl[i - 2].lat, pl[i - 2].dy};
+            V3 c;
+            double tx, tz;
+            at(q.s, c, tx, tz);
+            // 2.5 m clear of the walls (a car's half width and a little): moved in towards the line where the road
+            // narrows (Hong Kong's grid ends at a bend).
+            auto wall_gap = [&](double x, double z) {
+                double best = 1e300;
+                for (size_t w = 0; w < W.size();) {
+                    const size_t m = std::min(std::max<size_t>(1, W[w].tag & 0xFFFF), W.size() - w);
+                    for (size_t j = 0; j < m; ++j) {
+                        const V3 &a = W[w + j].p, &b = W[w + (j + 1) % m].p;
+                        const double ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez;
+                        const double u = L2 > 1e-9 ? std::clamp(((x - a.x) * ex + (z - a.z) * ez) / L2, 0.0, 1.0) : 0.0;
+                        best = std::min(best, std::hypot(a.x + ex * u - x, a.z + ez * u - z));
+                    }
+                    w += m;
+                }
+                return best;
+            };
+            for (int k = 0; k < 20 && std::fabs(q.lat) > 0.3 && wall_gap(c.x + q.lat * tz, c.z - q.lat * tx) < 2.5; ++k)
+                q.lat *= 0.85;
+            slots.push_back({float(c.x + q.lat * tz), float(c.y + q.dy), float(c.z - q.lat * tx), float(std::atan2(tx, tz))});
+            pl.push_back(q);
+        }
+    }
     for (auto& s : slots)
         for (float f : s) push(grid, f);
     size_t grid_at = place(grid);

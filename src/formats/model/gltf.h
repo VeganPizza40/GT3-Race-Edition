@@ -65,6 +65,12 @@ struct GlbOptions {
     // (when given) receives the loaded layer's color animations (GlbLayer::clut_sets), their textures in the model's
     // numbering (ClutSet::first 0).
     std::vector<gtm1::ClutSet>* clut_sets = nullptr;
+    // Multipliers applied to generated fixed-function specular and environment-map reflection parameters.
+    float paint_specular_multiplier = 1.0f;
+    float metal_specular_multiplier = 1.0f;
+    float paint_shininess_multiplier = 1.0f;
+    float env_weight_multiplier = 1.0f;
+    float env_c1_multiplier = 1.0f;
 };
 
 // Mesh "body" (all materials), plus "body_env" (reflection passes) when

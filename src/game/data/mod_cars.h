@@ -90,6 +90,12 @@ struct ModCarDef {
     std::string model_file, model_menu, model_race;
     std::array<std::string, 3> model_time; // day, eve, night
     float model_lower_mm = 0; // [model] lower_mm: move the body down (negative = up)
+    // [model] *_multiplier: scale glTF specular and environment-map reflection parameters (default 1.0)
+    float paint_specular_multiplier = 1.0f;
+    float metal_specular_multiplier = 1.0f;
+    float paint_shininess_multiplier = 1.0f;
+    float env_weight_multiplier = 1.0f;
+    float env_c1_multiplier = 1.0f;
     std::string wheel; // [model] wheel: a rim from the disc (wheel/<label>) instead of the donor's
     std::vector<std::string> paint_wheels; // [model] paint_wheels: that rim in each of [paints], in their order (none: `wheel`)
     race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (race/car_lamp_list.h)

@@ -245,7 +245,6 @@ public:
     bool clickable(float x, float y) const override { return hit(x, y) >= 0; }
 
     void on_event(App& app, const SDL_Event& e) override {
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_BACKSPACE) backspace_ = true;
         const PointerEvent pe = pointer_event(e);
         if (pe.kind != PointerEvent::Kind::Up) return;
         if (intro_) return leave_intro(app);
@@ -277,18 +276,17 @@ public:
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         if (edit_in_ >= 0 && !intro_ && edit_in_-- == 0) return activate(app, true);
         last_tick_ = now;
-        const bool backspace = std::exchange(backspace_, false);
         if (intro_) return update_intro(app, dt);
         music(app, dt);
 
         const MenuInput& m = app.menu();
-        // Select (Tab) or Backspace: the game closes, as the power button does, on the menu itself only (no panel
-        // open). (Backspace is also a Triangle key: not that here.)
-        if (!open_ && (m.pressed(PadButton::Select) || backspace)) return app.quit();
+        // On the menu itself only (no panel open): Triangle (Esc, Backspace) closes the game, as the power button does;
+        // Select (Tab) goes back to the start screen.
+        if (!open_ && m.pressed(PadButton::Triangle)) return app.quit();
+        if (!open_ && m.pressed(PadButton::Select)) return replay_intro(app);
         if (m.pressed(PadButton::L1)) switch_tab(app, -1);
         if (m.pressed(PadButton::R1)) switch_tab(app, +1);
         if (!open_) {
-            if (m.pressed(PadButton::Triangle)) return replay_intro(app); // back to the start screen
             if (focus_tiles_) {
                 if (int hz = m.horizontal()) move_tile(app, hz);
                 if (m.vertical() < 0) focus_tiles_ = false, sound(app, "cursor"), place_cursor(true);
@@ -423,7 +421,7 @@ private:
         intro_white_.rgba = logo_.rgba, intro_white_.w = logo_.w, intro_white_.h = logo_.h;
         for (size_t i = 0; i < intro_white_.rgba.size(); i += 4) intro_white_.rgba[i] = intro_white_.rgba[i + 1] = intro_white_.rgba[i + 2] = 255;
     }
-    // Triangle on the menu: the start screen again, from the top (getacar, the logo), the scenes already playing.
+    // Select on the menu: the start screen again, from the top (getacar, the logo), the scenes already playing.
     void replay_intro(App& app) {
         sound(app, "cancel");
         intro_ = true, intro_music_ = false, intro_ready_ = false;
@@ -685,8 +683,7 @@ private:
     }
 
 
-    static constexpr int kPowerHit = 300; // the power button (top right): closes the game (so do Select, Backspace)
-    bool backspace_ = false;              // Backspace pressed since the last update
+    static constexpr int kPowerHit = 300; // the power button (top right): closes the game (so does Triangle: Esc, Backspace)
     // --- input helpers ---
     int hit(float x, float y) const {
         for (auto it = hits_.rbegin(); it != hits_.rend(); ++it)
@@ -1305,13 +1302,13 @@ private:
         }
 
         // The power button at the right end (closes the game), then the car and the clock.
-        // Its key under it, as the tabs' names are under theirs (Select's prompt; Backspace on the keyboard).
+        // Its key under it, as the tabs' names are under theirs (Triangle's prompt: Esc on the keyboard).
         // Only on the menu itself: with a panel open it fades back (unavailable).
         const float pcx = 1876 + ex_ - 21, pcy = 31, avail = covered_ ? 0.3f : 1 - 0.7f * std::clamp(open_t_.x, 0.0f, 1.0f);
         disc(r, pcx, pcy, 21, false, 1);
         icon(r, sport_icons::kQuit, v.x(pcx), v.y(pcy), v.s(24), Color{20, 20, 20});
         {
-            const std::string key = Ui::expand_prompts("{Select|Backspace}");
+            const std::string key = Ui::expand_prompts("{Triangle}");
             const float kw = ui_font::width(FontFace::Wide, v.s(12), key);
             ui.text_face(FontFace::Wide, v.s(12), v.x(pcx) - kw / 2, v.y(78), key, Color{214, 210, 206});
         }

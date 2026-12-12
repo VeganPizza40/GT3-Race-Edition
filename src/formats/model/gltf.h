@@ -90,6 +90,10 @@ struct GlbOptions {
     std::vector<gtm1::ClutSet>* clut_sets = nullptr;
     // Lighting and reflections set per material by name (GlbMaterialSettings).
     std::vector<GlbMaterialSettings> materials;
+    // The weight rows (c0, c1) of every reflection pass whose material settings give none: the passes the loader makes
+    // (default 1, 0.8) and those the file holds. Gran Turismo 4 Revisited gives (1, 0), the rows its course's factors
+    // replace, as Gran Turismo 4 weighs a car's reflections; a material's own rows stay, like a draw's own factors.
+    std::optional<std::array<float, 2>> reflection_rows;
 };
 
 // Mesh "body" (all materials), plus "body_env" (reflection passes) when

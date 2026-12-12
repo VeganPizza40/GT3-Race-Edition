@@ -23,6 +23,9 @@
 #include <string>
 #include <vector>
 
+namespace gt3r {
+struct GlbMaterialSettings;
+}
 namespace gt3r::race {
 struct ModLamps;
 }
@@ -88,12 +91,8 @@ struct CarBodyMod {
     // A glTF body's room over the front and rear tyres (m, < 0 none): the wheels drawn no further up into its arches
     // (ModCar wheel_room_*_mm)
     std::array<float, 2> wheel_room{-1.0f, -1.0f};
-    // Per-car glTF material and environment-map multipliers ([model] *_multiplier).
-    float paint_specular_multiplier = 1.0f;
-    float metal_specular_multiplier = 1.0f;
-    float paint_shininess_multiplier = 1.0f;
-    float env_weight_multiplier = 1.0f;
-    float env_c1_multiplier = 1.0f;
+    // A glTF body's lighting and reflections per material ([material.<name>], GlbOptions::materials)
+    std::shared_ptr<const std::vector<GlbMaterialSettings>> materials;
     bool active() const { return fit || glb; }
 };
 

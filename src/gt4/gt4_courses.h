@@ -26,6 +26,7 @@ struct CourseEntry {
     const char* label; // the GT3 course label
     const char* name;  // the menus' name
     const char* art = nullptr; // the GT4 course whose map and video stand in for a layout without its own (a reverse's)
+    bool dirt = false;         // a loose-surface course (GT4's dirt and snow): GT3's dirt physics, tyres and drivers
 };
 // The GT4 courses the game offers (each one raced and its AI checked before it is listed).
 const std::vector<CourseEntry>& course_list();
@@ -83,6 +84,6 @@ Bytes game_logo_png(const std::string& disc_path);
 std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir);
 
 // The converter's version: a cached course made by another is made again.
-constexpr int kConverterVersion = 21;
+constexpr int kConverterVersion = 26;
 
 } // namespace gt3r::gt4

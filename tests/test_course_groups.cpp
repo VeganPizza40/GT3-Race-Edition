@@ -26,3 +26,23 @@ TEST(course_groups_tracks_and_layouts) {
     CHECK(t[4].key == "tahiti" && t[4].game == game::CourseGame::GT3);
     CHECK(t[5].game == game::CourseGame::Mod);
 }
+
+TEST(course_groups_gt4_tracks_not_in_gt3) {
+    // GT4's Grand Valley East Section is its own track, not GT3's Grand Valley Speedway; Sarthe's two layouts and
+    // Cathedral Rocks' two trails (and their reverses) are one track each.
+    const std::vector<std::string> labels = {"grandvalley",        "grandvalley_east_gt4", "sarthe_old_gt4",
+                                             "sarthe_gt4",         "yosemite_dirt_gt4",    "r_yosemite_dirt_short_gt4",
+                                             "yosemite_dirt_short_gt4", "r_yosemite_dirt_gt4"};
+    const std::vector<std::string> names = {"Grand Valley Speedway",        "Grand Valley East Section",
+                                            "Circuit de la Sarthe (no chicanes)", "Circuit de la Sarthe",
+                                            "Cathedral Rocks Trail I",       "Cathedral Rocks Trail II Reverse",
+                                            "Cathedral Rocks Trail II",      "Cathedral Rocks Trail I Reverse"};
+    const std::vector<game::CourseTrack> t = game::course_tracks(labels, names);
+    CHECK(t.size() == 4);
+    CHECK(t[0].game == game::CourseGame::GT3 && t[0].key == "grandvalley");
+    CHECK(t[1].game == game::CourseGame::GT4 && t[1].key == "grandvalley_east");
+    CHECK(t[2].key == "sarthe" && t[2].name == "Circuit de la Sarthe");
+    CHECK(t[2].layouts == std::vector<int>({3, 2})); // the main layout first
+    CHECK(t[3].key == "yosemite_dirt" && t[3].name == "Cathedral Rocks Trail");
+    CHECK(t[3].layouts == std::vector<int>({4, 7, 6, 5})); // trail I, its reverse, trail II, its reverse
+}

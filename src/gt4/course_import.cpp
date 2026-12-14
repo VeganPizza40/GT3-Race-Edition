@@ -529,6 +529,7 @@ Bytes lookup_grid(const std::vector<double>& xs, const std::vector<double>& zs, 
 //   full throttle, scrubbing to 66 km/h (and down to first) for 30 m. The apex 10 km/h slower and the exit's two
 //   points 3 m out: through the turn 7.8 s from 8.3, 106 km/h 45 m on from 84, the field's laps 0.3 s faster
 //   (8 cars, 8 laps). The exit 5 m out, or 15 km/h more on it: slower.
+// - Line edits of our own (kLineEdits, as a line editor's file, applied before the player's): see there.
 void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     for (LinePoint& p : L)
         if (p.kind && p.r != 0 && std::fabs(p.r) < 9.0) p.speed = std::max(-127, p.speed - 15);
@@ -543,6 +544,7 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
         {"hongkong", -192.7, 702.6, 0.0, -10}, // the last turn's apex (28 m) and its exit 3 m out: see below
         {"hongkong", -206.4, 712.3, 3.0, 0},
         {"r_mini", 48.6, 252.9, -3.0, 0},     // onto the straight 3 m in from the pit wall's end (cars hit it, then pitted)
+        {"nurburgring", 755.5, 1594.5, -2.0, 0}, // the right passing line 2 m off the pit wall's nose near the lap's end
     };
     const size_t n = L.size();
     for (const Fix& f : fixes) {
@@ -1027,6 +1029,24 @@ size_t nearest_point(const std::vector<LinePoint>& L, double x, double y, double
 
 } // namespace
 
+// Our own line edits, by course, in a line editor's file's form (points by index in GT4's main line, GT4's frame).
+// - Grand Canyon: the 10 m hairpin about 3 km in has a rock's corner 2.6 m inside its apex. The cars' noses caught it, and
+//   GT3's drivers, who back up only after a spin or a side or rear hit, pushed against it for minutes (2 cars, 3 laps:
+//   350 s stuck). Its apex 4 m out and 15 km/h slower, the points either side 1.5 and 2 m out: none caught, laps 163-165 s.
+//   (A table fix moving the points without refitting the pieces still caught it; its reverse takes the hairpin cleanly.)
+// - Driving Park Motorland: the pit lane leaves round the last hairpin's outside behind a thin wall, one of the loops GT3's
+//   collision cannot use (drop_islands). The cars ran wide across it, hit the outer wall on the pit surface, and GT3's
+//   rule took them into the pits (tick_pit.cpp: hit on the pit surface), nearly every car every lap. The hairpin 15 and
+//   10 km/h slower: 8 cars, 6 laps, 7 box stops to 1, 198 s spent under 15 km/h to 112. Its reverse: the pit lane's
+//   entry starts at a wall's nose beside the line out of the last bend; a car hit on it turned round into the pit
+//   lane and wandered the run-off. The line there 2 m off the nose: 109 s under 15 km/h to 65, none wandering.
+const std::pair<const char*, const char*> kLineEdits[] = {
+    {"grandcanyon", R"({"points": {"84": {"x": -228.8, "y": -140.8}, "85": {"x": -235.3, "y": -124.6, "speed": -15},
+                       "86": {"x": -225.3, "y": -115.5}}})"},
+    {"kashiwa", R"({"points": {"22": {"x": 167.4, "y": 81.5, "speed": -15}, "23": {"x": 195.7, "y": 34.3, "speed": -10}}})"},
+    {"r_kashiwa", R"({"points": {"25": {"x": -56.97, "y": -49.22}}})"},
+};
+
 void apply_line_edits(const std::string& json_text, CourseLines& cl) {
     if (json_text.empty()) return;
     const json::Value doc = json::Value::parse(json_text);
@@ -1073,6 +1093,8 @@ CourseLines course_lines(Volume& vol, const std::string& name, const std::string
     else fit_lines_to_gt3(name, cl.pass1);
     if (cl.pass2.empty()) cl.pass2 = cl.main;
     else fit_lines_to_gt3(name, cl.pass2);
+    for (const auto& [course, edits] : kLineEdits)
+        if (name == course) apply_line_edits(edits, cl);
     apply_line_edits(line_edits, cl);
     return cl;
 }
@@ -1207,12 +1229,16 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         // there than at 40 m; at 25 m the circuits' cars spun at Suzuka, Fuji, Infineon and Motegi).
         // Hong Kong's wide streets 32 m (8 cars, 8 laps: the field's laps 1.2 s faster than at 25 m, its reverse's 1.9;
         // at 40 m about as fast, with more scrapes reversed). At 40 m the other streets' laps were 0.5-5 s slower and
-        // Citta di Aria's cars crashed three times as long.
+        // Citta di Aria's cars crashed three times as long. Grand Canyon (forward) between its canyon walls 25 m too:
+        // at 40 m its cars cut its 10 m hairpin from 20 m out, nose into the rock inside it (4 cars, 3 laps: 49 s
+        // under 15 km/h, laps 162-166 s; at 25 m 9 s, 160 s). Its reverse and the other dirt and snow courses did worse
+        // at 25 m (more spins and stops), so they keep 40.
         static const std::set<std::string> walled = {"hongkong", "montecarlo", "newyork", "seoul", "assisi"};
         Bytes& s = it->second;
         s[3] = 24, s[15] = 20, s[17] = 3;
         const std::string base = name.rfind("r_", 0) == 0 ? name.substr(2) : name; // (and reversed)
         s[8] = std::max<u8>(s[8], base == "hongkong" ? 32 : walled.count(base) ? 25 : 40);
+        if (name == "grandcanyon") s[8] = 25; // (GT4's own is 30)
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

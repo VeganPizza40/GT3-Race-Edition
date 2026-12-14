@@ -172,8 +172,40 @@ car hit on the pit surface goes into the pit lane (tick_pit.cpp pit_lane), so th
 laps. Its line there is moved 3 m in (fit_lines_to_gt3): none since. Costa di Amalfi Reverse, Citta di Aria Reverse
 and Suzuka West have no stop line on GT4's disc: no stops there. Each layout's tyre wear is in race::course_wear.
 
-   Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
-   would need their surfaces checked).
+## 16. The rest of GT4's courses (converter version 26)
+
+Every GT4 course GT3 does not have is now listed. Left out: the courses GT3 has its own of (Trial Mountain, Deep
+Forest, Grand Valley Speedway, Laguna Seca, Midfield, Apricot Hill, Special Stage Route 5, Tokyo R246, Seattle, Swiss
+Alps, Tahiti Maze, the Test Course; Cote d'Azur was already in), the Sarthe 24-hour layouts (`sarthe24`,
+`sarthe_old24`: the same road and lines as Sarthe I and II), the Las Vegas drag strip (no lap), and the license,
+gymkhana, slalom and photo-spot courses.
+
+- **Circuits**: Nurburgring Nordschleife, Circuit de la Sarthe and its no-chicanes layout (`sarthe_old`, under the same
+  track), High Speed Ring, Grand Valley East Section, El Capitan, Clubman Stage Route 5, Driving Park Beginner Course and
+  Motorland, each with its reverse where GT4 has one.
+- **Dirt and snow**: Grand Canyon, Cathedral Rocks Trail I and II (one track), George V Paris, Ice Arena and Chamonix,
+  with their reverses. Their definitions say `surface = dirt` (`CourseEntry::dirt`), so the race is GT3's dirt race:
+  dirt tyres, the dirt drivers, no tyre wear. GT3 has no snow: Ice Arena and Chamonix race on GT3's dirt.
+
+Raced headless (2 cars, 3 laps; Nordschleife and Sarthe 2), and the tarmac courses with 8 cars over 8 laps (4 on the
+long two), which also measured their tyre wear for race::course_wear (Sarthe 0.43-0.49 a metre of Trial Mountain's,
+Motorland 1.72). Fixed on the way:
+
+- **Grand Canyon**: a rock's corner 2.6 m inside its 10 m hairpin about 3 km in. The cars cut the hairpin from 20 m out
+  and pushed their noses against the corner for minutes (GT3's drivers back up only after a spin or a side or rear
+  hit). Our own line edit there (`kLineEdits`: the apex 4 m out, 15 km/h slower) and a 25 m look-ahead (the walled
+  street courses'; GT4's own is 30, ours elsewhere 40): laps 160 s, none stuck. Its reverse and the other dirt and snow
+  courses keep 40 m: at 25 m they spun and stopped more.
+- **Motorland**: the pit lane leaves round the last hairpin's outside behind a thin wall, one of the loops GT3's
+  collision cannot use. The cars ran wide across it, hit the outer wall on the pit surface and were taken into the
+  pits (tick_pit.cpp), nearly every car every lap. That hairpin 15 and 10 km/h slower (8 cars, 6 laps: box stops 7 to
+  1). Its reverse: the line 2 m off the pit entry wall's nose (time under 15 km/h 109 s to 65).
+- **Nordschleife**: the right passing line 2 m further from the nose of the pit lane's wall near the lap's end, where
+  overtaking cars hit it (8 cars, 4 laps: time under 15 km/h 82 s to 23).
+
+Still: Motorland is tight, and an 8-car field spins in traffic at its fast left and into its tight right: about 2 s a
+car a lap spent under 15 km/h (Tsukuba, Autumn Ring and Autumn Ring Mini with the same field: 0-4 s in all). Slower
+corners there, or a 25 or 30 m look-ahead, did no better.
 
 ## What carries over, and what does not
 

@@ -29,12 +29,14 @@ const std::pair<const char*, const char*> kTrackOf[] = {
     {"smtnorth", "smokey"},      {"smtsouth", "smokey"},       {"suzuka_east", "suzuka"},  {"suzuka_west", "suzuka"},
     {"motegi_east", "motegi"},   {"motegi_west", "motegi"},    {"oval", "motegi"},         {"new_fisco_gt", "new_fisco"},
     {"fisco_old", "fisco"},      {"infineon_nascar", "infineon"}, {"tsukuba_wet", "tsukuba"}, {"mini", "autumn"},
+    {"sarthe_old", "sarthe"},    {"yosemite_dirt_short", "yosemite_dirt"},
 };
 
 // A track's name where its main layout's is not it.
 const std::pair<const char*, const char*> kTrackName[] = {
     {"tahiti", "Tahiti Road"}, {"smokey", "Smokey Mountain"}, {"motegi", "Twin Ring Motegi"},
     {"infineon", "Infineon Raceway"}, {"fisco", "Fuji Speedway 80's & 90's"},
+    {"yosemite_dirt", "Cathedral Rocks Trail"},
 };
 
 } // namespace

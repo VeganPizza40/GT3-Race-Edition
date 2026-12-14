@@ -57,6 +57,35 @@ const std::vector<CourseEntry>& course_list() {
         {"fisco_old", "fisco_old_gt4", "Fuji Speedway 80's"},
         {"infineon_nascar", "infineon_nascar_gt4", "Infineon Raceway Stock Car Course"},
         {"tsukuba_wet", "tsukuba_wet_gt4", "Tsukuba Circuit Wet"},
+        // GT4's other circuits (none of them in GT3).
+        {"nurburgring", "nurburgring_gt4", "Nurburgring Nordschleife"},
+        {"sarthe", "sarthe_gt4", "Circuit de la Sarthe"},
+        {"sarthe_old", "sarthe_old_gt4", "Circuit de la Sarthe (no chicanes)", "sarthe"},
+        {"highspeedring", "highspeedring_gt4", "High Speed Ring"},
+        {"r_highspeedring", "r_highspeedring_gt4", "High Speed Ring Reverse", "highspeedring"},
+        {"grandvalley_east", "grandvalley_east_gt4", "Grand Valley East Section"},
+        {"r_grandvalley_east", "r_grandvalley_east_gt4", "Grand Valley East Section Reverse", "grandvalley_east"},
+        {"yosemite", "yosemite_gt4", "El Capitan"},
+        {"r_yosemite", "r_yosemite_gt4", "El Capitan Reverse", "yosemite"},
+        {"route5_club", "route5_club_gt4", "Clubman Stage Route 5"},
+        {"r_route5_club", "r_route5_club_gt4", "Clubman Stage Route 5 Reverse", "route5_club"},
+        {"20r60r", "20r60r_gt4", "Driving Park Beginner Course"},
+        {"r_20r60r", "r_20r60r_gt4", "Driving Park Beginner Course Reverse", "20r60r"},
+        {"kashiwa", "kashiwa_gt4", "Driving Park Motorland"},
+        {"r_kashiwa", "r_kashiwa_gt4", "Driving Park Motorland Reverse", "kashiwa"},
+        // GT4's dirt and snow courses: GT3's dirt physics (GT3 has no snow).
+        {"grandcanyon", "grandcanyon_gt4", "Grand Canyon", nullptr, true},
+        {"r_grandcanyon", "r_grandcanyon_gt4", "Grand Canyon Reverse", "grandcanyon", true},
+        {"yosemite_dirt", "yosemite_dirt_gt4", "Cathedral Rocks Trail I", nullptr, true},
+        {"r_yosemite_dirt", "r_yosemite_dirt_gt4", "Cathedral Rocks Trail I Reverse", "yosemite_dirt", true},
+        {"yosemite_dirt_short", "yosemite_dirt_short_gt4", "Cathedral Rocks Trail II", nullptr, true},
+        {"r_yosemite_dirt_short", "r_yosemite_dirt_short_gt4", "Cathedral Rocks Trail II Reverse", "yosemite_dirt_short", true},
+        {"paris_rally", "paris_rally_gt4", "George V Paris", nullptr, true},
+        {"r_paris_rally", "r_paris_rally_gt4", "George V Paris Reverse", "paris_rally", true},
+        {"icerace", "icerace_gt4", "Ice Arena", nullptr, true},
+        {"r_icerace", "r_icerace_gt4", "Ice Arena Reverse", "icerace", true},
+        {"nursnow", "nursnow_gt4", "Chamonix", nullptr, true},
+        {"r_nursnow", "r_nursnow_gt4", "Chamonix Reverse", "nursnow", true},
     };
     return list;
 }
@@ -294,7 +323,7 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
         SDL_CreateDirectory((cache_dir + "/courses").c_str());
         for (const CourseEntry& e : course_list()) {
             const std::string ini = cache_dir + "/courses/" + e.label + ".ini";
-            const std::string text = std::string("[course]\nname = ") + e.name + "\nsurface = tarmac\n" + course_pictures(e, disc_path, cache_dir);
+            const std::string text = std::string("[course]\nname = ") + e.name + "\nsurface = " + (e.dirt ? "dirt" : "tarmac") + "\n" + course_pictures(e, disc_path, cache_dir);
             if (text_of(read_host_file(ini)) != text && !write_host_file(ini, ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size())))
                 continue;
             // a course made before is raced even while the disc is away

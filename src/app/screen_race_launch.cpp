@@ -77,6 +77,7 @@ DebugPreset parse_preset(const std::string& s) {
         else if (k == "car2") p.car2 = v;
         else if (k == "qm") p.qm = v;
         else if (k == "tstrat") p.tstrat = std::atoi(v.c_str());
+        else if (k == "prow") p.prow = std::atoi(v.c_str());
         else if (k == "asm") p.asm_on = std::atoi(v.c_str());
         else if (k == "tcs") p.tcs_on = std::atoi(v.c_str());
         else if (k == "ropts") p.pause = true, p.ropts = std::atoi(v.c_str());

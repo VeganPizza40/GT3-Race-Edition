@@ -482,7 +482,7 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
             return;
         }
         panel_ = Panel::Settings;
-        panel_sel_ = 0;
+        panel_sel_ = std::max(0, preset_.prow); // (tests: prow)
         if (sport_menus() && !backdrop_ && !preview_) start_menu_backdrop(prerace_); // (Gran Turismo 3: Sport: the race behind it)
         break;
     case QmAction::NextSession:

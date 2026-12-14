@@ -339,7 +339,9 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
 
     // The card at the right.
     const float bx = X0 + W0 + 28, bw = v.w - 44 - bx;
-    const float card_h = std::max(y + kHelp - top0, 300.0f);
+    const SetKey key = settings && panel_sel_ < int(keys.size()) ? keys[size_t(panel_sel_)] : SetKey::Trans;
+    const bool aid = key == SetKey::Asm || key == SetKey::Tcs;
+    const float card_h = std::max(y + kHelp - top0, aid ? 600.0f : 300.0f);
     ui.fill(v.x(bx), v.y(top0), v.s(bw), v.s(card_h), Color{18, 14, 15, 196});
     auto titles = [&](const std::string& cap, const std::string& big, const std::string& note) {
         ui.text_face(FontFace::Wide, v.s(11), v.x(bx + 30), v.y(top0 + 40), upper(cap), kFaint);
@@ -348,7 +350,49 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
         label(ui, v.x(bx + 30), v.y(top0 + 92), big, bs);
         ui.text_face(FontFace::Body, v.s(17), v.x(bx + 30), v.y(top0 + 124), note, kDim);
     };
-    const SetKey key = settings && panel_sel_ < int(keys.size()) ? keys[size_t(panel_sel_)] : SetKey::Trans;
+    if (aid) { // what the aid does, and ON against OFF (the one set lit)
+        const bool is_asm = key == SetKey::Asm, on_now = is_asm ? player_asm() : player_tcs();
+        titles("Driving aid", lab + ": " + rows[size_t(panel_sel_)].value,
+               is_asm ? "Active Stability Management" : "Traction Control System");
+        static const char* const kAsm[] = {
+            "Watches how the car turns against how you steer. When the car starts to slide wide",
+            "(understeer) or swing its tail out (oversteer), it brakes single wheels and trims the",
+            "throttle to bring the car back in line."};
+        static const char* const kTcs[] = {
+            "Watches the driven wheels against the car's speed. When they start to spin under",
+            "power, out of slow corners or on a wet or dirt surface, it cuts the engine's power",
+            "until they grip again."};
+        ui.text_face(FontFace::Wide, v.s(11), v.x(bx + 30), v.y(top0 + 178), "WHAT IT DOES", kFaint);
+        for (int i = 0; i < 3; ++i)
+            ui.text_face(FontFace::Body, v.s(19), v.x(bx + 30), v.y(top0 + 212 + float(i) * 28), is_asm ? kAsm[i] : kTcs[i], kCream);
+        struct Side {
+            const char* head;
+            const char* lines[3];
+        };
+        const Side sides[2] = {
+            {"ON", {is_asm ? "The car's own ASM, at the level" : "The car's own TCS, at the level",
+                    is_asm ? "set on its settings page." : "set on its settings page.",
+                    is_asm ? "Steadier, easier to catch a slide." : "Clean starts and exits."}},
+            {"OFF", {is_asm ? "No stability help: the car goes" : "No traction help: full power",
+                     is_asm ? "where its grip and your hands" : "whenever you ask for it, so the",
+                     is_asm ? "take it. Quicker if you're precise." : "wheels can spin and step out."}}};
+        const float sy = top0 + 330, sw = (bw - 60 - 20) / 2, sh = 170;
+        for (int s = 0; s < 2; ++s) {
+            const bool lit = (s == 0) == on_now;
+            const float sx = bx + 30 + float(s) * (sw + 20);
+            ui.fill(v.x(sx), v.y(sy), v.s(sw), v.s(sh), lit ? Color{255, 204, 0, 36} : Color{255, 255, 255, 8});
+            if (lit) ui.fill(v.x(sx), v.y(sy), v.s(3), v.s(sh), kYellow);
+            Style hs;
+            hs.em = v.s(26), hs.color = lit ? kCream : kDim;
+            label(ui, v.x(sx + 20), v.y(sy + 42), sides[s].head, hs);
+            if (lit) ui.text_face(FontFace::Wide, v.s(10), v.x(sx + 20 + text_w(hs, sides[s].head) / v.k + 14), v.y(sy + 38), "SET", kYellow);
+            for (int i = 0; i < 3; ++i)
+                ui.text_face(FontFace::Body, v.s(18), v.x(sx + 20), v.y(sy + 82 + float(i) * 28), sides[s].lines[i], lit ? kCream : kDim);
+        }
+        ui.text_face(FontFace::Body, v.s(16), v.x(bx + 30), v.y(sy + sh + 40),
+                     "Only your car: the CPU cars keep theirs. Lights on the HUD show which aids are on.", kDim);
+        return;
+    }
     if (!settings || key == SetKey::Trans || player_tire_sets_.empty()) {
         titles(settings ? "Your car for this race" : "How the race looks and sounds", lab + ": " + rows[size_t(panel_sel_)].value, help);
         return;

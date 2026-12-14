@@ -173,6 +173,7 @@ struct DebugPreset {
     bool demo = false;       // start the demonstration (licence: the disc's demo run)
     std::string qm;          // quick menu: choose this item when it opens ("option", "record", "data_logger", ...)
     int ropts = -1;          // replays (screenshots): open REPLAY OPTIONS with the cursor on this row
+    int prow = -1;               // (tests) the row a SETTING / OPTION panel opens on
     int asm_on = -1, tcs_on = -1; // (tests) the SETTINGS' ASM / TCS (0 off, 1 on)
     int tstrat = -1;         // free tires (tests): SETTINGS' Recommended pit strategy (0 .. 3, set_tire_strategy)
     int rmode = -1;          // replays (screenshots): this view mode (not stored)

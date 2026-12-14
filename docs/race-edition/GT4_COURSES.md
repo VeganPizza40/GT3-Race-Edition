@@ -135,6 +135,10 @@ disc ships: every course is built on the player's machine from their own discs.
    km/h slower there, a 30 or 40 m look, a later or smaller bonus: no better). Tried and left out: GT3's bonus taken
    off again in arcs under 15 m (Hong Kong's hairpin worse, Aria no better). Surfaces are not a cause (GT4's numbers
    are GT3's). Harness: a lap script racing one car (scratch, not in the repo).
+   Hong Kong (both ways) looks 32 m ahead (converter 21): its streets are wide, and the field's laps were 1.2 s faster
+   than at 25 m (its reverse 1.9 s), with no more incidents. At 40 m the other street courses were 0.5-5 s a lap
+   slower, and Citta di Aria's cars spent three times as long crashed. Its last turn's exit (converter 20): the apex
+   10 km/h slower and the exit 3 m wider, 0.5 s faster through it (fit_lines_to_gt3).
 14. **Pit lanes (converter version 19).** GT4's drivers' file has GT3's pit lines with GT3's meaning (docs/behaviour/ai.md
    §2.1, §13): line 3 a lap through the pit lane, line 4 the stop line (12-13 points: the entries, the boxes, the exits;
    its box points lie exactly on GT4's pit places). They are now file lines 2 and 3 (each with its own brake

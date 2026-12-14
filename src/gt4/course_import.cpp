@@ -535,6 +535,7 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     static const Fix fixes[] = {
         {"assisi", 599.6, -293.4, 1.5, -10},
         {"hongkong", 309.6, 176.7, 0.0, -15}, // the hairpin after the long straight (13.6 m apex)
+        {"r_mini", 48.6, 252.9, -3.0, 0},     // onto the straight 3 m in from the pit wall's end (cars hit it, then pitted)
     };
     const size_t n = L.size();
     for (const Fix& f : fixes) {
@@ -1033,7 +1034,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return sum;
     };
     const bool one_right = side(L1) > side(L2);
-    if (name == "hongkong") in.grid_rows = 9, in.grid_cars = 24, in.grid_wide = 2; // (RoadInput::grid_rows)
+    if (name == "hongkong" || name == "r_hongkong") in.grid_rows = 9, in.grid_cars = 24, in.grid_wide = 2; // (RoadInput::grid_rows)
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 
     // The scenery, each part in the slot GT3 draws it from: the race view's (and what is drawn after the cars) in
@@ -1107,7 +1108,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         static const std::set<std::string> walled = {"hongkong", "montecarlo", "newyork", "seoul", "assisi"};
         Bytes& s = it->second;
         s[3] = 24, s[15] = 20, s[17] = 3;
-        s[8] = std::max<u8>(s[8], walled.count(name) ? 25 : 40);
+        s[8] = std::max<u8>(s[8], walled.count(name.rfind("r_", 0) == 0 ? name.substr(2) : name) ? 25 : 40); // (and reversed)
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

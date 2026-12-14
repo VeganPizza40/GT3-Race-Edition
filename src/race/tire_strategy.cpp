@@ -103,6 +103,11 @@ constexpr std::pair<const char*, float> kCourseWear[] = {
     {"fisco_gt4", 0.67f}, {"motegi_gt4", 0.63f}, {"infineon_gt4", 1.22f}, {"autumn_gt4", 1.08f},
     {"hongkong_gt4", 0.66f}, {"newyork_gt4", 0.54f}, {"seoul_gt4", 0.44f}, {"paris_tarmac_gt4", 0.90f},
     {"montecarlo_gt4", 0.85f}, {"capri_gt4", 0.88f}, {"assisi_gt4", 0.99f},
+    {"r_hongkong_gt4", 0.68f}, {"r_newyork_gt4", 0.49f}, {"r_seoul_gt4", 0.55f}, {"r_paris_tarmac_gt4", 0.79f},
+    {"r_capri_gt4", 0.91f}, {"r_assisi_gt4", 0.83f}, {"r_autumn_gt4", 1.18f}, {"mini_gt4", 1.07f}, {"r_mini_gt4", 1.18f},
+    {"suzuka_east_gt4", 1.06f}, {"suzuka_west_gt4", 0.80f}, {"motegi_east_gt4", 0.71f}, {"motegi_west_gt4", 0.61f},
+    {"oval_gt4", 1.28f}, {"new_fisco_gt_gt4", 0.61f}, {"fisco_old_gt4", 0.80f}, {"infineon_nascar_gt4", 1.22f},
+    {"tsukuba_wet_gt4", 1.20f},
 };
 
 const StageTuning* stage_tuning(int stage) {

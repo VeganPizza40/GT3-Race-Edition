@@ -37,6 +37,25 @@ const std::vector<CourseEntry>& course_list() {
         {"montecarlo", "montecarlo_gt4", "Cote d'Azur"},
         {"capri", "capri_gt4", "Costa di Amalfi"},
         {"assisi", "assisi_gt4", "Citta di Aria"},
+        // Other layouts of the courses above: the same scenery, GT4's own road and driving lines for each.
+        {"r_hongkong", "r_hongkong_gt4", "Hong Kong Reverse", "hongkong"},
+        {"r_newyork", "r_newyork_gt4", "New York Reverse", "newyork"},
+        {"r_seoul", "r_seoul_gt4", "Seoul Central Reverse", "seoul"},
+        {"r_paris_tarmac", "r_paris_tarmac_gt4", "Opera Paris Reverse", "paris_tarmac"},
+        {"r_capri", "r_capri_gt4", "Costa di Amalfi Reverse", "capri"},
+        {"r_assisi", "r_assisi_gt4", "Citta di Aria Reverse", "assisi"},
+        {"r_autumn", "r_autumn_gt4", "Autumn Ring Reverse", "autumn"},
+        {"mini", "mini_gt4", "Autumn Ring Mini"},
+        {"r_mini", "r_mini_gt4", "Autumn Ring Mini Reverse", "mini"},
+        {"suzuka_east", "suzuka_east_gt4", "Suzuka Circuit East Course"},
+        {"suzuka_west", "suzuka_west_gt4", "Suzuka Circuit West Course"},
+        {"motegi_east", "motegi_east_gt4", "Twin Ring Motegi East Short Course"},
+        {"motegi_west", "motegi_west_gt4", "Twin Ring Motegi West Short Course"},
+        {"oval", "oval_gt4", "Twin Ring Motegi Super Speedway"},
+        {"new_fisco_gt", "new_fisco_gt_gt4", "Fuji Speedway 2005 GT"},
+        {"fisco_old", "fisco_old_gt4", "Fuji Speedway 80's"},
+        {"infineon_nascar", "infineon_nascar_gt4", "Infineon Raceway Stock Car Course"},
+        {"tsukuba_wet", "tsukuba_wet_gt4", "Tsukuba Circuit Wet"},
     };
     return list;
 }
@@ -173,7 +192,9 @@ std::string course_pictures(const CourseEntry& e, const std::string& disc_path, 
             try {
                 std::lock_guard lock(g_mutex);
                 gt4r::Disc& d = open_disc(disc_path);
-                const Bytes png = game_check(d).empty() ? picture_png(d.volume(), std::string("piece/") + p.folder + "/" + e.crs + ".img", p.aspect) : Bytes();
+                Bytes png = game_check(d).empty() ? picture_png(d.volume(), std::string("piece/") + p.folder + "/" + e.crs + ".img", p.aspect) : Bytes();
+                if (png.empty() && e.art && game_check(d).empty())
+                    png = picture_png(d.volume(), std::string("piece/") + p.folder + "/" + e.art + ".img", p.aspect);
                 SDL_CreateDirectory(dir.c_str());
                 if (!png.empty() && !write_host_file(host, png)) LOG_WARN("GT4 courses: cannot write %s", host.c_str());
             } catch (const std::exception& ex) {
@@ -209,6 +230,7 @@ bool course_movie(const std::string& label, const std::string& disc_path,
         return false;
     }
     const Volume::Entry* v = d->volume().find(std::string("mpeg/main/") + e->crs + ".pss");
+    if (!v && e->art) v = d->volume().find(std::string("mpeg/main/") + e->art + ".pss");
     if (!v || v->compressed) return false;
     const Volume::Entry entry_copy = *v;
     size = entry_copy.size;

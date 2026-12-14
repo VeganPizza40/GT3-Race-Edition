@@ -25,6 +25,7 @@ struct CourseEntry {
     const char* crs;   // GT4's course file (crs/<crs>)
     const char* label; // the GT3 course label
     const char* name;  // the menus' name
+    const char* art = nullptr; // the GT4 course whose map and video stand in for a layout without its own (a reverse's)
 };
 // The GT4 courses the game offers (each one raced and its AI checked before it is listed).
 const std::vector<CourseEntry>& course_list();

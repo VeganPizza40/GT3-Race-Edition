@@ -152,6 +152,22 @@ disc ships: every course is built on the player's machine from their own discs.
      (race::course_wear, measured for every tarmac course: eight GT500 cars, Controlled tyres, Proportionate, laps 1-6).
      Realistic and Proportionate scale each set's wear by it, so a set lasts its planned distance everywhere.
    After (20 laps, 8 cars, Controlled tyres off): Hong Kong 3 cars stop, New York 5, Seoul 5.
+## 15. Other layouts of the converted courses
+
+The courses above with GT4's other layouts: the same scenery, each layout's own road, walls, driving lines and pit lines
+(gt4::course_list; a reverse layout has no map picture or video of its own on the disc: CourseEntry::art names the
+forward course's). Hong Kong, New York, Seoul Central, Opera Paris, Costa di Amalfi, Citta di Aria and Autumn Ring
+Reverse; Autumn Ring Mini and its reverse; Suzuka East and West; Twin Ring Motegi East and West Short Courses and the
+Super Speedway; Fuji Speedway 2005 GT; Fuji Speedway 80's; Infineon's Stock Car Course; Tsukuba Wet (GT4's wet flag on
+every road triangle: the cars lap 10 % slower). The walled street courses' 25 m look-ahead (section 13) holds for their
+reverses, and Hong Kong's grid for its reverse.
+
+Raced (8 cars, 12 laps): no car stopped for more than a few seconds before its finish on any, but Autumn Ring Mini
+Reverse, where the pit wall's end faces the cars out of the last corner, 2 m outside the line: cars hit it, and a
+car hit on the pit surface goes into the pit lane (tick_pit.cpp pit_lane), so they pitted on fresh tyres every few
+laps. Its line there is moved 3 m in (fit_lines_to_gt3): none since. Costa di Amalfi Reverse, Citta di Aria Reverse
+and Suzuka West have no stop line on GT4's disc: no stops there. Each layout's tyre wear is in race::course_wear.
+
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

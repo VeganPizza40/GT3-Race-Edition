@@ -1111,10 +1111,14 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         // the hairpins. Between walls a long look-ahead cuts the corners (Aria's cars hit the building in its S every
         // lap), as GT3's Cote d'Azur's 32 m says: the walled street courses look 25 m ahead at most (laps 1-4 % faster
         // there than at 40 m; at 25 m the circuits' cars spun at Suzuka, Fuji, Infineon and Motegi).
+        // Hong Kong's wide streets 32 m (8 cars, 8 laps: the field's laps 1.2 s faster than at 25 m, its reverse's 1.9;
+        // at 40 m about as fast, with more scrapes reversed). At 40 m the other streets' laps were 0.5-5 s slower and
+        // Citta di Aria's cars crashed three times as long.
         static const std::set<std::string> walled = {"hongkong", "montecarlo", "newyork", "seoul", "assisi"};
         Bytes& s = it->second;
         s[3] = 24, s[15] = 20, s[17] = 3;
-        s[8] = std::max<u8>(s[8], walled.count(name.rfind("r_", 0) == 0 ? name.substr(2) : name) ? 25 : 40); // (and reversed)
+        const std::string base = name.rfind("r_", 0) == 0 ? name.substr(2) : name; // (and reversed)
+        s[8] = std::max<u8>(s[8], base == "hongkong" ? 32 : walled.count(base) ? 25 : 40);
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

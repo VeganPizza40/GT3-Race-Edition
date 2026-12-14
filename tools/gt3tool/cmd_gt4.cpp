@@ -200,7 +200,30 @@ int gt4_file(Disc&, const Args& a) {
     return save(a[2], disc->volume().read(*e)) ? 0 : 1;
 }
 
+// gt4-lines: the drivers' lines as the converter makes them (with a line editor's changes), as JSON: each point
+// [kind, x, y, radius, heading, speed, brake] in GT4's line frame.
+int gt4_lines(Disc&, const Args& a) {
+    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    std::string edits;
+    if (a.size() > 2)
+        if (const std::optional<Bytes> f = read_host_file(a[2])) edits.assign(f->begin(), f->end());
+    const gt3r::gt4::CourseLines cl = gt3r::gt4::course_lines(disc->volume(), a[1], edits);
+    auto out = [](const char* name, const std::vector<gt3r::gt4::LinePoint>& L, bool last) {
+        std::printf("\"%s\":[", name);
+        for (size_t i = 0; i < L.size(); ++i)
+            std::printf("%s[%d,%.4f,%.4f,%.4f,%.6f,%d,%d]", i ? "," : "", L[i].kind, L[i].x, L[i].y, L[i].r, L[i].h, L[i].speed, L[i].brake);
+        std::printf("]%s", last ? "" : ",");
+    };
+    std::printf("{");
+    out("main", cl.main, false), out("pass1", cl.pass1, false), out("pass2", cl.pass2, true);
+    std::printf("}\n");
+    return 0;
+}
+
 } // namespace
+
+GT3TOOL_COMMAND(gt4_lines, "gt4-lines", "<gt4 disc> <course> [edits.json]",
+                "a Gran Turismo 4 course's drivers' lines as the converter makes them, as JSON", 2, gt4_lines);
 
 GT3TOOL_COMMAND(gt4_file, "gt4-file", "<gt4 disc> <vol path> <out>", "a file of the Gran Turismo 4 disc's volume", 3, gt4_file);
 

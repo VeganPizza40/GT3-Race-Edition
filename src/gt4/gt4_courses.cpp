@@ -155,7 +155,9 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
     const std::string out = cache_dir + "/files/" + label, key_path = out + ".key";
     char want[64];
     std::snprintf(want, sizeof want, "converter %d\n", kConverterVersion);
-    const std::string key = want + std::string("disc ") + disc_path + "\n";
+    // (a line editor's changes: tools' Hong Kong line page; their text is part of the key, so a change makes it again)
+    const std::string edits = text_of(read_host_file(cache_dir + "/line_edits/" + label + ".json"));
+    const std::string key = want + std::string("disc ") + disc_path + "\n" + (edits.empty() ? "" : "edits " + edits + "\n");
     std::lock_guard lock(g_mutex);
     if (host_path_exists(out) && text_of(read_host_file(key_path)) == key) return out;
     try {
@@ -171,6 +173,8 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
         const Bytes donor_bytes = gt3->read(*donor);
         ImportOptions opt;
         opt.course_id = 0x5BA40001 + u32(e - course_list().data());
+        opt.line_edits = edits;
+        if (!edits.empty()) LOG_INFO("GT4 course %s: with the line edits in line_edits/%s.json", label.c_str(), label.c_str());
         ImportStats st;
         const Bytes file = import_course(d.volume(), e->crs, donor_bytes, opt, &st);
         SDL_CreateDirectory((cache_dir + "/files").c_str());

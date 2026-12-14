@@ -29,6 +29,7 @@ struct ImportOptions {
     u32 course_id = 0x5BA40001; // the road section's course number
     bool scenery = true;        // build slot 1's .glb (the slow part); off: slot 1 left empty (tests)
     std::string stamp;          // the drivers' file's build line ("build mm/dd/yy hh:mm:ss\n"); empty: now
+    std::string line_edits;     // a line editor's changes to the main line (JSON, apply_line_edits); empty: none
 };
 
 struct ImportStats {
@@ -101,5 +102,20 @@ RoadOutput build_road(const RoadInput& in, const std::vector<LinePoint>& main_li
 
 // A course file's sections by slot (GT3: 48 slots).
 std::vector<std::pair<int, Bytes>> course_sections(ByteSpan file);
+
+// The drivers' lines as the converter makes them: GT4's main line (6) and its two passing lines (1, 2; the main line's
+// copy where a course has none), fitted to GT3's drivers and with `line_edits` applied.
+struct CourseLines {
+    std::vector<LinePoint> main, pass1, pass2;
+};
+CourseLines course_lines(Volume& gt4, const std::string& name, const std::string& line_edits = {});
+
+// A line editor's changes (tools: the Hong Kong line page), in GT4's line frame, by the main line's point index:
+//   {"points": {"52": {"x": -192.7, "y": 702.6, "speed": -10, "brake": 20}, ...}}
+// "x"/"y" move the point (the piece before it keeps its start heading and bends to meet it, the piece after starts on the
+// heading that one ends on; the passing lines' nearest point within 6 m moves by as much); "speed" (km/h, -127..127) and
+// "brake" (%, -128..127) replace the point's adjustments (the passing lines' nearest point takes the speed too).
+// Throws FormatError on malformed JSON.
+void apply_line_edits(const std::string& json_text, CourseLines& lines);
 
 } // namespace gt3r::gt4

@@ -8,6 +8,7 @@
 #include "disc/volume.h"
 #include "formats/model/coplanar_overlays.h"
 #include "formats/model/gtm1.h"
+#include "formats/json.h"
 #include "formats/model/gltf_export.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
@@ -977,6 +978,105 @@ int mark_overlays(scene::Model& m) {
     return n;
 }
 
+// --- The drivers' lines, and a line editor's changes ------------------------------------------------------------------
+
+namespace {
+
+// The piece from L[i] (its heading kept) bent to end on L[i + 1]: an arc of the radius that meets it (a straight when it
+// lies on the heading); returns the heading it ends on.
+double refit_piece(std::vector<LinePoint>& L, size_t i) {
+    LinePoint& p = L[i];
+    const LinePoint& q = L[(i + 1) % L.size()];
+    const double cx = q.x - p.x, cy = q.y - p.y, c2 = cx * cx + cy * cy;
+    const double nx = std::cos(p.h), ny = std::sin(p.h); // (the centre lies at p - n r; the travel direction (-ny, nx))
+    const double cn = cx * nx + cy * ny;
+    if (c2 < 1e-6) return p.h;
+    if (std::fabs(cn) < 1e-3 * std::sqrt(c2)) { // on the heading
+        p.kind = 0, p.r = 0;
+        return p.h;
+    }
+    const double r = -c2 / (2 * cn);
+    p.kind = 1, p.r = r;
+    // n at the end: (C + n r) / r; the heading turns the way the radius's sign says (dh/ds = 1 / r)
+    const double ex = (cx + nx * r) / r, ey = (cy + ny * r) / r;
+    double d = std::atan2(nx * ey - ny * ex, nx * ex + ny * ey);
+    if (r > 0 && d < 0) d += 2 * kPi;
+    if (r < 0 && d > 0) d -= 2 * kPi;
+    return p.h + d;
+}
+
+// `h` on the same turn as `near` (headings a whole turn apart are one).
+double same_turn(double h, double near) { return near + std::remainder(h - near, 2 * kPi); }
+
+// Moves L[j] to (x, y) and bends the pieces either side to it.
+void move_point(std::vector<LinePoint>& L, size_t j, double x, double y) {
+    const size_t n = L.size();
+    if (std::hypot(L[j].x - x, L[j].y - y) < 0.01) return; // (not moved: GT4's pieces kept as they are)
+    L[j].x = x, L[j].y = y;
+    L[j].h = same_turn(refit_piece(L, (j + n - 1) % n), L[j].h);
+    refit_piece(L, j);
+}
+
+size_t nearest_point(const std::vector<LinePoint>& L, double x, double y, double within) {
+    size_t best = L.size();
+    double bd = within;
+    for (size_t i = 0; i < L.size(); ++i)
+        if (const double d = std::hypot(L[i].x - x, L[i].y - y); d < bd) bd = d, best = i;
+    return best;
+}
+
+} // namespace
+
+void apply_line_edits(const std::string& json_text, CourseLines& cl) {
+    if (json_text.empty()) return;
+    const json::Value doc = json::Value::parse(json_text);
+    std::vector<LinePoint>& L = cl.main;
+    for (const auto& [key, e] : doc["points"].members()) {
+        const int i = std::atoi(key.c_str());
+        if (i < 0 || size_t(i) >= L.size()) continue;
+        const double ox = L[size_t(i)].x, oy = L[size_t(i)].y;
+        std::vector<std::pair<std::vector<LinePoint>*, size_t>> pass;
+        for (std::vector<LinePoint>* P : {&cl.pass1, &cl.pass2})
+            if (const size_t k = nearest_point(*P, ox, oy, 6.0); k < P->size()) pass.push_back({P, k});
+        if (e.has("x") && e.has("y")) {
+            const double x = e["x"].number(ox), y = e["y"].number(oy);
+            move_point(L, size_t(i), x, y);
+            for (auto& [P, k] : pass) move_point(*P, k, (*P)[k].x + x - ox, (*P)[k].y + y - oy);
+        }
+        if (e.has("speed")) {
+            const int s = std::clamp(e["speed"].integer(), -127, 127);
+            L[size_t(i)].speed = s;
+            for (auto& [P, k] : pass) (*P)[k].speed = s;
+        }
+        if (e.has("brake")) L[size_t(i)].brake = std::clamp(e["brake"].integer(), -128, 127);
+    }
+}
+
+CourseLines course_lines(Volume& vol, const std::string& name, const std::string& line_edits) {
+    namespace gc = gt4r::course;
+    const Volume::Entry* ad = vol.find("crs/" + name + ".ad");
+    if (!ad) throw FormatError("GT4 disc: no course crs/" + name);
+    const gc::AiData ai = gc::AiData::parse(vol.read(*ad));
+    auto line = [&](int n) {
+        std::vector<LinePoint> L;
+        for (const gc::AiLinePoint& p : ai.lines[size_t(n)])
+            // (A speed adjustment of -128 marks a point GT4's drivers pass over when they plan their speed: no
+            // adjustment here. Copied as it is, it read as 128 km/h slower: the cars crawled at 20 km/h into the
+            // corner, at Fuji, Motegi, Suzuka and Hong Kong.)
+            L.push_back({p.kind, p.x, p.y, p.radius, p.heading, s8(p.speed_adjust == -128 ? 0 : p.speed_adjust), p.brake_adjust});
+        return L;
+    };
+    CourseLines cl{line(6), line(1), line(2)};
+    if (cl.main.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
+    fit_lines_to_gt3(name, cl.main);
+    if (cl.pass1.empty()) cl.pass1 = cl.main;
+    else fit_lines_to_gt3(name, cl.pass1);
+    if (cl.pass2.empty()) cl.pass2 = cl.main;
+    else fit_lines_to_gt3(name, cl.pass2);
+    apply_line_edits(line_edits, cl);
+    return cl;
+}
+
 // --- The whole course ----------------------------------------------------------------------------------------------
 
 Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
@@ -1009,15 +1109,9 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             L.push_back({p.kind, p.x, p.y, p.radius, p.heading, s8(p.speed_adjust == -128 ? 0 : p.speed_adjust), p.brake_adjust});
         return L;
     };
-    std::vector<LinePoint> L6 = line(6);
-    std::vector<LinePoint> L1 = line(1), L2 = line(2);
     in.pit_lane = line(3), in.stop_line = line(4);
-    if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
-    fit_lines_to_gt3(name, L6);
-    if (L1.empty()) L1 = L6;
-    else fit_lines_to_gt3(name, L1);
-    if (L2.empty()) L2 = L6;
-    else fit_lines_to_gt3(name, L2);
+    CourseLines cl = course_lines(vol, name, opt.line_edits);
+    std::vector<LinePoint> L6 = std::move(cl.main), L1 = std::move(cl.pass1), L2 = std::move(cl.pass2);
     // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by the side most of their points lie
     // on (a mean let a few far points decide: Fuji 2005's line 2, left at 46 of its points, read as right; the two
     // cars side by side each steered for the other's side and crossed into each other)

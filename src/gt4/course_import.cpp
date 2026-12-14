@@ -569,7 +569,8 @@ Bytes write_ai(const std::map<int, const std::vector<LinePoint>*>& lines, const 
             const LinePoint& p = (*pts)[pi];
             int seg = seg_of(-p.x, p.y);
             if (seg < 0) ++miss_all, seg = 0;
-            int b = pi < brake.size() ? brake[pi] : 0;
+            // (the passing lines take the main line's brake adjustments point by point; the pit lines their own)
+            int b = li == 2 || li == 3 ? p.brake : pi < brake.size() ? brake[pi] : 0;
             s32 flags = s32((p.kind ? 1 : 0) | ((b & 0xFF) << 8) | ((p.speed & 0xFF) << 16));
             s32 hk = rnd(p.h * 4096 / (2 * kPi)) & 0xFFFF;
             s32 rec[10] = {flags, rnd(p.x * 4096), rnd(p.y * 4096), 0, seg, 0, p.kind ? rnd(p.r * 4096) : 0, 0, 0, hk};
@@ -918,10 +919,11 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
     std::vector<int> brake;
     for (const auto& p : L6) brake.push_back(p.brake);
     std::map<int, const std::vector<LinePoint>*> lines{{0, &right_line}, {1, &left_line}, {5, &L6}};
+    if (in0.pit_lane.size() >= 2 && in0.stop_line.size() >= 4) lines[2] = &in0.pit_lane, lines[3] = &in0.stop_line;
     RoadOutput o;
     o.gtrw = std::move(out);
     o.ai = write_ai(lines, brake, seg_of, stamp.empty() ? now_stamp() : stamp, st);
-    if (st) st->line_points = L6.size() + right_line.size() + left_line.size();
+    if (st) st->line_points = L6.size() + right_line.size() + left_line.size(), st->pit_points = lines.count(3) ? in0.stop_line.size() : 0;
     return o;
 }
 
@@ -1002,6 +1004,7 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     };
     std::vector<LinePoint> L6 = line(6);
     std::vector<LinePoint> L1 = line(1), L2 = line(2);
+    in.pit_lane = line(3), in.stop_line = line(4);
     if (L6.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
     fit_lines_to_gt3(name, L6);
     if (L1.empty()) L1 = L6;

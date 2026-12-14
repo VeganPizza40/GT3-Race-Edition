@@ -33,7 +33,7 @@ struct ImportOptions {
 
 struct ImportStats {
     size_t triangles = 0, holes_filled = 0, segments = 0, walls = 0, wall_loops_dropped = 0, checkpoints = 0;
-    size_t gates_crossed = 0, line_points = 0, line_points_off_road = 0, scenery_meshes = 0, glb_bytes = 0, color_sets = 0;
+    size_t gates_crossed = 0, line_points = 0, line_points_off_road = 0, pit_points = 0, scenery_meshes = 0, glb_bytes = 0, color_sets = 0;
     size_t animated_models = 0; // flags, banners, signs and people played as moving parts
     float lap = 0;
 };
@@ -50,6 +50,13 @@ struct V3 {
 };
 
 // The road as the converter takes it.
+// A driving line's point in the drivers' file frame (world x = -x, z = y).
+struct LinePoint {
+    int kind = 0;
+    double x = 0, y = 0, r = 0, h = 0;
+    int speed = 0, brake = 0;
+};
+
 struct RoadInput {
     std::vector<V3> V;
     struct Tri {
@@ -78,16 +85,14 @@ struct RoadInput {
     double grid_rows = 0;
     int grid_cars = 32, grid_wide = 3;
     double lap = 0;
+    // GT4's pit lines, as GT3's: line 3 a lap through the pit lane (file line 2), line 4 the stop line (file line 3: its
+    // points the entries, the boxes from the 4th last back, the exits; docs/behaviour/ai.md §13). Empty where GT4 has no
+    // pits (Citta di Aria); GT3's pit lane needs both.
+    std::vector<LinePoint> pit_lane, stop_line;
 };
 
-// A driving line's point in the drivers' file frame (world x = -x, z = y).
-struct LinePoint {
-    int kind = 0;
-    double x = 0, y = 0, r = 0, h = 0;
-    int speed = 0, brake = 0;
-};
-
-// The road section (GTRW) and the drivers' file (lines file 0 right passing, 1 left passing, 5 main).
+// The road section (GTRW) and the drivers' file (lines file 0 right passing, 1 left passing, 2 pit lane, 3 stop line, 5
+// main).
 struct RoadOutput {
     Bytes gtrw, ai;
 };

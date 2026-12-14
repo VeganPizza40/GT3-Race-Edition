@@ -135,6 +135,16 @@ disc ships: every course is built on the player's machine from their own discs.
    km/h slower there, a 30 or 40 m look, a later or smaller bonus: no better). Tried and left out: GT3's bonus taken
    off again in arcs under 15 m (Hong Kong's hairpin worse, Aria no better). Surfaces are not a cause (GT4's numbers
    are GT3's). Harness: a lap script racing one car (scratch, not in the repo).
+14. **Pit lanes (converter version 19).** GT4's drivers' file has GT3's pit lines with GT3's meaning (docs/behaviour/ai.md
+   §2.1, §13): line 3 a lap through the pit lane, line 4 the stop line (12-13 points: the entries, the boxes, the exits;
+   its box points lie exactly on GT4's pit places). They are now file lines 2 and 3 (each with its own brake
+   adjustments); before, only the racing and passing lines were written, and GT3's pit lane needs both, so no car
+   could pit. GT4's road flags (+0x07: bit 0 the pit lane) were already GT3's. Every course with pits has them; Costa
+   di Amalfi and Citta di Aria have none in GT4. Checked headless (8 cars, Proportionate wear, Controlled tyres off):
+   GT4's Trial Mountain made by the converter pits as GT3's does (4 cars against 5, 5 s each in the boxes); Suzuka 5
+   cars, Motegi 4, Fuji 2005 3, Infineon 5, Autumn Ring 4, Fuji 90's 3, Tsukuba 1, Cote d'Azur 1. Hong Kong (30 laps)
+   and New York: no stops, as no tyre wears out there: Proportionate's rate is GT3's courses' wear per metre, and these
+   wear 3-4 times less (Hong Kong: grip 0.988 after 25 laps; Trial Mountain 0.982 after 9).
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

@@ -77,6 +77,8 @@ DebugPreset parse_preset(const std::string& s) {
         else if (k == "car2") p.car2 = v;
         else if (k == "qm") p.qm = v;
         else if (k == "tstrat") p.tstrat = std::atoi(v.c_str());
+        else if (k == "asm") p.asm_on = std::atoi(v.c_str());
+        else if (k == "tcs") p.tcs_on = std::atoi(v.c_str());
         else if (k == "ropts") p.pause = true, p.ropts = std::atoi(v.c_str());
         else if (k == "rmode") p.rmode = std::atoi(v.c_str());
         else if (k == "rtarget") p.rtarget = std::atoi(v.c_str());
@@ -354,6 +356,12 @@ void RaceScreen::resolve_launch() {
     // Concept's car page: the driving assist chosen there (its buttons: ASM and TCS, TCS only, neither).
     if (rq.assist >= 0) asm_on_ = rq.assist == 0, tcs_on_ = rq.assist <= 1;
     assist2_ = rq.assist2; // (player 2's own choice on Concept's 2 player car page)
+    if (preset_.asm_on >= 0 || preset_.tcs_on >= 0) { // (tests: as the SETTINGS' rows set them)
+        const bool a = player_asm(), t = player_tcs();
+        aids_options_apply_ = true;
+        asm_on_ = preset_.asm_on >= 0 ? preset_.asm_on != 0 : a;
+        tcs_on_ = preset_.tcs_on >= 0 ? preset_.tcs_on != 0 : t;
+    }
     // Arcade car page: AUTOMATIC / MANUAL (-1 = not chosen: keep the setting).
     if constexpr (requires { rq.transmission; })
         if (rq.transmission >= 0) preset_.manual = rq.transmission == 1;

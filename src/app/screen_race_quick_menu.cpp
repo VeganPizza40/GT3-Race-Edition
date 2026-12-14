@@ -523,6 +523,8 @@ std::vector<OptionRow> RaceScreen::option_rows() const {
         for (const SetKey k : settings_keys()) {
             switch (k) {
             case SetKey::Trans: break; // (above)
+            case SetKey::Asm: rows.push_back({"Stability (ASM)", player_asm() ? "ON" : "OFF"}); break;
+            case SetKey::Tcs: rows.push_back({"Traction (TCS)", player_tcs() ? "ON" : "OFF"}); break;
             case SetKey::Qual: rows.push_back({"Qualifying tires", race::tire_choice_name(qual_stage()), qualifying_done_}); break;
             case SetKey::Strategy: rows.push_back({"Recommended strategy", kStrategyNames[std::clamp(tire_strategy_, 0, 3)]}); break;
             case SetKey::Start: rows.push_back({"Start tires", race::tire_choice_name(player_plan_.start), tires_recommended()}); break;
@@ -570,6 +572,16 @@ void RaceScreen::change_option(App& app, int row, int dir) {
     if (panel_ == Panel::Settings) {
         const std::vector<SetKey> keys = settings_keys();
         const SetKey k = row >= 0 && row < int(keys.size()) ? keys[size_t(row)] : SetKey::Trans;
+        if (k == SetKey::Asm || k == SetKey::Tcs) {
+            // ASM / TCS for this race: the car is built again as the panel closes (as the tyres are).
+            const bool a = player_asm(), t = player_tcs();
+            aids_options_apply_ = true;
+            asm_on_ = k == SetKey::Asm ? !a : a;
+            tcs_on_ = k == SetKey::Tcs ? !t : t;
+            player_tires_changed_ = true;
+            LOG_INFO("Race: the player's ASM %s, TCS %s", asm_on_ ? "on" : "off", tcs_on_ ? "on" : "off");
+            return;
+        }
         if (k == SetKey::Strategy) {
             // Recommended: Neutral, Aggressive, Conservative (the player on the plan an AI driver of that leaning takes), OFF
             // (the plan it was on kept to start from).
@@ -655,7 +667,7 @@ void RaceScreen::update_panel(App& app) {
 void RaceScreen::apply_player_tires(App& app) {
     if (!player_tires_changed_) return;
     player_tires_changed_ = false;
-    set_tire_sources(courses_[size_t(course_sel_)].label);
+    if (race_free_tires_) set_tire_sources(courses_[size_t(course_sel_)].label); // (only the aids changed otherwise)
     if (prerace_ && build_vehicle(app)) {
         restart(true);
         quick_ = true;

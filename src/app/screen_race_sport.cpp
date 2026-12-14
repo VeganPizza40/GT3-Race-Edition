@@ -209,6 +209,7 @@ void RaceScreen::draw_sport_menu(App& app, Ui& ui, const SDL_FRect& dst) {
 
 std::vector<RaceScreen::SetKey> RaceScreen::settings_keys() const {
     std::vector<SetKey> k{SetKey::Trans};
+    if (!online_ && !two_player_) k.insert(k.end(), {SetKey::Asm, SetKey::Tcs}); // (Race Edition: the player's aids)
     if (race_free_tires_ && !player_tire_sets_.empty()) {
         if (launch_.request.qualifying) k.push_back(SetKey::Qual);
         k.insert(k.end(), {SetKey::Strategy, SetKey::Start, SetKey::Stop0, SetKey::Stop1, SetKey::Stop2});
@@ -320,6 +321,8 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
     const std::string& lab = rows[size_t(panel_sel_)].label;
     if (rows[size_t(panel_sel_)].greyed && settings) help = "Turn Recommended strategy off to set your own tyres";
     else if (lab == "Transmission") help = "The gearbox for this race";
+    else if (lab == "Stability (ASM)") help = "ON: your car's own stability control. OFF: none";
+    else if (lab == "Traction (TCS)") help = "ON: your car's own traction control. OFF: none, the wheels can spin";
     else if (lab == "Qualifying tires") help = qualifying_done_ ? "Qualifying is over" : "The set you qualify on: fresh, and only for qualifying";
     else if (lab == "Recommended strategy") help = "The plan a CPU driver of that style takes. OFF: your own";
     else if (lab == "Start tires") help = "The set you start the race on";

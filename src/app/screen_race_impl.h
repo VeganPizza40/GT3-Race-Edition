@@ -173,6 +173,7 @@ struct DebugPreset {
     bool demo = false;       // start the demonstration (licence: the disc's demo run)
     std::string qm;          // quick menu: choose this item when it opens ("option", "record", "data_logger", ...)
     int ropts = -1;          // replays (screenshots): open REPLAY OPTIONS with the cursor on this row
+    int asm_on = -1, tcs_on = -1; // (tests) the SETTINGS' ASM / TCS (0 off, 1 on)
     int tstrat = -1;         // free tires (tests): SETTINGS' Recommended pit strategy (0 .. 3, set_tire_strategy)
     int rmode = -1;          // replays (screenshots): this view mode (not stored)
     int rtarget = -1;        // replays (screenshots): this TARGET for the view mode (not stored)
@@ -816,7 +817,10 @@ private:
     void render_pause(Ui& ui);
     // Gran Turismo 3: Sport's in-race screens (screen_race_sport.cpp): the race menu round GT3's buttons, SETTING and
     // OPTIONS, the pause list, the results panel, the replay's tag and bar.
-    enum class SetKey { Trans, Qual, Strategy, Start, Stop0, Stop1, Stop2 }; // SETTINGS' rows
+    enum class SetKey { Trans, Asm, Tcs, Qual, Strategy, Start, Stop0, Stop1, Stop2 }; // SETTINGS' rows
+    // The player's ASM / TCS as the race builds the car (the Options' where they apply, else on: the car's own).
+    bool player_asm() const { return !aids_options_apply_ || asm_on_; }
+    bool player_tcs() const { return !aids_options_apply_ || tcs_on_; }
     bool sport_menus() const;
     float sport_dt();
     void sport_cursor(Ui& ui, const sport::View& v, int key, float x, float y, float w, float h, bool yellow);

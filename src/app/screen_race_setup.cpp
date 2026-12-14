@@ -706,8 +706,8 @@ ExactFieldOptions RaceScreen::exact_options(App& app) {
     else if (race_bop_) apply_class_bop(o.player.car); // (Race Edition)
     o.player.pedal_style = controls_.config().automatic ? 0 : 1;
     o.player.wheel = app.input().wheel_steering(0);
-    o.player.asm_on = !aids_options_apply_ || asm_on_;
-    o.player.tcs_on = !aids_options_apply_ || tcs_on_;
+    o.player.asm_on = player_asm();
+    o.player.tcs_on = player_tcs();
     o.player.condition = run_condition_;
     o.player.dirt = float(car_dirt_);
     // [race] analog_response = linear (default) | original (Settings > Controls > Analog response; ExactHuman).

@@ -523,7 +523,11 @@ Bytes lookup_grid(const std::vector<double>& xs, const std::vector<double>& zs, 
 //   further, or more of its points, made it worse; a shorter look ahead made the cars weave all round the lap. Hong
 //   Kong: the hairpin after the 550 m straight, where the field brakes from 250 km/h in a pack and cars pushed into its
 //   paved run-off back out (32 cars, 3 laps: reversing there 115-125 samples, 15 km/h slower about 90; 10 or 20 km/h,
-//   or the apex moved 4-10 m out into the run-off: no better or worse).
+//   or the apex moved 4-10 m out into the run-off: no better or worse). And its last turn, the left onto the start
+//   straight: the cars took the 28 m apex at 76 km/h, ran 4 m outside the line on the exit and steered back in to it at
+//   full throttle, scrubbing to 66 km/h (and down to first) for 30 m. The apex 10 km/h slower and the exit's two
+//   points 3 m out: through the turn 7.8 s from 8.3, 106 km/h 45 m on from 84, the field's laps 0.3 s faster
+//   (8 cars, 8 laps). The exit 5 m out, or 15 km/h more on it: slower.
 void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     for (LinePoint& p : L)
         if (p.kind && p.r != 0 && std::fabs(p.r) < 9.0) p.speed = std::max(-127, p.speed - 15);
@@ -535,6 +539,8 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
     static const Fix fixes[] = {
         {"assisi", 599.6, -293.4, 1.5, -10},
         {"hongkong", 309.6, 176.7, 0.0, -15}, // the hairpin after the long straight (13.6 m apex)
+        {"hongkong", -192.7, 702.6, 0.0, -10}, // the last turn's apex (28 m) and its exit 3 m out: see below
+        {"hongkong", -206.4, 712.3, 3.0, 0},
         {"r_mini", 48.6, 252.9, -3.0, 0},     // onto the straight 3 m in from the pit wall's end (cars hit it, then pitted)
     };
     const size_t n = L.size();

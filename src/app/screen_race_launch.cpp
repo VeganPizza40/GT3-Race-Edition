@@ -192,7 +192,7 @@ void RaceScreen::resolve_launch() {
         practice_done_ = qualifying_done_ = false;
         auto_practice_ = practice_minutes_ > 0;
         race_free_tires_ = rq.free_tires && rq.tire_wear == 1;
-        race_spec_ = {race::WearMode(rq.wear_mode), rq.laps, rq.lap_m > 0 ? rq.lap_m : 4000.0f};
+        race_spec_ = {race::WearMode(rq.wear_mode), rq.laps, rq.lap_m > 0 ? rq.lap_m : 4000.0f, rq.course};
         player_plan_ = recommended_plan_ = {rq.tire_stage, rq.stop_stages};
         tire_strategy_ = 0;
         opponent_plans_.clear();

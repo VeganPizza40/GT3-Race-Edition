@@ -38,8 +38,12 @@ constexpr int kProportionateMaxLaps = 30;
 struct RaceSpec {
     WearMode mode = WearMode::Realistic;
     int laps = 1;
-    float lap_m = 4000; // a lap's length (m)
+    float lap_m = 4000;  // a lap's length (m)
+    std::string course;  // its label: the course's wear (course_wear)
 };
+// How hard a course is on tyres: its wear per metre over Trial Mountain's, on which the sets' distances are measured
+// (kStageTuning). 1 for a course not measured (a mod's).
+float course_wear(const std::string& course);
 // Whether a fresh set starts with GT3's scrub-in (race::FieldConfig::tire_scrub_in).
 inline bool scrub_in(WearMode m) { return m == WearMode::Original; }
 

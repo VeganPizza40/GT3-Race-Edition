@@ -89,6 +89,22 @@ constexpr float kLoadTermRef = 9244.0f;
 // medium's 85.1 to 85.75 s and hard's 85.7 to 86.1).
 constexpr float kControlledRoadMu = 1.35f, kControlledRacingMu = 1.58f;
 
+// Each course's tyre wear per metre over Trial Mountain's (measured: eight GT500 cars, Professional, Controlled tyres,
+// Proportionate, wear per lap over laps 1-6, the plans' distances by the course's own lap; the mean of the eight within
+// about 5 %). Without it a set lasted 2.3 times its planned distance on Seoul, 1.5 on Hong Kong: no CPU car's tyres wore
+// out there and none pitted. The Test Course's oval wears 0.12 (nearly no cornering): held to 0.4.
+constexpr std::pair<const char*, float> kCourseWear[] = {
+    {"trialmt", 1.00f}, {"r_trialmt", 1.03f}, {"deepforest", 0.86f}, {"r_deepforest", 0.96f}, {"grandvalley", 0.89f},
+    {"r_grandvalley", 0.88f}, {"laguna", 0.83f}, {"midfield", 0.78f}, {"r_midfield", 0.87f}, {"apricot", 0.96f},
+    {"r_apricot", 1.07f}, {"seattle", 0.72f}, {"r_seattle", 0.81f}, {"rome", 0.87f}, {"r_rome", 0.80f},
+    {"route5", 0.94f}, {"r_route5", 0.90f}, {"route5_dry", 0.91f}, {"r_route5_dry", 0.88f}, {"route11", 0.79f},
+    {"r_route11", 0.68f}, {"akasaka", 0.82f}, {"r_akasaka", 0.81f}, {"montecarlo", 0.84f}, {"super", 1.17f},
+    {"testcourse", 0.40f}, {"tsukuba_gt4", 1.06f}, {"suzuka_gt4", 0.88f}, {"new_fisco_gt4", 0.63f},
+    {"fisco_gt4", 0.67f}, {"motegi_gt4", 0.63f}, {"infineon_gt4", 1.22f}, {"autumn_gt4", 1.08f},
+    {"hongkong_gt4", 0.66f}, {"newyork_gt4", 0.54f}, {"seoul_gt4", 0.44f}, {"paris_tarmac_gt4", 0.90f},
+    {"montecarlo_gt4", 0.85f}, {"capri_gt4", 0.88f}, {"assisi_gt4", 0.99f},
+};
+
 const StageTuning* stage_tuning(int stage) {
     for (const StageTuning& t : kStageTuning)
         if (t.stage == stage) return &t;
@@ -158,7 +174,8 @@ TireSet tire_set(const data::CarDatabase& db, const std::string& label, int stag
             s.life_m = race.mode == WearMode::Realistic ? t->realistic_m : t->proportionate * float(laps) * race.lap_m;
             // The rate that wears the set out over that distance (from a fresh set's wear: without scrub-in, 0).
             s.tune.wear = kStintMetresAtRate1 * life_calibration(stage) / s.wear_rate / std::max(s.life_m, 1.0f) *
-                          (kWearWorn - (scrub_in(race.mode) ? kWearFresh : 0.0f)) / (kWearWorn - kWearFresh);
+                          (kWearWorn - (scrub_in(race.mode) ? kWearFresh : 0.0f)) / (kWearWorn - kWearFresh) /
+                          course_wear(race.course);
             s.tune.floor = t->floor;
             s.tune.load_ref = kLoadTermRef;
         }
@@ -427,6 +444,12 @@ std::array<std::array<u64, 2>, 3> stop_tire_parts(const data::CarDatabase& db, c
             out[k] = {(*parts)[part_index(data::TableId::FrontTire)], (*parts)[part_index(data::TableId::RearTire)]};
     }
     return out;
+}
+
+float course_wear(const std::string& course) {
+    for (const auto& [label, w] : kCourseWear)
+        if (course == label) return w;
+    return 1.0f;
 }
 
 } // namespace gt3r::race

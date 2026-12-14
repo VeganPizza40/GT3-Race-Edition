@@ -821,10 +821,10 @@ public:
                 crossings_.push_back({id_of(k), x});
                 static const bool all_laps = SDL_getenv("GT3R_LOG_LAPS") != nullptr; // (tests: every car's laps)
                 if (k < humans_ || all_laps) {
-                    float grip = 1;
-                    for (const auto& w : c.w) grip = std::min(grip, w.wear_grip.host());
-                    LOG_INFO("Race (exact): car %d lap %d %.3f s (at %.3f s), wear grip %.3f", int(k), x.lap + 1,
-                             double(x.split_ms) / 1000.0, double(x.ms) / 1000.0, double(grip));
+                    float grip = 1, wear = 0;
+                    for (const auto& w : c.w) grip = std::min(grip, w.wear_grip.host()), wear += w.wear.host() / 4;
+                    LOG_INFO("Race (exact): car %d lap %d %.3f s (at %.3f s), wear grip %.3f, wear %.0f", int(k), x.lap + 1,
+                             double(x.split_ms) / 1000.0, double(x.ms) / 1000.0, double(grip), double(wear));
                 }
             } else if (const std::optional<Sector>& sx = sector_of[size_t(k)]; sx && laps == b.laps && laps >= 1) {
                 // (the point and lap as the screen counts them: the sector passed in this lap, the lap from 0; the event's own

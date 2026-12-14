@@ -143,8 +143,15 @@ disc ships: every course is built on the player's machine from their own discs.
    di Amalfi and Citta di Aria have none in GT4. Checked headless (8 cars, Proportionate wear, Controlled tyres off):
    GT4's Trial Mountain made by the converter pits as GT3's does (4 cars against 5, 5 s each in the boxes); Suzuka 5
    cars, Motegi 4, Fuji 2005 3, Infineon 5, Autumn Ring 4, Fuji 90's 3, Tsukuba 1, Cote d'Azur 1. Hong Kong (30 laps)
-   and New York: no stops, as no tyre wears out there: Proportionate's rate is GT3's courses' wear per metre, and these
-   wear 3-4 times less (Hong Kong: grip 0.988 after 25 laps; Trial Mountain 0.982 after 9).
+   and New York had none, as no tyre wore out there. Two causes, both fixed:
+   - **The lap length.** The tyre plans took a course's length from GT3's arcade lists only: every GT4 course (and a
+     mod's) counted as 4000 m. A mod course's length now comes from its road when it loads (data::ModCourse::length_m,
+     Quick race's course_length): Hong Kong 2870 m.
+   - **How hard a course is on tyres.** The sets' distances were measured on Trial Mountain; per metre, Seoul wears
+     0.44 of it, New York 0.54, Fuji and Motegi about 0.65, Hong Kong 0.66, most of GT3's own 0.8-1.0, Infineon 1.22
+     (race::course_wear, measured for every tarmac course: eight GT500 cars, Controlled tyres, Proportionate, laps 1-6).
+     Realistic and Proportionate scale each set's wear by it, so a set lasts its planned distance everywhere.
+   After (20 laps, 8 cars, Controlled tyres off): Hong Kong 3 cars stop, New York 5, Seoul 5.
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

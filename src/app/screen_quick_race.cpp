@@ -1385,12 +1385,14 @@ private:
         return it->second;
     }
 
-    // A course's length in metres from the arcade course lists (0 = unknown).
+    // A course's length in metres from the arcade course lists, or a mod's (GT4's) from its road (0 = unknown).
     u32 course_length(const std::string& label) const {
         if (gt_)
             for (const auto& [game_name, list] : gt_->data().arcade_courses)
                 for (const game::GtData::ArcadeCourse& c : list)
                     if (c.course == label && c.length_m) return c.length_m;
+        for (const data::ModCourse& c : db_.mod_courses())
+            if (c.label == label) return c.length_m;
         return 0;
     }
 
@@ -3215,7 +3217,7 @@ private:
         const float lap_m = len > 0 ? float(len) : 4000.0f;
         const int laps = std::max(1, custom_.laps);
         const std::string car = car_key(cars_[size_t(custom_.car)]);
-        const race::RaceSpec spec{race::WearMode(custom_.wear_mode), laps, lap_m};
+        const race::RaceSpec spec{race::WearMode(custom_.wear_mode), laps, lap_m, custom_.course};
         std::vector<race::TireSet> sets;
         if (!on || custom_.controlled_tires) {
             if (race::TireSet s = race::tire_set(db_, car, 10, spec); s.stage >= 0) sets.push_back(s);
@@ -4266,7 +4268,7 @@ private:
             rq.opponent_tire_stages.assign(rq.opponents.size(), 10);
         } else if (rq.tire_wear == 1) {
             rq.free_tires = true;
-            const race::RaceSpec spec{race::WearMode(custom_.wear_mode), custom_.laps, rq.lap_m};
+            const race::RaceSpec spec{race::WearMode(custom_.wear_mode), custom_.laps, rq.lap_m, custom_.course};
             auto plan_of = [&](const std::string& label, race::StrategyLeaning l) {
                 const std::vector<race::RankedPlan> ranked = race::ranked_tire_plans(
                     race::race_tire_sets(db_, label, spec), spec.laps, spec.lap_m, race::two_compound_plans(spec));

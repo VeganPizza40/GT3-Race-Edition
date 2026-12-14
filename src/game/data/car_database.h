@@ -285,6 +285,7 @@ struct ModCourse {
     std::string logo;    // the course picker's logo
     std::string map;     // the course picker's map
     std::string picture; // the still behind the course picker (4:3)
+    u32 length_m = 0;    // its lap (the course file's road), for the tyre plans' distances
 };
 
 struct Regulation {

@@ -309,8 +309,9 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
     for (const char* dir : {"courses/US/", "courses/", "courses/UK/", "courses/EU/", "courses/JP/"})
         if ((data = read(path = dir + id))) break;
     if (!data) return fail("no course file: put it at files/courses/US/" + id);
+    u32 length_m = 0;
     try {
-        track::Track::from_course_file(*data, id);
+        length_m = u32(track::Track::from_course_file(*data, id)->length() + 0.5f);
         const course::CourseFile cf = course::CourseFile::parse(*data);
         const ByteSpan scenery = cf.section(*data, course::kSlotScenery);
         if (scenery.size() >= 20 && std::memcmp(scenery.data(), "glTF", 4) == 0) {
@@ -341,7 +342,7 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
         const std::string p = ini->get("course", field).value_or("");
         return p.empty() || p[0] == '/' || p.find("://") != std::string::npos ? p : root + p;
     };
-    mod_courses_.push_back({id, name, picture("icon"), picture("logo"), picture("map"), picture("picture")});
+    mod_courses_.push_back({id, name, picture("icon"), picture("logo"), picture("map"), picture("picture"), length_m});
     return true;
 }
 

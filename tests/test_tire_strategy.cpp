@@ -130,7 +130,7 @@ TEST(tire_strategy_leanings) {
         }
     }
     // A field: fixed by the race, about half Neutral and some of each other leaning.
-    const race::RaceSpec spec{race::WearMode::Proportionate, 15, lap};
+    const race::RaceSpec spec{race::WearMode::Proportionate, 15, lap, {}};
     int count[3] = {};
     for (int slot = 0; slot < 32; ++slot) {
         const race::StrategyLeaning l = race::strategy_leaning(slot, "trialmt", spec);

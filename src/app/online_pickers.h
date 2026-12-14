@@ -29,6 +29,7 @@
 #include "app/online_lobby.h"
 #include "app/ui.h"
 #include "base/edition.h"
+#include "game/course_groups.h"
 #include "base/bytes.h"
 
 #include <SDL3/SDL_gpu.h>
@@ -118,6 +119,9 @@ public:
     bool course_logo(App& app, const std::string& course, const SDL_FRect& dst, float alpha = 1);
     // The course's still (640 x 448) filling `dst`, cropped to its aspect when `cover`.
     bool course_still(App& app, const std::string& course, const SDL_FRect& dst, bool cover, float alpha = 1);
+    // A game's logo for the course picker's tabs (game::CourseGame): Gran Turismo 3's from its menus' pictures
+    // (menu/disp*.imgs "gt2000_logo"), Gran Turismo 4's from its disc (gt4::game_logo_png). False when there is none.
+    bool game_logo(App& app, int game, const SDL_FRect& dst, float alpha = 1);
     // The arcade class page's logo of class 1..5 (game::arcade_class_tag), 0 = the home garage.
     bool class_logo(App& app, int cls, const SDL_FRect& dst, float alpha = 1);
     // The arcade car page's showroom reflection map (its "car" element image), or null.
@@ -138,6 +142,7 @@ private:
     std::unique_ptr<Art> art_;
     std::map<std::pair<int, int>, SDL_Texture*> textures_;
     std::map<std::string, SDL_Texture*> stills_;
+    std::map<int, SDL_Texture*> game_logos_;
 };
 
 // A car turning in the arcade showroom, drawn into a rectangle of the UI.
@@ -303,15 +308,33 @@ public:
     void event(const SDL_Event& e) { pointer_.event(e); }
     bool clickable(float x, float y) const { return hits_.at(x, y) != nullptr; } // Screen::clickable
     int course() const { return sel_; }
+    // (Tests) the layouts' page of the course's track, as Cross on it would open.
+    void open_layouts() {
+        if (grouped() && level_ == 0 && tracks_[size_t(track_)].layouts.size() > 1) {
+            level_ = 1;
+            const std::vector<int>& l = tracks_[size_t(track_)].layouts;
+            focus_ = int(std::find(l.begin(), l.end(), sel_) - l.begin());
+        }
+    }
     // The header's hint and the footer's way back.
     void set_labels(std::string hint, std::string back) { hint_ = std::move(hint), back_ = std::move(back); }
     // Race Edition: Gran Turismo 3: Sport's look (CarPicker::set_sport).
     void set_sport(bool on, std::string context = {}) { sport_ = on, sport_context_ = std::move(context); }
 
 private:
-    enum Hit { kStrip, kStripArrow, kFooter };
+    enum Hit { kStrip, kStripArrow, kFooter, kTab };
     void select(App& app, int to);
     Result update_input(App& app);
+    // Race Edition: the courses by game (tabs) and track, each track's layouts on a page of their own
+    // (game/course_groups.h). Without it (the lobby's picker) the strip is every course and level_ is 1.
+    bool grouped() const { return sport_ && !tracks_.empty(); }
+    std::vector<int> items() const; // the strip: level 0 the tab's tracks (tracks_), level 1 courses
+    int shown() const;              // the course the page shows
+    void move(App& app, int to);    // the strip's focus
+    Result activate(App& app);      // Cross on the focus
+    void set_tab(App& app, int tab);
+    std::vector<game::CourseTrack> tracks_;
+    int level_ = 1, tab_ = 0, track_ = 0, focus_ = 0;
     void render_sport(App& app, Ui& ui, PickerArt& art);
     Gt4CourseMovie movie_; // a GT4 course's video behind its page
     bool sport_ = false;

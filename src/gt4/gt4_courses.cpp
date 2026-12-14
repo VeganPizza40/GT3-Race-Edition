@@ -9,6 +9,7 @@
 #include "formats/tex1.h"
 #include "gt4/course_import.h"
 #include "gt4r/disc/disc.h"
+#include "gt4r/menu/image_pack.h"
 #include "vfs/vfs.h"
 
 #include <SDL3/SDL_filesystem.h>
@@ -92,9 +93,20 @@ std::string text_of(const std::optional<Bytes>& b) { return b ? std::string(b->b
 
 Bytes picture_png(Volume& vol, const std::string& path, float aspect) {
     try {
-        const Volume::Entry* e = vol.find(path);
-        if (!e) return {};
-        const Bytes data = vol.read(*e);
+        Bytes data;
+        if (const size_t colon = path.find(".gpb:"); colon != std::string::npos) { // a menu pack's picture
+            const Volume::Entry* e = vol.find(path.substr(0, colon + 4));
+            if (!e) return {};
+            const Bytes file = vol.read(*e);
+            const gt4r::menu::ImagePack pack = gt4r::menu::ImagePack::parse(file);
+            const gt4r::menu::ImagePack::Entry* pe = pack.find(path.substr(colon + 5));
+            if (!pe) return {};
+            data = pack.read(*pe);
+        } else {
+            const Volume::Entry* e = vol.find(path);
+            if (!e) return {};
+            data = vol.read(*e);
+        }
         if (!Tex1::is_tex1(data)) return {};
         const Tex1 set = Tex1::parse(data);
         if (set.textures.empty()) return {};
@@ -204,6 +216,22 @@ std::string course_pictures(const CourseEntry& e, const std::string& disc_path, 
         if (host_path_exists(host)) fields += std::string(p.field) + " = " + rel + "\n";
     }
     return fields;
+}
+
+Bytes game_logo_png(const std::string& disc_path) {
+    if (disc_path.empty() || !host_path_exists(disc_path)) return {};
+    try {
+        std::lock_guard lock(g_mutex);
+        gt4r::Disc& d = open_disc(disc_path);
+        if (!game_check(d).empty()) return {};
+        for (const char* path : {"projects/option/US/OptionRoot.gpb:image/option/GT4logo.png",
+                                 "projects/boot/US/EntryRoot.gpb:image/option/GT4logo.png",
+                                 "projects/arcade/US/TopRoot.gpb:image/arcade/top/GT4_logo.png"})
+            if (Bytes png = picture_png(d.volume(), path); !png.empty()) return png;
+    } catch (const std::exception& ex) {
+        LOG_WARN("GT4 logo: %s", ex.what());
+    }
+    return {};
 }
 
 bool is_course(const std::string& label) { return entry(label) != nullptr; }

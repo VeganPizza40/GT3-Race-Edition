@@ -69,9 +69,13 @@ bool course_movie(const std::string& label, const std::string& disc_path,
 // Whether `label` is a listed GT4 course.
 bool is_course(const std::string& label);
 
-// A picture of the GT4 disc (a Tex1 file such as piece/crs_logo/<crs>.img) as a PNG; empty when it has none.
+// A picture of the GT4 disc (a Tex1 file such as piece/crs_logo/<crs>.img, or a menu pack's,
+// "projects/arcade/US/TopRoot.gpb:image/arcade/top/GT4_logo.png") as a PNG; empty when it has none.
 // `aspect` > 0: cropped about its middle to that width over height.
 Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
+
+// Gran Turismo 4's logo from its menus (the options page's white wordmark), as a PNG; empty when the disc has none.
+Bytes game_logo_png(const std::string& disc_path);
 
 // The menus' pictures of a listed course from the GT4 disc: its logo (piece/crs_logo, also its small tile, as GT3's
 // courses' tiles are their logos) and map (piece/crs_map), made into <cache_dir>/pictures/<label>_{logo,map,icon}.png when missing.

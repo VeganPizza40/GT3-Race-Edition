@@ -4421,7 +4421,7 @@ private:
             if (s.start && champ_at_ >= 0) start_champ_round(app);
             return;
         }
-        if (has_custom_ && (s.page == "custom" || s.page == "tires" || !s.race.empty() || !s.grid.empty())) {
+        if (has_custom_ && (s.page == "custom" || s.page == "tires" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
             run_custom_script(app, s);
             return;
         }
@@ -4495,6 +4495,11 @@ private:
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
         if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
         if (s.page == "weekend") page_ = Page::Weekend, weekend_sel_ = 0; // (tests: the Weekend page)
+        if (s.page == "courses" || s.page == "layouts") { // (tests: the course picker, on the race's course; its layouts)
+            for (const CustomRow& row : custom_rows())
+                if (row.kind == CRow::Course) custom_action(app, row, 0, true);
+            if (s.page == "layouts") course_picker_.open_layouts();
+        }
         if (s.focus_start) {
             const auto rows = custom_rows();
             for (size_t k = 0; k < rows.size(); ++k)

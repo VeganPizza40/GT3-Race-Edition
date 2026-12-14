@@ -1085,14 +1085,26 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     std::map<int, Bytes> donor_secs;
     for (auto& [s, b] : course_sections(donor)) donor_secs[s] = std::move(b);
     // The driver sets: the donor's, with GT4's own values where they mean what GT3's do (docs/formats/course.md
-    // "Driver parameter sets"): bytes 0-8 (braking distance, corner speed, steering gain, the look-ahead) and the corner
-    // bonus, 15 and 17 (GT4: none). The donor's look-ahead (Trial Mountain: 18-50 m) is too long for tight hairpins,
-    // and its bonus (20 km/h after 30 ticks in an arc) took the cars wide there: at Tsukuba's and Fuji's they stopped at
-    // the apex and backed up. GT4's other bytes are not GT3's (its stability and traction controls).
+    // "Driver parameter sets"): bytes 0-8 (braking distance, corner speed, steering gain, the look-ahead). The donor's
+    // shortest look-ahead (Trial Mountain: 18 m) is too long for tight hairpins. GT4's other bytes are not GT3's (its
+    // stability and traction controls).
     for (int k = 0; k < gc::AiData::kClasses; ++k) {
         auto it = donor_secs.find(37 + k);
         if (it == donor_secs.end() || it->second.size() < 18 || !ai.sets[size_t(k)] || ai.sets[size_t(k)]->size() < 18) continue;
-        for (size_t b : {0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 17}) it->second[b] = (*ai.sets[size_t(k)])[b];
+        for (size_t b : {0, 1, 2, 3, 4, 5, 6, 7, 8}) it->second[b] = (*ai.sets[size_t(k)])[b];
+        // GT3's own steering gain, corner bonus and long look-ahead at speed (every GT3 course: gain 24, a 20 km/h
+        // bonus, a 30-60 m look-ahead at full speed; GT4's: gain 20-40, none, 20-25 m). GT3's drivers take a corner's
+        // speed from its arc and count on the bonus to get to the grip there, and with GT4's short look-ahead and
+        // higher gain they weaved and spun at speed: 3-6 % slower a lap than on the same course's GT3 line, and
+        // spins at Suzuka, Fuji 2005 and Infineon every lap. The bonus comes after 30 ticks in an arc (Trial
+        // Mountain's), which kept Infineon's and Autumn Ring's cars off the kerbs; GT4's shortest look-ahead stays, for
+        // the hairpins. Between walls a long look-ahead cuts the corners (Aria's cars hit the building in its S every
+        // lap), as GT3's Cote d'Azur's 32 m says: the walled street courses look 25 m ahead at most (laps 1-4 % faster
+        // there than at 40 m; at 25 m the circuits' cars spun at Suzuka, Fuji, Infineon and Motegi).
+        static const std::set<std::string> walled = {"hongkong", "montecarlo", "newyork", "seoul", "assisi"};
+        Bytes& s = it->second;
+        s[3] = 24, s[15] = 20, s[17] = 3;
+        s[8] = std::max<u8>(s[8], walled.count(name) ? 25 : 40);
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

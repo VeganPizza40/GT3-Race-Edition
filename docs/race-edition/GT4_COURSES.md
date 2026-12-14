@@ -113,6 +113,28 @@ disc ships: every course is built on the player's machine from their own discs.
    hairpin after the long straight, over 3 laps: reversing 49 samples (32 cars three abreast: about 90). Tried and
    left out: a wall across the hairpin's outside pocket (cars stopped against it: 70), and one rounding off only its
    corner (54).
+13. **GT3's drivers at GT4's pace (converter version 18).** The AI was 3-8 % slower a lap on every GT4 course than it
+   should be. The control: GT4's own Trial Mountain, Deep Forest and Laguna Seca made by the converter and raced with
+   the same car (Castrol NSX, alone, 4 laps) were 5.4, 5.7 and 12 % slower than GT3's versions of them. GT4's
+   driver sets were most of it: with GT3's own Trial Mountain was within 0.6 %. What mattered, of bytes 0-8, 15 and 17:
+   - **The corner bonus** (15, 17). Every GT3 course gives 20 km/h (after 0-50 ticks in an arc); GT4's sets have 0.
+     GT3's drivers count on it to reach the grip in a corner: without it 3-6 % slower everywhere. Now 20 km/h after
+     30 ticks (Trial Mountain's; with no delay Infineon's and Autumn Ring's cars spun).
+   - **Steering gain and look-ahead** (3, 8). GT4's: gain 20-40, looking 20-25 m ahead at most; GT3's: 24 and 30-60 m.
+     With GT4's the cars spun every lap at Suzuka, Fuji 2005 and Infineon. Now gain 24 and at least 40 m, except on
+     the walled street courses (Hong Kong, Cote d'Azur, New York, Seoul, Aria): 25 m, as a long look cuts the corners
+     between walls (Aria's cars hit the building in its S every lap at 40 m; GT3's own Cote d'Azur looks 32 m). At
+     25 m the circuits' cars spun. GT4's shortest look-ahead (1-3 m) stays, for the hairpins.
+   - Kept GT4's: braking distance, corner speed, and the lines with their speed adjustments.
+   Laps 2-4, alone, before -> after: Fuji 2005 118.8 -> 109.9 s, Amalfi 135.4 -> 128.2, Paris 92.8 -> 88.0, Tsukuba
+   62.6 -> 59.2, Hong Kong 94.2 -> 89.5, Autumn Ring 87.8 -> 83.4, Suzuka 141.7 -> 135.8, Motegi 129.7 -> 124.4, Infineon
+   103.0 -> 99.3, New York 108.5 -> 104.7, Cote d'Azur 109.8 -> 106.0, Fuji 90's 101.2 -> 97.9, Seoul 65.6 -> 63.9, Aria
+   100.4 -> 98.5; no new place where a car stops. Controls: Trial Mountain 0.6 %, Deep Forest 1.3 % off GT3's (Laguna
+   still 8 %, its line). Full fields: Suzuka, 32 cars, reversing 1.05 -> 0.73 % of the samples; Tsukuba unchanged; Hong
+   Kong, 24 cars, at the hairpin after the long straight 36 -> 83 samples over 3 laps (the pack arrives faster; 25-35
+   km/h slower there, a 30 or 40 m look, a later or smaller bonus: no better). Tried and left out: GT3's bonus taken
+   off again in arcs under 15 m (Hong Kong's hairpin worse, Aria no better). Surfaces are not a cause (GT4's numbers
+   are GT3's). Harness: a lap script racing one car (scratch, not in the repo).
    Not listed yet: the other GT4 circuits (Nürburgring, Sarthe, Laguna Seca, the original courses, dirt and snow, which
    would need their surfaces checked).
 

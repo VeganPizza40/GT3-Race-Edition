@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.0"
+VERSION = "1.1"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -39,10 +39,34 @@ CARS = {
         ref=dict(zero_to_60_s=6.6, quarter_mile_s=14.8, top_speed_kmh=195)),
 }
 
+# The prototypes: Group C, the Le Mans prototypes of 1999-2004 and the Can-Am cars, on GT3's Group C car, the 787B (its
+# suspension, compounds, brakes and downforce). Race cars have no road tests.
+_PROTO = dict(donor="_787b_91", category="race", paint=0, ref={})
+CARS.update({
+    "xjr9_race_88": dict(_PROTO, maker="Jaguar", name="XJR-9", cd=0.38, area=1.70),
+    "sauber_mercedes_c9_89": dict(_PROTO, maker="Mercedes-Benz", name="Sauber Mercedes C9", cd=0.36, area=1.70),
+    "r89c_89": dict(_PROTO, maker="Nissan", name="R89C", cd=0.40, area=1.70),
+    "r92cp_92": dict(_PROTO, maker="Nissan", name="R92CP", cd=0.40, area=1.70),
+    "minolta_toyota_88cv_89": dict(_PROTO, maker="Toyota", name="MINOLTA 88C-V", cd=0.40, area=1.70),
+    "_905b_evo1_exxon_92": dict(_PROTO, maker="Peugeot", name="905 Evo 1B", cd=0.38, area=1.65),
+    "r8_race_01": dict(_PROTO, maker="Audi", name="R8", cd=0.40, area=1.65),
+    "exp_speed8_03": dict(_PROTO, maker="Bentley", name="Speed 8", cd=0.38, area=1.70),
+    "v12_lmr_99": dict(_PROTO, maker="BMW", name="V12 LMR", cd=0.40, area=1.65),
+    "pescarolo_c60_03": dict(_PROTO, maker="Pescarolo", name="Courage C60 Peugeot", cd=0.40, area=1.65),
+    "pescarolo_c60_lmp1_04": dict(_PROTO, maker="Pescarolo", name="Courage C60 Judd", cd=0.40, area=1.65),
+    "toyota7_70": dict(_PROTO, maker="Toyota", name="Toyota 7", cd=0.42, area=1.55),
+    "chaparral_2d_race_67": dict(_PROTO, maker="Chaparral", name="2D", cd=0.40, area=1.70),
+    "chaparral_2j_race_70": dict(_PROTO, maker="Chaparral", name="2J", cd=0.45, area=1.75, height=1040),  # (GT4 has no height)
+})
+
 # GT4 makers no GT3 disc dealer sells: a dealer each on the US page (docs/MODDING.md "Dealers and makers").
-MAKERS = {
-    "Plymouth": "Plymouth was Chrysler's low-priced brand, and in the muscle car years its loudest: the Road Runner, the 'Cuda and the winged Superbird built for NASCAR's superspeedways.",
-    "Pontiac": "Pontiac put a big V8 in its mid-size Tempest in 1964, called it the GTO and started the muscle car era.",
+MAKERS = {  # maker -> (region, the region page's text)
+    "Plymouth": ("us", "Plymouth was Chrysler's low-priced brand, and in the muscle car years its loudest: the Road Runner, the 'Cuda and the winged Superbird built for NASCAR's superspeedways."),
+    "Pontiac": ("us", "Pontiac put a big V8 in its mid-size Tempest in 1964, called it the GTO and started the muscle car era."),
+    "BMW": ("gr", "BMW won Le Mans outright once, in 1999, with the open V12 LMR built with Williams."),
+    "Bentley": ("uk", "Bentley won Le Mans five times between 1924 and 1930, and came back in 2003 to win it again with the Speed 8."),
+    "Chaparral": ("us", "Jim Hall's Chaparral cars from Midland, Texas, brought the high wing, the automatic gearbox and the fan car to sports car racing."),
+    "Pescarolo": ("fr", "Henri Pescarolo won Le Mans four times as a driver, then ran his own team there with Courage chassis."),
 }
 
 FT_LB = 1.3558179483  # N m
@@ -105,23 +129,35 @@ def ride_heights(gt4tool, disc):
     return out
 
 
+def sim(gt4tool, disc, label):
+    """The car as sold in GT4's simulation (gt4tool car): its weight and its gear ratios (a race car's gearbox has none
+    stored: GT4 makes them from its top-speed slider)."""
+    for line in run(gt4tool, "car", disc, label).splitlines():
+        m = re.match(re.escape(label) + r"\s+(\d+) kg.*?\d+ gears ([\d. ]+?) x ([\d.]+)", line)
+        if m:
+            return int(m.group(1)), m.group(2).strip(), m.group(3)
+    sys.exit(f"{label}: not in gt4tool car")
+
+
 def num(s):
     return float(re.search(r"[\d.]+", s.replace(",", "")).group(0))
 
 
-def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim):
+def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar):
     gt3 = label + "_gt4"
     year = int(re.search(r"(\d{4})", sp["Year"]).group(1))
     price = int(num(sp.get("List price", sp["Price"]).replace("Cr.", "")))  # (a car the dealers sell: its price alone)
-    length, width, height = (int(v) for v in sp["Dimensions"].split("x"))
-    weight = int(num(sp["Weight"]))
+    length, width, height = (int(v) if v.strip().isdigit() else extra[k] for v, k in zip(sp["Dimensions"].split("x"), ("length", "width", "height")))
+    weight = int(num(sp["Weight"])) if re.search(r"\d", sp["Weight"]) else simcar[0]
     front_pct = int(num(sp["Weight on the front"]))
     tread_f, tread_r = (int(num(v)) for v in sp["Tread F / R"].split("/"))
     m = re.match(r"(\d+)-speed, final ([\d.]+)", sp["Gearbox"])
     final = m.group(2)
+    gears = sp.get("Ratios") or simcar[1]
     engine_type = sp["Type"].replace(":", " ")
     peak_hp = num(sp["Power"])
     ref = "\n".join(f"{k} = {v}" for k, v in extra["ref"].items())
+    ref = f"\n[reference]\n{ref}\n" if ref else ""
     curve_text = " ".join(f"{r}:{nm:.0f}" for r, nm in pts)
     return f"""; Made by tools/gt4_cars/make_gt4_cars.py from the player's own Gran Turismo 4 disc ({label}).
 [car]
@@ -130,7 +166,7 @@ name = {extra['name']}
 maker = {extra['maker']}
 year = {year}
 price = {price}
-category = production
+category = {extra.get('category', 'production')}
 donor = {extra['donor']}
 
 [body]
@@ -155,12 +191,12 @@ max_rpm = {limit}
 idle_rpm = 700
 output_pct = {extra.get('output_pct', 100)}
 layout = {engine_type}
-aspiration = NA
+aspiration = {sp.get('Aspiration', 'NA')}
 displacement = {sp['Displacement']}
 
 [drivetrain]
 drive = {sp['Drivetrain']}
-gears = {sp['Ratios']}
+gears = {gears}
 final_drive = {final}
 
 [tires]
@@ -182,10 +218,7 @@ description = From Gran Turismo 4: {peak_hp:.0f} HP from a {sp['Displacement']} 
 
 [arcade]
 class = auto
-
-[reference]
-{ref}
-"""
+{ref}"""
 
 
 def main():
@@ -227,13 +260,14 @@ priority = 5
         with open(os.path.join(root, "wheels", rim + ".ini"), "w") as f:
             f.write(f"[wheel]\nlabel = {rim}\nfor_sale = no\nrace = models/{rim}.glb\nmenu = models/{rim}_menu.glb\n")
         with open(os.path.join(root, "cars", gt3 + ".ini"), "w") as f:
-            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim))
+            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim, sim(gt4tool, gt4disc, label)))
         if extra["maker"] in MAKERS:
             makers_needed.add(extra["maker"])
         print(f"{gt3}: {sp['Power']}, {sp['Weight']}, model {model}")
     for maker in sorted(makers_needed):
         with open(os.path.join(root, "makers", maker.lower() + ".ini"), "w") as f:
-            f.write(f"[maker]\nname = {maker}\nregion = us\ndescription = {MAKERS[maker]}\n")
+            region, text = MAKERS[maker]
+            f.write(f"[maker]\nname = {maker}\nregion = {region}\ndescription = {text}\n")
     print(f"wrote {root}")
 
 

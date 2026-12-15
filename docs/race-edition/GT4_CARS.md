@@ -15,13 +15,14 @@ python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc
 |---|---|
 | Name, year, price, dimensions, weight and balance, tracks, tyre sizes | GT4's spec sheet (`gt4tool cardb <car> specs`) |
 | Torque curve, rev limit | GT4's curve (`gt4tool cardb <car> curve`), ft.lb to N m |
-| Gearbox and final drive | GT4's spec sheet |
+| Gearbox and final drive | GT4's spec sheet; a race car's ratios from `gt4tool car` (its gearbox stores none: GT4 makes them from the top-speed slider) |
 | Stock ride height | GT4's `SUSPENSION` row (`su_<car>_a` +0x04 front, +0x0A rear) |
 | Lamp glows | `gt4tool car-lamps` (its points already stand on GT3's ground) |
 | Body: race model (driver in, lights off), evening and night model (lights on) and showroom model | `gt3tool gt4-car`: the car's CAR4 file through GT4 Revisited's car model code (`src/gt4r/formats/model/car_model.*`) |
 | Rims | `gt3tool gt4-wheel`: the car file's own wheel set, as a mod wheel only that car wears (`gt4_<disc model>`: a wheel's label is at most 32 characters) |
 | Suspension geometry, steering, compounds, brakes, aids, sound | The GT3 donor (docs/MODDING.md "Adding cars") |
-| Drag (cd, frontal area), paint, road-test figures | `CARS` in the converter |
+| Drag (cd, frontal area), paint, road-test figures, figures GT4 leaves blank (the Chaparral 2J's height) | `CARS` in the converter |
+| Weight GT4's sheet leaves blank (the Pescarolos) | `gt4tool car`, the car as sold |
 
 Two things differ between GT4's car files and GT3's:
 
@@ -81,3 +82,37 @@ Mountain, Laguna Seca and Midfield. The mean of the three, before balance:
 
 The Superbird at 97% power: 100.9; the GTO at 101%: 102.2. The Chevelle stays as built: at 102% it spun more at
 Laguna.
+
+## The prototypes (2026-12-15)
+
+Fourteen sports prototypes, on GT3's 787B as donor (its suspension, compounds, brakes and downforce). Race cars have no
+road tests; their gearboxes' ratios are GT4's own, made from the slider (`gt4tool car`). New dealers: BMW (Germany),
+Bentley (UK), Chaparral (US) and Pescarolo (France).
+
+**Class by pace**, best of three laps on Trial Mountain, Laguna Seca and Midfield, the mean of the three. Thirteen join
+**Le Mans Prototypes & GT1**; the Chaparral 2D ('67, 86.1 s against the GT40 race car's 85.9 s) joins **Classic Racers**
+as built. The GT4 cars were 1-3.5 % quicker than GT3's three, so the quickest carry the class file's light balance
+(at most 40 kg and 92 % power, about 1.4 %) and GT3's three run at 104 % power:
+
+| Car | GT4 | As built | Balance | Balanced |
+|---|---|---|---|---|
+| Peugeot 905 Evo 1B '92 | `_905b_evo1_exxon_92` | 77.66 | 40 kg, 92 % | 78.73 |
+| Toyota 7 '70 | `toyota7_70` | 77.65 | 40 kg, 92 % | 78.78 |
+| MINOLTA Toyota 88C-V '89 | `minolta_toyota_88cv_89` | 77.99 | 40 kg, 92 % | 78.85 |
+| Jaguar XJR-9 '88 | `xjr9_race_88` | 78.64 | 20 kg, 94.5 % | 78.98 |
+| Sauber Mercedes C9 '89 | `sauber_mercedes_c9_89` | 78.30 | 40 kg, 93 % | 78.99 |
+| Pescarolo Courage C60 Peugeot '03 | `pescarolo_c60_03` | 78.88 | 95 % | 79.05 |
+| Nissan R89C '89 | `r89c_89` | 78.40 | 40 kg, 94.5 % | 79.35 |
+| Nissan R92CP '92 | `r92cp_92` | 78.04 | 40 kg, 92 % | 79.36 |
+| Pescarolo Courage C60 Judd '04 | `pescarolo_c60_lmp1_04` | 79.04 | 96.5 % | 79.41 |
+| BMW V12 LMR '99 | `v12_lmr_99` | 79.44 | as built | 79.44 |
+| *Mazda 787B (GT3)* | | *80.43* | *104 %* | *79.47* |
+| Bentley Speed 8 '03 | `exp_speed8_03` | 79.48 | as built | 79.48 |
+| Audi R8 '01 | `r8_race_01` | 79.03 | 96.5 % | 79.53 |
+| Chaparral 2J '70 | `chaparral_2j_race_70` | 79.74 | as built | 79.74 |
+| *Nissan R390 (GT3)* | | *80.29* | *104 %* | *79.93* |
+| *Toyota GT-One (GT3)* | | *80.59* | *104 %* | *80.38* |
+
+The class's 16 prototypes and GT1 cars lap within 2.1 % (3.8 % before). The Panoz and XJ220 race cars stay far behind,
+as before. GT4 leaves blanks the converter fills: the Pescarolos' weight (`gt4tool car`: 900 kg) and the 2J's height
+(1,040 mm).

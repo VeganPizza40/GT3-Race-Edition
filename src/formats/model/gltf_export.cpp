@@ -69,19 +69,21 @@ bool exported(const scene::Primitive& p, const GlbExportOptions& opt) {
 
 // The name load_glb gives a role by (gltf.h). `shiny_rim`: a rim that draws reflection passes (GlbExportOptions::rim).
 // Passes are named for what they do, with none of the role words.
-std::string role_of(const scene::Primitive& p, bool rim, bool shiny_rim) {
+std::string role_of(const scene::Primitive& p, bool rim, bool shiny_rim, bool glass_by_flag = false) {
     if (p.flags & scene::kAlphaOnly) return "framealpha";
     if (p.flags & scene::kDepthOnly) return "depthpass";
     if (p.flags & scene::kMultiplyDest) return "multiply";
     if (p.material.valid && p.material.specular_local) return "sheen";
     if ((p.flags & scene::kEnvironmentMap) || p.env_kind != 0) return "env";
     if (rim) return shiny_rim && !(p.flags & (scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest)) ? "chrome" : "mat";
+    if (p.flags & scene::kBrakeLit) return "brakeon";
+    if (p.flags & scene::kBrakeUnlit) return "brakeoff";
     if (p.flags & scene::kTintable) return "paint";
     const scene::Material& m = p.material;
     if (m.valid) {
         if (std::max({m.lamp_emission[0], m.lamp_emission[1], m.lamp_emission[2]}) > 0) return "brake";
         if (std::max({m.emission[0], m.emission[1], m.emission[2]}) > 0.5f) return "lamp";
-        if ((p.flags & scene::kAlphaBlend) && !(p.flags & scene::kUnlit)) return "glass";
+        if ((p.flags & scene::kAlphaBlend) && !(p.flags & scene::kUnlit) && (!glass_by_flag || (p.flags & scene::kGlass))) return "glass";
     }
     return "mat";
 }
@@ -322,7 +324,7 @@ Bytes export_glb_layers(const std::vector<GlbLayer>& layers, const GlbExportOpti
             m += ",\"extras\":" + extras;
             if (auto it = material_of.find(m); it != material_of.end()) return it->second;
             const int n = int(material_of.size());
-            std::string name = role_of(p, opt.rim, shiny_rim) + (tex >= 0 ? "_tex" + std::to_string(tex) : "_plain") +
+            std::string name = role_of(p, opt.rim, shiny_rim, opt.glass_by_flag) + (tex >= 0 ? "_tex" + std::to_string(tex) : "_plain") +
                                (blend ? "_blend" : test ? "_cutout" : "") + (p.flags & scene::kDoubleSided ? "_2s" : "");
             if (const int used = names[name]++) name += "_" + std::to_string(used + 1);
             materials += std::string(n ? "," : "") + "{\"name\":" + quoted(name) + m + "}";

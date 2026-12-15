@@ -17,9 +17,9 @@ python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc
 | Torque curve, rev limit | GT4's curve (`gt4tool cardb <car> curve`), ft.lb to N m |
 | Gearbox and final drive | GT4's spec sheet |
 | Stock ride height | GT4's `SUSPENSION` row (`su_<car>_a` +0x04 front, +0x0A rear) |
-| Lamps | `gt4tool car-lamps`, lifted with the body |
-| Body: race model (driver in) and showroom model | `gt3tool gt4-car`: the car's CAR4 file through GT4 Revisited's car model code (`src/gt4r/formats/model/car_model.*`) |
-| Rims | `gt3tool gt4-wheel`: the car file's own wheel set, as a mod wheel only that car wears |
+| Lamp glows | `gt4tool car-lamps` (its points already stand on GT3's ground) |
+| Body: race model (driver in, lights off), evening and night model (lights on) and showroom model | `gt3tool gt4-car`: the car's CAR4 file through GT4 Revisited's car model code (`src/gt4r/formats/model/car_model.*`) |
+| Rims | `gt3tool gt4-wheel`: the car file's own wheel set, as a mod wheel only that car wears (`gt4_<disc model>`: a wheel's label is at most 32 characters) |
 | Suspension geometry, steering, compounds, brakes, aids, sound | The GT3 donor (docs/MODDING.md "Adding cars") |
 | Drag (cd, frontal area), paint, road-test figures | `CARS` in the converter |
 
@@ -29,6 +29,19 @@ Two things differ between GT4's car files and GT3's:
   "Frame"); GT3's is the ground. `gt4-car` lifts the body by the stock ride height.
 - **The brake discs and calipers.** GT4 draws them in each wheel's frame, so in a still body they sit together under
   its middle; `gt4-car` leaves them out (GT3 draws the wheels).
+
+- **The lamps.** GT4 draws a lamp's lens in a switch of its draw program: callback 7 the lamp level (case 1: the lit
+  head and marker lenses), callback 0 the brake (case 1: the lit brake lens, case 0 the unlit one; GT4 Revisited:
+  docs/formats/model.md "Callbacks"). GT3's mod bodies have no switches, so `gt4-car` builds the body with the brake's
+  cases compared: the lights' case it chooses (`off` for `race` and the showroom, `on` for `eve` and `night`, whose lit
+  lenses become self-lit "lamp" materials), and both brake cases kept, the lit lens marked `brakeon` (drawn only in
+  GT3's brake-lamp body: while braking, and as a tail lamp after sunset) and the unlit one `brakeoff` (only outside it). The lights-on model keeps only the lit lens, self-lit, as the tail
+  lamp (GT4 lights a tail lamp by its glow alone; GT3's evening and night models have lit lenses), brighter while braking.
+- **See-through texels.** GT4 draws some shapes without a blend state whose textures have empty or see-through texels
+  (a trim's empty middle, a gloss laid over a tail lamp's lens); GT3 drew them solid, black over the lamps. `gt4-car`
+  cuts such a shape out where its texels are empty, and blends one whose texture has no whole texel. Only evenly
+  see-through blended shapes are windows ("glass": GT3 adds a reflection over a window's whole shape, which showed as
+  squares over GT4's decals).
 
 GT4's wheel set needs no turning: its outer face is at x = 0 facing +x, as GT3's rims are. `gt4-wheel` scales it to
 GT3's rim unit: the tyre's radius less three quarters of its sidewall.

@@ -640,6 +640,7 @@ recognised by name:
 | `glass`, `window` | glass, reflective; alpha blended when its alpha is under 1 |
 | `chrome`, `metal` | its base colour, shiny and reflective |
 | `brake`, `tail` | rear lamps, lit while braking |
+| `brakeon` / `brakeoff` | a brake lamp's lit lens, drawn only while braking (and as a tail lamp after sunset), and the unlit lens it takes the place of, drawn only otherwise |
 | `head`, `lamp`, `light` | lamps, self-lit |
 | anything else | lit with its base colour (trim, grille, tyres...) |
 

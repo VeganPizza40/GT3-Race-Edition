@@ -158,7 +158,8 @@ void patch_program(Bytes& b, size_t start, ConvertStats& st, const Scene& scene,
                 if (op == 0x4D) value = id < scene.registers.size() ? s64(s32(scene.registers[id])) : 0;
                 else if (scene.resolve_callbacks) {
                     const auto it = scene.callback_values.find(u16(id));
-                    value = it != scene.callback_values.end() ? it->second : scene.callback_default;
+                    if (it != scene.callback_values.end()) value = it->second;
+                    else if (!scene.resolve_listed_only) value = scene.callback_default;
                 }
                 if (value) {
                     ++st.replaced_commands;

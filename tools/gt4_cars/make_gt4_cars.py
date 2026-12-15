@@ -4,8 +4,8 @@
     python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc> <mods folder>
 
 Writes <mods folder>/gt4_cars: per car a car file (cars/<label>.ini), its GT4 body (models/<label>.glb, the race's model
-with the driver in; models/<label>_menu.glb, the showroom's) and its own rims (wheels/<label>_rim.ini, a mod wheel only it
-wears), and makers/ for GT4 makers GT3's discs lack. Nothing of it
+with the driver in; models/<label>_menu.glb, the showroom's) and its own rims (wheels/gt4_<disc model>.ini, a mod wheel only
+it wears), models/<label>_lights.glb (the evening's and night's body, lights on), and makers/ for GT4 makers GT3's discs lack. Nothing of it
 is kept with the game: the numbers, the torque curve, the lamps and the bodies are read from the disc each time
 (gt4tool from GT4 Revisited: cardb, car, car-lamps; gt3tool gt4-car), the rest (suspension, steering, compounds, brakes,
 sound) is the GT3 donor's (docs/MODDING.md "Adding cars"). The cars' classes are in src/game/race_classes.ini.
@@ -83,22 +83,13 @@ def model_of(gt4tool, disc, label):
     return m.group(1) if m else None
 
 
-def lamps(gt4tool, disc, label, lift_m):
-    """The car's [lamps] (gt4tool car-lamps), raised with the body (ride_heights)."""
+def lamps(gt4tool, disc, label):
+    """The car's [lamps] (gt4tool car-lamps: its points are on GT3's frame already, the ground under the body at its
+    ride height)."""
     out = []
     for line in run(gt4tool, "car-lamps", disc, label).splitlines():
-        if not line or line.startswith(";"):
-            continue
-        if "=" in line:
-            key, val = line.split("=", 1)
-            lamps_ = []
-            for lamp in val.split(","):
-                w = lamp.split()
-                for at in [0] + [i + 1 for i, x in enumerate(w) if x == "test"]:  # a place's x y z: y lifted
-                    w[at + 1] = f"{float(w[at + 1]) + lift_m:.4f}"
-                lamps_.append(" ".join(w))
-            line = key + "= " + ", ".join(lamps_)
-        out.append(line)
+        if line and not line.startswith(";"):
+            out.append(line)
     return "\n".join(out)
 
 
@@ -118,7 +109,7 @@ def num(s):
     return float(re.search(r"[\d.]+", s.replace(",", "")).group(0))
 
 
-def car_file(label, extra, sp, pts, limit, lamp_text, ride):
+def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim):
     gt3 = label + "_gt4"
     year = int(re.search(r"(\d{4})", sp["Year"]).group(1))
     price = int(num(sp.get("List price", sp["Price"]).replace("Cr.", "")))  # (a car the dealers sell: its price alone)
@@ -179,7 +170,9 @@ rear = {sp['Tires, rear']}
 [model]
 race = models/{gt3}.glb
 menu = models/{gt3}_menu.glb
-wheel = {gt3}_rim
+eve = models/{gt3}_lights.glb
+night = models/{gt3}_lights.glb
+wheel = {rim}
 
 {lamp_text}
 
@@ -223,15 +216,18 @@ priority = 5
         if not ride:
             sys.exit(f"{label}: no ride height on the disc")
         lift = (ride[0] + ride[1]) / 2
-        for folder, out in (("lod", gt3 + ".glb"), ("menu", gt3 + "_menu.glb")):
-            run(gt3tool, "gt4-car", gt3disc, gt4disc, model, os.path.join(root, "models", out), folder, str(extra["paint"]), str(lift))
+        # the races' body with the lights off, the evening's and night's with them on (lit lenses), the showroom's
+        for folder, out, lights in (("lod", gt3 + ".glb", "off"), ("lod", gt3 + "_lights.glb", "on"), ("menu", gt3 + "_menu.glb", "off")):
+            run(gt3tool, "gt4-car", gt3disc, gt4disc, model, os.path.join(root, "models", out), folder, str(extra["paint"]), str(lift),
+                lights)
         # its own rims (a mod wheel only it wears)
-        for folder, out in (("lod", gt3 + "_rim.glb"), ("menu", gt3 + "_rim_menu.glb")):
+        rim = "gt4_" + model  # (a wheel's label is at most 32 characters: the disc's model name, not the car's label)
+        for folder, out in (("lod", rim + ".glb"), ("menu", rim + "_menu.glb")):
             run(gt3tool, "gt4-wheel", gt3disc, gt4disc, model, os.path.join(root, "models", out), sp["Tires, front"], folder)
-        with open(os.path.join(root, "wheels", gt3 + "_rim.ini"), "w") as f:
-            f.write(f"[wheel]\nlabel = {gt3}_rim\nfor_sale = no\nrace = models/{gt3}_rim.glb\nmenu = models/{gt3}_rim_menu.glb\n")
+        with open(os.path.join(root, "wheels", rim + ".ini"), "w") as f:
+            f.write(f"[wheel]\nlabel = {rim}\nfor_sale = no\nrace = models/{rim}.glb\nmenu = models/{rim}_menu.glb\n")
         with open(os.path.join(root, "cars", gt3 + ".ini"), "w") as f:
-            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label, lift / 1000), ride))
+            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim))
         if extra["maker"] in MAKERS:
             makers_needed.add(extra["maker"])
         print(f"{gt3}: {sp['Power']}, {sp['Weight']}, model {model}")

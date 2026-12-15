@@ -108,6 +108,8 @@ struct Scene {
     bool resolve_callbacks = false;
     std::map<u16, int> callback_values;
     int callback_default = 0;
+    // Ours (gt3tool gt4-car): with it only the ids in callback_values are settled; the others draw every case.
+    bool resolve_listed_only = false;
     // >= 0: only the shapes drawn inside the constructs of the switches with this id are kept
     // (a car's brake parts, drawn in the wheel's frame under id 11 + wheel).
     int only_inside = -1;

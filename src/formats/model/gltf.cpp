@@ -484,6 +484,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
 
         const Value& mat = g.doc["materials"][size_t(prim["material"].integer(-1))];
         Role role = role_of(mat["name"].string());
+        const std::string name_l = lower(mat["name"].string());
         const Value& pbr = mat["pbrMetallicRoughness"];
         float base[4] = {1, 1, 1, 1};
         for (int k = 0; k < 4; ++k)
@@ -580,6 +581,11 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
             p.material.emission[k] = role == Role::Lamp ? 0.6f : emissive[k];
         }
         if (role == Role::BrakeLamp) p.material.lamp_emission[0] = 1.2f, p.material.lamp_emission[1] = 0.25f;
+        if (role == Role::BrakeLamp && name_l.find("brakeon") != std::string::npos) p.flags |= scene::kBrakeLit;
+        if (role == Role::BrakeLamp && name_l.find("brakeoff") != std::string::npos) {
+            p.flags |= scene::kBrakeUnlit;
+            std::fill(p.material.lamp_emission, p.material.lamp_emission + 3, 0.0f);
+        }
         p.material.shininess = role == Role::Paint ? 24 : role == Role::Glass || role == Role::Metal ? 48 : 8 + 40 * (1 - rough);
         if (mat["extensions"].has("KHR_materials_unlit")) p.flags |= scene::kUnlit; // (vertex colours only)
         if (opt.course) p.flags |= scene::kUnlit, p.material = {};

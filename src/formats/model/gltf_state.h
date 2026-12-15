@@ -38,6 +38,8 @@ inline constexpr FlagName kFlagNames[] = {
     {scene::kCoplanarOverlay, "overlay"},
     {scene::kClampU, "clampU"},
     {scene::kClampV, "clampV"},
+    {scene::kBrakeLit, "brakeLit"},
+    {scene::kBrakeUnlit, "brakeUnlit"},
 };
 
 // The blend bits glTF's alphaMode stands for: BLEND when any is set.

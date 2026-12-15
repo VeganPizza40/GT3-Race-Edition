@@ -376,8 +376,9 @@ namespace {
 
 // Mod cars: stretch the borrowed body, then (with a glTF body) put the mod's
 // body in place of the car file's, at every LOD the file has. `loaded`: the mod's body, read on first use and kept for
-// a second model (the brake body).
-void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& name, std::optional<scene::Model>& loaded) {
+// a second model (the brake body: `lit`, which keeps the body's lit brake lenses in place of the unlit ones, scene::kBrakeLit).
+void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& name, std::optional<scene::Model>& loaded,
+                    bool lit = false) {
     if (mod.fit) fit_body(m, *mod.fit);
     if (!mod.glb) return;
     if (!loaded) {
@@ -408,6 +409,8 @@ void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& n
         for (const scene::Mesh& src : own.meshes) {
             scene::Mesh mesh = src;
             mesh.lod = lod;
+            const u32 drop = lit ? scene::kBrakeUnlit : scene::kBrakeLit;
+            std::erase_if(mesh.primitives, [&](const scene::Primitive& p) { return (p.flags & drop) != 0; });
             for (scene::Primitive& p : mesh.primitives)
                 if (p.texture >= 0) p.texture += tex0;
             m.meshes.push_back(std::move(mesh));
@@ -683,14 +686,14 @@ scene::Model load_car_model(ByteSpan data, const CarModelOptions& opt_in, const 
     if (opt.lod >= 0) {
         gtm1::MorphDraws md;
         scene::Model m = car_lod(f, g, opt, opt.lod, name, morphs ? &md : nullptr, opt.clut_sets, cache, opt.brake_body);
-        auto complete = [&](scene::Model& x) {
-            if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body);
+        auto complete = [&](scene::Model& x, bool lit = false) {
+            if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit);
             carry_livery(x);
             x.compute_bounds();
         };
         mark_car_glass(m);
         complete(m);
-        if (opt.brake_body) mark_car_glass(*opt.brake_body), complete(*opt.brake_body);
+        if (opt.brake_body) mark_car_glass(*opt.brake_body), complete(*opt.brake_body, true);
         if (!md.empty()) opt.morphs->push_back(std::move(md));
         return m;
     }
@@ -716,14 +719,14 @@ scene::Model load_car_model(ByteSpan data, const CarModelOptions& opt_in, const 
             opt.morphs->push_back(std::move(md));
         }
     }
-    auto complete = [&](scene::Model& x) {
-        if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body);
+    auto complete = [&](scene::Model& x, bool lit = false) {
+        if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit);
         carry_livery(x);
         x.compute_bounds();
     };
     complete(all);
     if (opt.brake_body) {
-        complete(all_lit);
+        complete(all_lit, true);
         *opt.brake_body = std::move(all_lit);
     }
     return all;

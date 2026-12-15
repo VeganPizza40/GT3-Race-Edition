@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
+#include <set>
 #include <string>
 
 namespace gt3r::tool {
@@ -26,6 +28,7 @@ int gt4_car(Disc&, const Args& a) {
     const std::string folder = a.size() > 3 ? a[3] : "lod"; // lod: the races' model (the driver in); menu: the showroom's
     const u32 paint = a.size() > 4 ? u32(std::atoi(a[4].c_str())) : 0;
     const float lift = a.size() > 5 ? float(std::atof(a[5].c_str())) * 0.001f : 0; // the stock ride height, mm
+    const bool lights = a.size() > 6 && a[6] == "on"; // the lights on (the night model) or off
     std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(iso);
     Volume& vol = disc->volume();
     const Volume::Entry* e = vol.find("car/" + folder + "/" + model);
@@ -36,10 +39,88 @@ int gt4_car(Disc&, const Args& a) {
     const Bytes file = vol.read(*e);
     Bytes pat;
     if (const Volume::Entry* p = vol.find("car/" + folder + "/" + model + ".pat")) pat = vol.read(*p);
-    gt4r::car::Options o;
-    o.paint = paint;
-    o.wheels = false; // GT3 builds the wheels from the car file's tyre sizes and track
-    scene::Model m = gt4r::car::build_car(file, pat, nullptr, o, model);
+    // The body's lamps (docs/formats/model.md in GT4 Revisited, "Callbacks"): GT4 draws a lamp's lens in a switch,
+    // callback 7 the lamp level (0 lights off, 1 on: the lit head and tail lenses) and callback 0 the brake (1: the
+    // lit brake lenses). GT3 has no switches: the body is drawn with the brake off and the lights `lights` (on: the
+    // night model), and its lenses are marked by their materials, as a glTF car's are (docs/MODDING.md "Car
+    // models"): the lit lenses of lights on self-lit ("lamp"); the brake's two cases both kept, its lit lenses drawn
+    // only in GT3's brake body (while braking, and as tail lamps after sunset: "brakeon") and the unlit ones only
+    // outside it ("brakeoff").
+    const gt4r::car::CarFile c = gt4r::car::CarFile::parse(file);
+    if (c.body_paint && c.body_paint < file.size()) pat = Bytes(file.begin() + ptrdiff_t(c.body_paint), file.end());
+    const bool painted = gt4r::car::paint_count(pat) > 0;
+    const Bytes set = painted ? gt4r::car::apply_paint(ByteSpan(file).subspan(c.body), pat, paint)
+                              : Bytes(file.begin() + ptrdiff_t(c.body), file.end());
+    auto build = [&](int level, int brake) {
+        gt4r::mdls::Options mo;
+        mo.model = 0;
+        mo.scene.resolve_callbacks = true;
+        mo.scene.resolve_listed_only = true;
+        mo.scene.callback_values = {{0, brake}, {7, level}};
+        return gt4r::mdls::build_model(set, mo, model);
+    };
+    // The builds compared shape by shape: a primitive's mark is its texture and its triangles' corners.
+    auto mark = [](const scene::Mesh& mesh, const scene::Primitive& p) {
+        double sx = 0, sy = 0, sz = 0;
+        for (u32 i = p.first_index; i < p.first_index + p.index_count; ++i) {
+            const scene::Vertex& v = mesh.vertices[mesh.indices[i]];
+            sx += v.pos[0], sy += v.pos[1], sz += v.pos[2];
+        }
+        char b[160];
+        std::snprintf(b, sizeof b, "%d %u %u %.4f %.4f %.4f", p.texture, p.flags, p.index_count, sx, sy, sz);
+        return std::string(b);
+    };
+    auto marks_of = [&](const scene::Model& x) {
+        std::multiset<std::string> out;
+        for (const scene::Mesh& mesh : x.meshes)
+            for (const scene::Primitive& p : mesh.primitives) out.insert(mark(mesh, p));
+        return out;
+    };
+    const int level = lights ? 1 : 0;
+    scene::Model m = build(level, 0);
+    const scene::Model pressed = build(level, 1);
+    const std::multiset<std::string> off_marks = lights ? marks_of(build(0, 0)) : marks_of(m), pressed_marks = marks_of(pressed),
+                                     base_marks = marks_of(m);
+    size_t lit_n = 0, on_n = 0, off_n = 0;
+    for (scene::Mesh& mesh : m.meshes)
+        for (scene::Primitive& p : mesh.primitives) {
+            const std::string k = mark(mesh, p);
+            if (!pressed_marks.count(k)) { // drawn only with the brake off (with the lights on: never, below)
+                p.flags |= scene::kBrakeUnlit;
+                ++off_n;
+            } else if (!off_marks.count(k)) { // drawn only with the lights on
+                p.material.valid = true;
+                std::fill(p.material.emission, p.material.emission + 3, 0.6f);
+                ++lit_n;
+            }
+        }
+    // The lit brake lenses: the pressed build's shapes the body has not, added to it.
+    if (m.meshes.size() == pressed.meshes.size())
+        for (size_t i = 0; i < m.meshes.size(); ++i) {
+            scene::Mesh& to = m.meshes[i];
+            const scene::Mesh& from = pressed.meshes[i];
+            for (const scene::Primitive& p : from.primitives) {
+                if (base_marks.count(mark(from, p))) continue;
+                scene::Primitive q = p;
+                q.first_index = u32(to.indices.size());
+                for (u32 k = p.first_index; k < p.first_index + p.index_count; ++k) {
+                    to.indices.push_back(u32(to.vertices.size()));
+                    to.vertices.push_back(from.vertices[from.indices[k]]);
+                }
+                q.material.valid = true;
+                q.material.lamp_emission[0] = 1.2f, q.material.lamp_emission[1] = 0.25f;
+                // With the lights on the lit lens is the tail lamp, always drawn and self-lit (GT4 lights a tail lamp by
+                // its glow alone; GT3's evening and night models have lit lenses), brighter while braking.
+                if (lights) std::fill(q.material.emission, q.material.emission + 3, 0.6f);
+                else q.flags |= scene::kBrakeLit;
+                to.primitives.push_back(q);
+                ++on_n;
+            }
+        }
+    if (lights)
+        for (scene::Mesh& mesh : m.meshes)
+            std::erase_if(mesh.primitives, [](const scene::Primitive& p) { return (p.flags & scene::kBrakeUnlit) != 0; });
+    std::printf("lights %s: %zu lit lens parts; brake lenses %zu lit, %zu unlit\n", lights ? "on" : "off", lit_n, on_n, off_n);
     // GT4's y = 0 is the body's underside at its ride height (docs/formats/model.md in GT4 Revisited: "Frame"); GT3's is
     // the ground. And the parts GT4 draws in each wheel's frame (brake discs and calipers: CarFile suspension links) are
     // modelled about the origin: in a still body they sit together under its middle, so they are left out (GT3 draws
@@ -59,11 +140,45 @@ int gt4_car(Disc&, const Args& a) {
         mesh.primitives = std::move(keep);
         for (scene::Vertex& v : mesh.vertices) v.pos[1] += lift;
     }
+    // A shape GT4 draws without a blend state can still have see-through texels: a trim's empty middle, or a gloss laid
+    // over a lamp's lens whose texture is see-through everywhere. GT3 draws such a shape solid (black where its texels
+    // are empty), so it is given a state: blended when no texel of its texture is whole (the gloss), else cut out where
+    // its texels are empty. (A body texture's alpha between, its reflection's, is left as it is.)
+    std::map<int, std::pair<u32, u32>> alpha_of; // texture -> its texels' least and greatest alpha
+    auto alpha = [&](int t) {
+        if (auto it = alpha_of.find(t); it != alpha_of.end()) return it->second;
+        u32 lo = 255, hi = 0;
+        if (t >= 0 && size_t(t) < m.textures.size())
+            for (u32 px : m.textures[size_t(t)].rgba) lo = std::min(lo, px >> 24), hi = std::max(hi, px >> 24);
+        return alpha_of[t] = {lo, hi};
+    };
+    size_t cut = 0, blended = 0, windows = 0;
+    for (scene::Mesh& mesh : m.meshes)
+        for (scene::Primitive& p : mesh.primitives) {
+            const auto [lo, hi] = alpha(p.texture);
+            if (!(p.flags & (scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest | scene::kMultiplyDest)) && (hi < 248 || lo < 8)) {
+                p.flags |= scene::kAlphaTest;
+                p.alpha_ref = 0.03f;
+                if (hi < 248) p.flags |= scene::kAlphaBlend, ++blended;
+                else ++cut;
+            }
+            // A blended shape is a window when its texture is evenly see-through: none of it whole, none empty (cut to a
+            // shape it is a decal, which GT3's window reflection would cover whole; partly whole, a body part blended
+            // by its reflection's alpha). Only windows are exported as glass (GlbExportOptions::glass_by_flag).
+            if ((p.flags & scene::kAlphaBlend) && !(p.flags & scene::kAdditive)) {
+                if (lo >= 8 && hi < 248) p.flags |= scene::kGlass, ++windows;
+                else if (!(p.flags & scene::kAlphaTest)) p.flags |= scene::kAlphaTest, p.alpha_ref = 0.03f;
+            }
+        }
+    std::printf("%zu window shapes\n", windows);
+    std::printf("%zu solid shapes cut out where empty, %zu blended (see-through everywhere)\n", cut, blended);
     m.compute_bounds();
     std::printf("%zu wheel parts left out, lifted %.3f m\n", dropped, double(lift));
     std::printf("%s: %zu meshes, %zu textures, %u paints\n", model.c_str(), m.meshes.size(), m.textures.size(),
                 gt4r::car::paint_count(pat));
-    const Bytes glb = export_glb(m);
+    GlbExportOptions go;
+    go.glass_by_flag = true;
+    const Bytes glb = export_glb(m, go);
     if (!write_host_file(out, glb)) {
         std::printf("cannot write %s\n", out.c_str());
         return 1;
@@ -145,7 +260,7 @@ int gt4_wheel(Disc&, const Args& a) {
 GT3TOOL_COMMAND(gt4_wheel, "gt4-wheel", "<gt4 disc> <model> <out.glb> <tyre size> [lod | menu]",
                 "a Gran Turismo 4 car's own rim from its disc as a mod wheel's .glb", 4, gt4_wheel);
 
-GT3TOOL_COMMAND(gt4_car, "gt4-car", "<gt4 disc> <model> <out.glb> [lod | menu] [paint] [ride height mm]",
+GT3TOOL_COMMAND(gt4_car, "gt4-car", "<gt4 disc> <model> <out.glb> [lod | menu] [paint] [ride height mm] [lights off | on]",
                 "a Gran Turismo 4 car's body from its disc as a mod car's .glb", 3, gt4_car);
 
 } // namespace gt3r::tool

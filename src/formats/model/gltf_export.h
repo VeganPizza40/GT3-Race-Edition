@@ -43,6 +43,9 @@ struct GlbExportOptions {
     // spokes, not windows), and when the rim draws reflection passes, its opaque surfaces "chrome_", which loads them
     // back with a shine and reflections of their own (the passes themselves are left out, as above).
     bool rim = false;
+    // Only the primitives marked scene::kGlass are named "glass_" (a car whose other blended surfaces are decals, which a
+    // window's reflection pass would cover whole: gt3tool gt4-car).
+    bool glass_by_flag = false;
 };
 
 Bytes export_glb(const scene::Model& model, const GlbExportOptions& opt = {});

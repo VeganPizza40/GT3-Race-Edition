@@ -74,6 +74,11 @@ enum PrimitiveFlags : u32 {
     // in the far side; our MSAA (shaded at pixel centres past the triangle) and mip levels would.
     kClampU = 1u << 18,
     kClampV = 1u << 19,
+    // A car's lit brake lens (GT4's brake switch, case 1; a glTF "brakeon" material): drawn only in the brake-lamp
+    // body (CarModelOptions::brake_body: while braking, and as a tail lamp after sunset), not in the car's own.
+    kBrakeLit = 1u << 20,
+    // The lens it is drawn over (the switch's case 0; "brakeoff"): drawn only in the car's own body.
+    kBrakeUnlit = 1u << 21,
 };
 
 // Fixed-function lighting material of a lit primitive (GT3 cars: GTM1 material

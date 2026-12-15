@@ -140,10 +140,11 @@ int gt4_car(Disc&, const Args& a) {
         mesh.primitives = std::move(keep);
         for (scene::Vertex& v : mesh.vertices) v.pos[1] += lift;
     }
-    // A shape GT4 draws without a blend state can still have see-through texels: a trim's empty middle, or a gloss laid
-    // over a lamp's lens whose texture is see-through everywhere. GT3 draws such a shape solid (black where its texels
-    // are empty), so it is given a state: blended when no texel of its texture is whole (the gloss), else cut out where
-    // its texels are empty. (A body texture's alpha between, its reflection's, is left as it is.)
+    // A shape GT4 draws without a blend state can have see-through texels over a lamp: a trim's empty middle, or a gloss
+    // laid over the lens whose texture is see-through everywhere. GT3 draws it solid, black over the lamp, so such a
+    // shape lying over a lamp's lens is given a state: blended when no texel of its texture is whole (the gloss), else
+    // cut out where its texels are empty. Elsewhere a solid shape's alpha is its reflection's (a body panel, a grille)
+    // and is left as it is.
     std::map<int, std::pair<u32, u32>> alpha_of; // texture -> its texels' least and greatest alpha
     auto alpha = [&](int t) {
         if (auto it = alpha_of.find(t); it != alpha_of.end()) return it->second;
@@ -152,15 +153,57 @@ int gt4_car(Disc&, const Args& a) {
             for (u32 px : m.textures[size_t(t)].rgba) lo = std::min(lo, px >> 24), hi = std::max(hi, px >> 24);
         return alpha_of[t] = {lo, hi};
     };
+    struct Box {
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    };
+    auto box_of = [](const scene::Mesh& mesh, const scene::Primitive& p) {
+        Box bx;
+        for (u32 i = p.first_index; i < p.first_index + p.index_count; ++i)
+            for (int k = 0; k < 3; ++k) {
+                const float v = mesh.vertices[mesh.indices[i]].pos[k];
+                bx.lo[k] = std::min(bx.lo[k], v), bx.hi[k] = std::max(bx.hi[k], v);
+            }
+        return bx;
+    };
+    auto is_lens = [](const scene::Primitive& p) {
+        const scene::Material& mt = p.material;
+        return (p.flags & (scene::kBrakeLit | scene::kBrakeUnlit)) || mt.lamp_emission[0] > 0 || mt.emission[0] > 0.5f;
+    };
+    std::vector<Box> lenses; // each lens triangle's (a shape can hold lenses all round the car: side markers)
+    for (const scene::Mesh& mesh : m.meshes)
+        for (const scene::Primitive& p : mesh.primitives)
+            if (is_lens(p))
+                for (u32 t = 0; t + 3 <= p.index_count; t += 3) {
+                    scene::Primitive tri = p;
+                    tri.first_index = p.first_index + t, tri.index_count = 3;
+                    lenses.push_back(box_of(mesh, tri));
+                }
+    // A cover is small: a trim or a gloss over a lamp, not a panel of the body or a grille.
+    auto small = [](const Box& bx) { return bx.hi[1] - bx.lo[1] < 0.3f && bx.hi[2] - bx.lo[2] < 0.25f; };
+    auto over_lens = [&](const Box& bx) {
+        for (const Box& l : lenses) {
+            bool hit = true;
+            for (int k = 0; k < 3 && hit; ++k) {
+                const float pad = k == 2 ? 0.08f : 0.02f; // (along the car: a cover stands a little out from its lens)
+                hit = bx.lo[k] <= l.hi[k] + pad && bx.hi[k] >= l.lo[k] - pad;
+            }
+            if (hit) return true;
+        }
+        return false;
+    };
     size_t cut = 0, blended = 0, windows = 0;
     for (scene::Mesh& mesh : m.meshes)
         for (scene::Primitive& p : mesh.primitives) {
             const auto [lo, hi] = alpha(p.texture);
-            if (!(p.flags & (scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest | scene::kMultiplyDest)) && (hi < 248 || lo < 8)) {
+            const bool solid = !(p.flags & (scene::kAlphaBlend | scene::kAdditive | scene::kAlphaTest | scene::kMultiplyDest));
+            if (solid && hi < 248 && !is_lens(p) && small(box_of(mesh, p)) && over_lens(box_of(mesh, p))) {
+                p.flags |= scene::kAlphaTest | scene::kAlphaBlend;
+                p.alpha_ref = 0.03f;
+                ++blended;
+            } else if (solid && lo < 8) {
                 p.flags |= scene::kAlphaTest;
                 p.alpha_ref = 0.03f;
-                if (hi < 248) p.flags |= scene::kAlphaBlend, ++blended;
-                else ++cut;
+                ++cut;
             }
             // A blended shape is a window when its texture is evenly see-through: none of it whole, none empty (cut to a
             // shape it is a decal, which GT3's window reflection would cover whole; partly whole, a body part blended
@@ -171,7 +214,7 @@ int gt4_car(Disc&, const Args& a) {
             }
         }
     std::printf("%zu window shapes\n", windows);
-    std::printf("%zu solid shapes cut out where empty, %zu blended (see-through everywhere)\n", cut, blended);
+    std::printf("over the lamps: %zu shapes cut out where empty, %zu blended (see-through everywhere)\n", cut, blended);
     m.compute_bounds();
     std::printf("%zu wheel parts left out, lifted %.3f m\n", dropped, double(lift));
     std::printf("%s: %zu meshes, %zu textures, %u paints\n", model.c_str(), m.meshes.size(), m.textures.size(),

@@ -37,11 +37,12 @@ Two things differ between GT4's car files and GT3's:
   lenses become self-lit "lamp" materials), and both brake cases kept, the lit lens marked `brakeon` (drawn only in
   GT3's brake-lamp body: while braking, and as a tail lamp after sunset) and the unlit one `brakeoff` (only outside it). The lights-on model keeps only the lit lens, self-lit, as the tail
   lamp (GT4 lights a tail lamp by its glow alone; GT3's evening and night models have lit lenses), brighter while braking.
-- **See-through texels.** GT4 draws some shapes without a blend state whose textures have empty or see-through texels
-  (a trim's empty middle, a gloss laid over a tail lamp's lens); GT3 drew them solid, black over the lamps. `gt4-car`
-  cuts such a shape out where its texels are empty, and blends one whose texture has no whole texel. Only evenly
-  see-through blended shapes are windows ("glass": GT3 adds a reflection over a window's whole shape, which showed as
-  squares over GT4's decals).
+- **See-through texels.** GT4 draws some shapes without a blend state whose textures have empty texels (an emblem's
+  surround, a trim's middle); GT3 drew those texels black, so `gt4-car` cuts them out. A solid shape's partial alpha is
+  otherwise its reflection's (body panels, grilles: blending them made the Chevelle see-through and the GTO's grille
+  clear), so only a small shape lying over a lamp's lens whose texture has no whole texel (a gloss over a tail lamp) is
+  blended. Only evenly see-through blended shapes are windows ("glass": GT3 adds a reflection over a window's whole
+  shape, which showed as squares over GT4's decals).
 
 GT4's wheel set needs no turning: its outer face is at x = 0 facing +x, as GT3's rims are. `gt4-wheel` scales it to
 GT3's rim unit: the tyre's radius less three quarters of its sidewall.

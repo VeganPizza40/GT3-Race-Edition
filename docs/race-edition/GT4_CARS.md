@@ -141,3 +141,26 @@ to 87.29 (Calibra); Classic Racers' GT40 race car 85.93. The 155 and 190E stay t
 
 The '63 Corvette (GT4 gives it about 600 PS on 195 mm tyres) spun every lap on the Cobra; on the Camaro race car or the
 C5-R it ran clean, at the Viper GTS-R's pace as built.
+
+## Group B rally cars (2026-12-15)
+
+GT4's seven Group B cars, on GT3's rally cars: the Delta HF Integrale's for the 4WD cars, the Stratos's for the Renault
+(MR) and the Nissan (FR). Timed on dirt, Tahiti and Smokey Mountain North (mean of laps 2 and 3, one same-car opponent).
+Five are far quicker than GT3's Historic Rally pair, so they get a class of their own, **Group B** (rally group); the
+Starion and the 240RS run at the Historic Rally cars' pace and join them.
+
+| Car | GT4 | Donor | Class | As built (Tahiti / Smokey) | Balance | Balanced |
+|---|---|---|---|---|---|---|
+| Peugeot 205 Turbo 16 Evolution 2 '86 | `_205_t16_wrc_ev2_86` | Delta Integrale | Group B | 103.22 / 79.70 | 40 kg, 92 % | 105.25 / 81.47 |
+| Lancia Delta S4 '85 | `delta_s4_wrc_85` | Delta Integrale | Group B | 103.25 / 80.11 | 40 kg, 92 % | 105.54 / 81.80 |
+| Ford RS200 '85 | `rs200_rally_85` | Delta Integrale | Group B | 105.55 / 81.83 | as built | |
+| Renault 5 Maxi Turbo '85 | `_5_maxi_turbo_rally_85` | Stratos rally car | Group B | 107.56 / 84.36 | 104 % | 106.58 / 83.56 |
+| Peugeot 205 Turbo 16 '85 | `_205_t16_rally_85` | Delta Integrale | Group B | 108.28 / 84.21 | 104 % | 107.35 / 83.45 |
+| Mitsubishi Starion 4WD '84 | `starion_4wd_gpb_84` | Delta Integrale | Historic Rally | 114.72 / 90.28 | 104 % | 113.51 / 89.65 |
+| Nissan 240RS '85 | `_240rs_gpb_rally_85` | Stratos rally car | Historic Rally | 120.24 / 95.24 | 104 % | 118.96 / 94.36 |
+| *Lancia Delta HF Integrale (GT3)* | | | *Historic Rally* | *113.78 / 89.44* | | |
+| *Lancia Stratos (GT3)* | | | *Historic Rally* | *113.33 / 88.91* | | |
+
+Group B's five lap within 2.2 % balanced (5.2 % as built). The 240RS stays Historic Rally's slowest, about 5 % off, even
+at 104 %. GT4 leaves the RS200's power, weight and dimensions blank: power from its curve, weight from `gt4tool car`
+(980 kg), dimensions the road car's (4,000 x 1,764 x 1,321 mm).

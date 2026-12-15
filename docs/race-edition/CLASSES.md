@@ -60,6 +60,7 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 | Race | **Classic Racers** | 4 | 2.0–5.2 | GT40s, Cobra, Stratos |
 | Race | **Formula Classic** | 6 | 0.6–0.8 | F1 1986–94 |
 | Rally | **WRC** | 10 | 3.2–4.1 | WRC 1999–2001 |
+| Rally | **Group B** | 0 + 5 | 1.9–2.7 | GT4's Group B cars only (GT4_CARS.md) |
 | Rally | **Historic Rally** | 2 | 3.5–3.7 | Delta Integrale, Stratos Rally |
 | One-make | **Beetle Cup**, **Lupo Cup** | 1 + 1 | — | VW one-make cups |
 | — | **Unlimited** | 1 | 0.8 | Pikes Peak Escudo |

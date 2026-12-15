@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.2"
+VERSION = "1.3"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -76,6 +76,14 @@ CARS.update({
     "tt_dtm_02": dict(_RACE, donor="clk_race_00", maker="Audi", name="Abt Audi TT-R", cd=0.36, area=1.90),
     "a4_dtm_04": dict(_RACE, donor="clk_race_00", maker="Audi", name="A4 DTM", cd=0.36, area=1.95),
     "corvette_z06_race_63": dict(_RACE, donor="camaro_race_00", maker="Chevrolet", name="Corvette Z06 (C2) Race Car", cd=0.40, area=1.80),
+    # Group B: on GT3's rally cars, the Delta Integrale's (4WD) and the Stratos's (MR, FR).
+    "delta_s4_wrc_85": dict(_RACE, donor="delta_hf_integrale_wrc_00", maker="Lancia", name="Delta S4 Rally Car", cd=0.40, area=1.85),
+    "_205_t16_wrc_ev2_86": dict(_RACE, donor="delta_hf_integrale_wrc_00", maker="Peugeot", name="205 Turbo 16 Evolution 2 Rally Car", cd=0.40, area=1.85),
+    "_205_t16_rally_85": dict(_RACE, donor="delta_hf_integrale_wrc_00", maker="Peugeot", name="205 Turbo 16 Rally Car", cd=0.40, area=1.85),
+    "rs200_rally_85": dict(_RACE, donor="delta_hf_integrale_wrc_00", maker="Ford", name="RS200 Rally Car", cd=0.40, area=1.85, length=4000, width=1764, height=1321),
+    "starion_4wd_gpb_84": dict(_RACE, donor="delta_hf_integrale_wrc_00", maker="Mitsubishi", name="Starion 4WD Rally Car", cd=0.40, area=1.95),
+    "_5_maxi_turbo_rally_85": dict(_RACE, donor="stratos_wrc_00", maker="Renault", name="5 Maxi Turbo Rally Car", cd=0.42, area=1.85),
+    "_240rs_gpb_rally_85": dict(_RACE, donor="stratos_wrc_00", maker="Nissan", name="240RS Rally Car", cd=0.40, area=1.90),
 })
 
 # GT4 makers no GT3 disc dealer sells: a dealer each on the US page (docs/MODDING.md "Dealers and makers").

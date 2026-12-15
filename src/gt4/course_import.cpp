@@ -1239,6 +1239,22 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         const std::string base = name.rfind("r_", 0) == 0 ? name.substr(2) : name; // (and reversed)
         s[8] = std::max<u8>(s[8], base == "hongkong" ? 32 : walled.count(base) ? 25 : 40);
         if (name == "grandcanyon") s[8] = 25; // (GT4's own is 30)
+        // The open circuits' corners (and their reverses') at 90 % of GT4's corner speed, 90 at most. GT3's drivers
+        // took GT4's corners too fast and ran wide onto the grass and sand at all of them (16 road cars, 3 laps: 4-13
+        // times a car a lap at Infineon, Suzuka, Tsukuba, Motorland and Le Mans; GT500 cars 5-8 at Infineon, Suzuka
+        // and Tsukuba). So, road cars: Suzuka 367 times off to 74, laps 166 s to 146; Le Mans 411 to 175, 302 s to
+        // 287; Infineon 326 to 221, 117 s to 112; Suzuka East 206 to 90, 77 s to 61; Suzuka West 233 to 36; Grand
+        // Valley East 147 to 77; the Fujis 43-156 to 9-112; the Nordschleife 968 to 781, 494 s to 484; GT500 cars:
+        // Suzuka 160 to 67, Infineon 271 to 191, Tsukuba 210 to 190, laps 0.4-2 % slower. Without the corner bonus too
+        // they were off half as often again but the GT500 cars 3-6 % slower; with half of it, as with all of it; at
+        // 85 % the road cars slower as well; at Infineon's 93 (90 % of 103) off 263 times. Motorland's and Infineon's
+        // NASCAR course's cars ran off as often at 90 %, Autumn Ring's GT500 cars too (and slower), High Speed Ring's
+        // hardly at all (2 times in 32 car-laps): they, the streets, ovals, dirt and snow keep GT4's.
+        static const std::set<std::string> circuits = {
+            "20r60r", "fisco", "fisco_old", "new_fisco", "new_fisco_gt", "grandvalley_east", "infineon", "mini",
+            "motegi", "motegi_east", "motegi_west", "nurburgring", "sarthe", "sarthe_old", "suzuka", "suzuka_east",
+            "suzuka_west", "tsukuba", "tsukuba_wet"};
+        if (circuits.count(base)) s[1] = u8(std::min(90, (s[1] * 9 + 5) / 10));
     }
     // The environment: GT4's own block over the donor's. Every field GT3 reads is at the same offset in GT4's (GT4
     // Revisited's docs/formats/course.md "Env0"); GT4's colours are kept at half strength for its picture's

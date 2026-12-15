@@ -207,6 +207,50 @@ Still: Motorland is tight, and an 8-car field spins in traffic at its fast left 
 car a lap spent under 15 km/h (Tsukuba, Autumn Ring and Autumn Ring Mini with the same field: 0-4 s in all). Slower
 corners there, or a 25 or 30 m look-ahead, did no better.
 
+## 17. Off the road less on the circuits (converter version 27)
+
+Raced in December 2026 at Infineon, High Speed Ring and Le Mans, the drivers left the road at corner after corner. A
+survey of every forward GT4 course (16 road cars, 3 laps; `aiq.py` in the tuning folder counts a car's wheels on grass
+or sand, or off every triangle, as a time off): 4-13 times a car a lap at the circuits, none on the walled streets. The
+plots showed it is mostly the outside of the corners: the cars come in faster than they can turn, which no line edit
+fixes. GT3's drivers take a corner's speed from its arc, plus the 20 km/h corner bonus, and GT4's corner speeds
+(98-106 %) are for GT4's drivers.
+
+The circuits' corner speed is now 90 % of GT4's, 90 at most (driver set byte 1), on both classes, and their reverses'.
+Road cars, times off and mean lap, before / after:
+
+| Course | Times off | Lap (s) |
+|---|---|---|
+| Suzuka | 367 / 74 | 165.7 / 146.4 |
+| Suzuka East | 206 / 77 | 77.2 / 60.5 |
+| Suzuka West | 233 / 38 | 107.9 / 96.0 |
+| Le Mans | 411 / 175 | 301.9 / 287.5 |
+| Le Mans (no chicanes) | 334 / 160 | 274.9 / 261.6 |
+| Infineon | 326 / 221 | 117.1 / 111.9 |
+| Tsukuba | 198 / 175 | 70.7 / 67.2 |
+| Grand Valley East | 147 / 77 | 79.5 / 77.2 |
+| Fuji 80s, 90s, 2005, 2005 GT | 43 / 9, 43 / 12, 156 / 112, 65 / 44 | 0.6-2.4 s faster |
+| Motegi, East, West | 194 / 192, 142 / 101, 80 / 64 | 1.5-4.8 s faster |
+| Autumn Ring Mini | 50 / 14 | 44.4 / 44.3 |
+| Nordschleife | 968 / 781 | 493.9 / 483.7 |
+| Tsukuba Wet, Driving Park | 273 / 259, 136 / 131 | about the same |
+
+GT500 cars: Suzuka 160 / 67 (laps 0.7 % slower), Suzuka East 72 / 30 (as fast), Infineon 271 / 191 (0.4 % slower),
+Tsukuba 210 / 190 (2 % slower), Le Mans 313 / 241 (0.7 % slower).
+
+Tried and not taken: no corner bonus as well (half as often off again, but the GT500 cars 3-6 % slower a lap); half
+the bonus (as with all of it); 85 % (the road cars slower too); Infineon at 93 (90 % of its 103: 263 times off);
+GT3's look-ahead shorter (25-30 m: fewer times off, many more swerves, laps 3-5 % slower); later braking; moving
+the line points out of the cuts round by round (`ilc.py`: Infineon 20.2 to 17.7 a car a lap after a round, Le Mans
+no better).
+
+Kept as GT4 has them: Motorland and Infineon's NASCAR course (off as often at 90 %), Autumn Ring (its GT500 cars
+slower and off as often), High Speed Ring (2 times off in 32 GT500 car-laps, 6 in 48 road car-laps; what remains there
+is a 1-3 m drift at 185 km/h and over), the streets, the oval, dirt and snow.
+
+Still off the road most: Motorland (about 8 a car a lap), Infineon's NASCAR course (9), Tsukuba Wet (8), Le Mans's
+chicanes (cut on the inside: the 40 m look-ahead), the Nordschleife (24 over its 21 km).
+
 ## What carries over, and what does not
 
 - GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass): copied as they are.

@@ -248,8 +248,17 @@ Kept as GT4 has them: Motorland and Infineon's NASCAR course (off as often at 90
 slower and off as often), High Speed Ring (2 times off in 32 GT500 car-laps, 6 in 48 road car-laps; what remains there
 is a 1-3 m drift at 185 km/h and over), the streets, the oval, dirt and snow.
 
-Still off the road most: Motorland (about 8 a car a lap), Infineon's NASCAR course (9), Tsukuba Wet (8), Le Mans's
-chicanes (cut on the inside: the 40 m look-ahead), the Nordschleife (24 over its 21 km).
+Still off the road most: Motorland (about 8 a car a lap), Infineon's NASCAR course (9), Tsukuba Wet (8), Autumn Ring
+reversed (12: at 90 % and its hairpin slower 10, but its GT500 cars 3 % slower), the Nordschleife (24 over its 21 km).
+The streets, dirt and snow both ways: none or almost none, bar Grand Canyon (13 forward, 20 reversed, spread over the
+stage: the cars slide wide on the dirt).
+
+**Le Mans's Ford chicanes (converter version 28).** With the 40 m look-ahead the cars cut both corners' insides,
+the most times off of the lap. A line edit of ours (`kLineEdits`) moves their apexes 2.5 and 3.5 m out (the second's
+arc 36 m to 13.5, so it is taken slower): road cars 175 times off to 106, GT500 cars 241 to 145, none at the chicanes
+(12 cars, 4 laps: 159 to 109, 199 to 127); laps 1.1-1.3 % slower. Moving the points either side with them kept the
+arcs' shape and fewer cuts went (133-220 times off); the corners only slower, none (183, 220); the first chicane's apex
+moved as well, more times off (144, 172).
 
 ## What carries over, and what does not
 

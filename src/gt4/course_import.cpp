@@ -1040,11 +1040,17 @@ size_t nearest_point(const std::vector<LinePoint>& L, double x, double y, double
 //   10 km/h slower: 8 cars, 6 laps, 7 box stops to 1, 198 s spent under 15 km/h to 112. Its reverse: the pit lane's
 //   entry starts at a wall's nose beside the line out of the last bend; a car hit on it turned round into the pit
 //   lane and wandered the run-off. The line there 2 m off the nose: 109 s under 15 km/h to 65, none wandering.
+// - Le Mans: the Ford chicanes before the line. With the 40 m look-ahead the cars cut both corners' insides onto the grass
+//   and sand, the most times off of the lap. Their apexes 2.5 and 3.5 m out (the second's arc now 13.5 m, so it is taken
+//   slower): 16 cars, 3 laps, road cars 175 times off to 106, GT500 cars 241 to 145, none at the chicanes; 12 cars, 4
+//   laps 159 to 109 and 199 to 127; laps 1.1-1.3 % slower. The neighbouring points moved with them kept the arcs and
+//   the cuts (133-220 times off); the corners only slower, 183 and 220.
 const std::pair<const char*, const char*> kLineEdits[] = {
     {"grandcanyon", R"({"points": {"84": {"x": -228.8, "y": -140.8}, "85": {"x": -235.3, "y": -124.6, "speed": -15},
                        "86": {"x": -225.3, "y": -115.5}}})"},
     {"kashiwa", R"({"points": {"22": {"x": 167.4, "y": 81.5, "speed": -15}, "23": {"x": 195.7, "y": 34.3, "speed": -10}}})"},
     {"r_kashiwa", R"({"points": {"25": {"x": -56.97, "y": -49.22}}})"},
+    {"sarthe", R"({"points": {"91": {"x": 1265.5, "y": -919.31}, "95": {"x": 1333.42, "y": -1046.7}}})"},
 };
 
 void apply_line_edits(const std::string& json_text, CourseLines& cl) {

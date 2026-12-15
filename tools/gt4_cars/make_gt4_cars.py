@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.1"
+VERSION = "1.2"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -57,6 +57,25 @@ CARS.update({
     "toyota7_70": dict(_PROTO, maker="Toyota", name="Toyota 7", cd=0.42, area=1.55),
     "chaparral_2d_race_67": dict(_PROTO, maker="Chaparral", name="2D", cd=0.40, area=1.70),
     "chaparral_2j_race_70": dict(_PROTO, maker="Chaparral", name="2J", cd=0.45, area=1.75, height=1040),  # (GT4 has no height)
+})
+
+# GT1 and GT race cars, each on the GT3 race car nearest it: the GT1 cars on the R390 GT1, the Ford GTs on the Zonda race
+# car (mid-engined GTS), the M3 GTR on the Corvette C5-R, the '63 Corvette on the Camaro race car (on the Cobra it spun every lap). (GT3 has the Zonda LM.)
+_RACE = dict(category="race", paint=0, ref={})
+CARS.update({
+    "clk_gtr_race_98": dict(_RACE, donor="r390_race_98", maker="Mercedes-Benz", name="CLK-GTR", cd=0.38, area=1.85),
+    "mclaren_f1_gtr_long_97": dict(_RACE, donor="r390_race_98", maker="BMW", name="McLaren F1 GTR", cd=0.38, area=1.85),
+    # (GT4 gives the Ford GTs no dimensions, and their bodies' aerials stand above the roof: the road car's)
+    "ford_gt_concept_gulf_02": dict(_RACE, donor="zonda_race_00", maker="Ford", name="GT LM", cd=0.36, area=1.90, length=4643, width=1953, height=1125),
+    "ford_gt_lm_sp2_04": dict(_RACE, donor="zonda_race_00", maker="Ford", name="GT LM Spec II", cd=0.36, area=1.90, length=4643, width=1953, height=1125),
+    "m3_gtr_alms_01": dict(_RACE, donor="corvette_cr5_00", maker="BMW", name="M3 GTR", cd=0.36, area=2.00),
+    # DTM and ITC, on GT3's touring cars: the CLK DTM car, and for the four-wheel-drive Alfa the Calibra ITC car. (GT3 has
+    # the Calibra.)
+    "_190e_evo2_dtm_92": dict(_RACE, donor="clk_race_00", maker="Mercedes-Benz", name="190 E 2.5-16 Evolution II DTM", cd=0.36, area=1.95),
+    "_155_v6ti_dtm_93": dict(_RACE, donor="opel_calibra_race_95", maker="Alfa Romeo", name="155 2.5 V6 TI", cd=0.36, area=1.95),
+    "tt_dtm_02": dict(_RACE, donor="clk_race_00", maker="Audi", name="Abt Audi TT-R", cd=0.36, area=1.90),
+    "a4_dtm_04": dict(_RACE, donor="clk_race_00", maker="Audi", name="A4 DTM", cd=0.36, area=1.95),
+    "corvette_z06_race_63": dict(_RACE, donor="camaro_race_00", maker="Chevrolet", name="Corvette Z06 (C2) Race Car", cd=0.40, area=1.80),
 })
 
 # GT4 makers no GT3 disc dealer sells: a dealer each on the US page (docs/MODDING.md "Dealers and makers").
@@ -133,29 +152,49 @@ def sim(gt4tool, disc, label):
     """The car as sold in GT4's simulation (gt4tool car): its weight and its gear ratios (a race car's gearbox has none
     stored: GT4 makes them from its top-speed slider)."""
     for line in run(gt4tool, "car", disc, label).splitlines():
-        m = re.match(re.escape(label) + r"\s+(\d+) kg.*?\d+ gears ([\d. ]+?) x ([\d.]+)", line)
+        m = re.match(re.escape(label) + r"\s+(\d+) kg.*?kgfm @\s+\d+\s+(\S+)\s+\d+ gears ([\d. ]+?) x ([\d.]+)", line)
         if m:
-            return int(m.group(1)), m.group(2).strip(), m.group(3)
+            return int(m.group(1)), m.group(3).strip(), m.group(4), m.group(2)
     sys.exit(f"{label}: not in gt4tool car")
+
+
+def model_size(glb):
+    """A body's length, width and height in mm, from its glTF positions' bounds (for a car GT4 gives no dimensions)."""
+    import json, struct
+    with open(glb, "rb") as f:
+        data = f.read()
+    n = struct.unpack_from("<I", data, 12)[0]
+    j = json.loads(data[20:20 + n])
+    lo, hi = [1e9] * 3, [-1e9] * 3
+    for mesh in j["meshes"]:
+        for p in mesh["primitives"]:
+            a = j["accessors"][p["attributes"]["POSITION"]]
+            lo = [min(x, y) for x, y in zip(lo, a["min"])]
+            hi = [max(x, y) for x, y in zip(hi, a["max"])]
+    return {"length": round((hi[2] - lo[2]) * 1000), "width": round((hi[0] - lo[0]) * 1000), "height": round(hi[1] * 1000)}
 
 
 def num(s):
     return float(re.search(r"[\d.]+", s.replace(",", "")).group(0))
 
 
-def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar):
+def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar, size):
     gt3 = label + "_gt4"
     year = int(re.search(r"(\d{4})", sp["Year"]).group(1))
     price = int(num(sp.get("List price", sp["Price"]).replace("Cr.", "")))  # (a car the dealers sell: its price alone)
-    length, width, height = (int(v) if v.strip().isdigit() else extra[k] for v, k in zip(sp["Dimensions"].split("x"), ("length", "width", "height")))
+    length, width, height = (int(v) if v.strip().isdigit() else extra.get(k, size[k])
+                             for v, k in zip(sp["Dimensions"].split("x"), ("length", "width", "height")))
     weight = int(num(sp["Weight"])) if re.search(r"\d", sp["Weight"]) else simcar[0]
     front_pct = int(num(sp["Weight on the front"]))
     tread_f, tread_r = (int(num(v)) for v in sp["Tread F / R"].split("/"))
     m = re.match(r"(\d+)-speed, final ([\d.]+)", sp["Gearbox"])
     final = m.group(2)
     gears = sp.get("Ratios") or simcar[1]
-    engine_type = sp["Type"].replace(":", " ")
-    peak_hp = num(sp["Power"])
+    engine_type = sp["Type"].split(":")[0] if sp["Type"].endswith(":-") else sp["Type"].replace(":", " ")
+    drive = sp["Drivetrain"] if sp["Drivetrain"] not in ("--", "-") else simcar[3]  # (blank on some: the simulation's)
+    drive = {"4WD": "AWD"}.get(drive, drive)
+    # (GT4 leaves some race cars' power blank: the curve's peak, in HP)
+    peak_hp = num(sp["Power"]) if re.search(r"\d", sp["Power"]) else max(r * nm for r, nm in pts) / 7120.9
     ref = "\n".join(f"{k} = {v}" for k, v in extra["ref"].items())
     ref = f"\n[reference]\n{ref}\n" if ref else ""
     curve_text = " ".join(f"{r}:{nm:.0f}" for r, nm in pts)
@@ -195,7 +234,7 @@ aspiration = {sp.get('Aspiration', 'NA')}
 displacement = {sp['Displacement']}
 
 [drivetrain]
-drive = {sp['Drivetrain']}
+drive = {drive}
 gears = {gears}
 final_drive = {final}
 
@@ -260,10 +299,11 @@ priority = 5
         with open(os.path.join(root, "wheels", rim + ".ini"), "w") as f:
             f.write(f"[wheel]\nlabel = {rim}\nfor_sale = no\nrace = models/{rim}.glb\nmenu = models/{rim}_menu.glb\n")
         with open(os.path.join(root, "cars", gt3 + ".ini"), "w") as f:
-            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim, sim(gt4tool, gt4disc, label)))
+            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim, sim(gt4tool, gt4disc, label),
+                             model_size(os.path.join(root, "models", gt3 + "_menu.glb"))))
         if extra["maker"] in MAKERS:
             makers_needed.add(extra["maker"])
-        print(f"{gt3}: {sp['Power']}, {sp['Weight']}, model {model}")
+        print(f"{gt3}: {sp['Power']}, {sp['Weight']}, model {model}, {model_size(os.path.join(root, 'models', gt3 + '_menu.glb'))}")
     for maker in sorted(makers_needed):
         with open(os.path.join(root, "makers", maker.lower() + ".ini"), "w") as f:
             region, text = MAKERS[maker]

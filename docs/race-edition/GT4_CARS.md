@@ -22,7 +22,9 @@ python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc
 | Rims | `gt3tool gt4-wheel`: the car file's own wheel set, as a mod wheel only that car wears (`gt4_<disc model>`: a wheel's label is at most 32 characters) |
 | Suspension geometry, steering, compounds, brakes, aids, sound | The GT3 donor (docs/MODDING.md "Adding cars") |
 | Drag (cd, frontal area), paint, road-test figures, figures GT4 leaves blank (the Chaparral 2J's height) | `CARS` in the converter |
-| Weight GT4's sheet leaves blank (the Pescarolos) | `gt4tool car`, the car as sold |
+| Weight and drivetrain GT4's sheet leaves blank | `gt4tool car`, the car as sold |
+| Dimensions GT4 leaves blank | the body's own bounds (`<label>_menu.glb`), or `CARS` where aerials stand above the roof (the Ford GTs) |
+| Power GT4 leaves blank (the dealer's text only) | the curve's peak |
 
 Two things differ between GT4's car files and GT3's:
 
@@ -116,3 +118,26 @@ as built. The GT4 cars were 1-3.5 % quicker than GT3's three, so the quickest ca
 The class's 16 prototypes and GT1 cars lap within 2.1 % (3.8 % before). The Panoz and XJ220 race cars stay far behind,
 as before. GT4 leaves blanks the converter fills: the Pescarolos' weight (`gt4tool car`: 900 kg) and the 2J's height
 (1,040 mm).
+
+## GT1, GT and DTM cars (2026-12-15)
+
+Each on the GT3 race car nearest it. GT3 already has the Zonda LM race car and the Calibra, so GT4's are left out.
+
+| Car | GT4 | Donor | Class | As built | Balance | Balanced |
+|---|---|---|---|---|---|---|
+| AMG Mercedes CLK-GTR '98 | `clk_gtr_race_98` | R390 GT1 | Le Mans Prototypes & GT1 | 79.79 | as built | |
+| BMW McLaren F1 GTR '97 | `mclaren_f1_gtr_long_97` | R390 GT1 | Le Mans Prototypes & GT1 | 80.95 | 104 % | 80.64 |
+| Ford GT LM '02 | `ford_gt_concept_gulf_02` | Zonda race car | GT2 / GTS | 82.79 | as built | |
+| Ford GT LM Spec II '04 | `ford_gt_lm_sp2_04` | Zonda race car | GT2 / GTS | 82.83 | as built | |
+| BMW M3 GTR '01 | `m3_gtr_alms_01` | Corvette C5-R | GT2 / GTS | 86.59 | 104 % | 86.23 |
+| Corvette Z06 (C2) Race Car '63 | `corvette_z06_race_63` | Camaro race car | Classic Racers | | 40 kg, 92 % | 85.91 |
+| Abt Audi TT-R '02 | `tt_dtm_02` | CLK DTM car | Touring Cars | 86.00 | as built | |
+| Audi A4 DTM '04 | `a4_dtm_04` | CLK DTM car | Touring Cars | 86.65 | as built | |
+| Alfa Romeo 155 V6 TI '93 | `_155_v6ti_dtm_93` | Calibra ITC car | Touring Cars | 88.46 | 104 % | |
+| AMG Mercedes 190 E Evo II DTM '92 | `_190e_evo2_dtm_92` | CLK DTM car | Touring Cars | 89.00 | 104 % | |
+
+References (same three courses): GT2/GTS's Zonda 82.38, C5-R 84.03, Viper GTS-R Oreca 84.11; Touring Cars 85.83 (Falcon)
+to 87.29 (Calibra); Classic Racers' GT40 race car 85.93. The 155 and 190E stay the class's slowest even at 104 %.
+
+The '63 Corvette (GT4 gives it about 600 PS on 195 mm tyres) spun every lap on the Cobra; on the Camaro race car or the
+C5-R it ran clean, at the Viper GTS-R's pace as built.

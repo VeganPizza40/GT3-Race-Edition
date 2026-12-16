@@ -164,3 +164,57 @@ Starion and the 240RS run at the Historic Rally cars' pace and join them.
 Group B's five lap within 2.2 % balanced (5.2 % as built). The 240RS stays Historic Rally's slowest, about 5 % off, even
 at 104 %. GT4 leaves the RS200's power, weight and dimensions blank: power from its curve, weight from `gt4tool car`
 (980 kg), dimensions the road car's (4,000 x 1,764 x 1,321 mm).
+
+## JGTC, touring and road cars (2026-12-16)
+
+The rest of the list: 27 cars (`make_gt4_cars.py` 1.4). GT3 already has the FTO and Impreza super touring cars, the Apex
+MR-S, the Lexus IS and the Escudo Pikes Peak, so GT4's are left out. Audi's "Pikes Peak quattro" is the 2003 show car (a
+road-going SUV), not a hill climb car, so it races with the road cars. New dealers: ASL, Lexus, Isuzu, Hyundai (Japan
+page), Saleen, DMC (US), Alpine (France), Cizeta (Italy), Caterham (UK), Spyker, Volvo (Belgium page), Holden (Australia).
+
+Timed as before (best of three laps on Trial Mountain, Laguna Seca and Midfield, mean of the three), against GT3's cars
+of each class in the same runs, then again with the balance on:
+
+| Car | GT4 | Donor | Class | As built | Balance | Balanced |
+|---|---|---|---|---|---|---|
+| Nissan XANAVI NISMO GT-R '03 | `xanavi_nismo_gtr_03` | Calsonic Skyline | GT500 | 84.62 | 40 kg, 93 % | 85.76 |
+| Nissan MOTUL PITWORK Z '04 | `motul_pitwork_z_04` | Calsonic Skyline | GT500 | 84.40 | 40 kg, 92 % | 85.77 |
+| Toyota WOODONE Tom's Supra '03 | `woodone_supra_03` | Castrol Supra | GT500 | 84.83 | 40 kg, 95 % | 85.82 |
+| Toyota au CERUMO Supra '01 | `au_supra_01` | Castrol Supra | GT500 | 85.33 | as built | |
+| Honda Mobil 1 NSX '01 | `mobil_nsx_01` | Castrol NSX | GT500 | 85.59 | as built | |
+| Honda TAKATA DOME NSX '03 | `takata_dome_nsx_03` | Castrol NSX | GT500 | 85.66 | as built | |
+| Toyota WEDSSPORT CELICA '03 | `wedssport_celica_03` | RAZO Silvia | GT300 | 90.55 | 40 kg, 92 % | 92.41 |
+| AMEMIYA ASPARADRINK RX-7 '04 | `amemiya_aspara_rx7_04` | RAZO Silvia | GT300 | 91.29 | 40 kg, 94 % | 92.68 |
+| ASL ARTA Garaiya '03 | `arta_garaiya_03` | Apex MR-S | GT300 | 90.99 | 40 kg, 93 % | 92.70 |
+| CUSCO SUBARU ADVAN IMPREZA '03 | `cusco_impreza_03` | RAZO Silvia | GT300 | 90.91 | 40 kg, 92 % | 92.84 |
+| BMW 320i Touring Car '03 | `_320i_etcc_03` | CLK DTM car | GT300 (theme Touring Cars) | 98.91 | 104 % | 97.94 |
+| Nissan FALKEN GT-R Race Car '04 | `falken_gtr_nur_04` | Impreza LM race car | Touring Cars | 88.21 | 104 % | 87.82 |
+| Cizeta V16T '94 | `cizeta_v16t_94` | XJ220 road car | Road X | 88.97 | 40 kg, 92 % | 89.59 |
+| RUF CTR "Yellow Bird" '87 | `ctr_87` | 911 GT3 | Road X | 89.80 | 40 kg, 92 % | 91.34 |
+| Saleen S7 '02 | `saleen_s7_02` | Zonda C12S | Road X | 93.75 | as built | |
+| Spyker C8 Laviolette '02 | `c8_laviolette_02` | Zonda C12S | Road X | 94.30 | as built | |
+| Audi Pikes Peak quattro '03 | `pikespeak_quattro_03` | RUF CTR2 | Road S | 99.94 | 104 % | 99.83 |
+| Holden Monaro CV8 '04 | `monaro_cv8_04` | Camaro Z28 | Road A | 103.02 | 104 % | 102.40 |
+| Jaguar E-Type Coupe '61 | `e_type_coupe_61` | Tuscan Speed 6 | Road B | 104.34 | 40 kg, 95 % | 105.57 |
+| DMC DeLorean S2 '04 | `dmc12_stage2_04` | 911 GT3 | Road B | 105.38 | 20 kg, 97 % | 106.20 |
+| Caterham Seven Fire Blade '02 | `caterham_7_fb_02` | S2000 | Road B | 105.88 | 97 % | 106.43 |
+| Lexus SC430 '01 | `lexus_sc430_us_01` | CL600 | Road B | 106.98 | as built | |
+| Mercedes-Benz 300 SL Coupe '54 | `_300sl_coupe_54` | Tuscan Speed 6 | Road B | 108.32 | as built | |
+| Alpine A110 1600S '73 | `alpine_a110_16s_73` | 911 GT3 | Road B | 108.75 | as built | |
+| Hyundai Tiburon GT '01 | `tiburon_gt_v6_01` | Celica SS-II | Road C | 111.56 | 98.5 % | 111.86 |
+| Isuzu 117 Coupe '68 | `_117_coupe_68` | 328ci | Road D | 122.61 | as built | |
+| Volvo 240 GLT Estate '88 | `_240_glt_estate_88` | 328ci | Road D | 131.08 | 104 % | 129.82 |
+
+References (same runs, balance on): GT500's Castrol Supra 85.39, Castrol NSX 86.06; GT300's RAZO Silvia 92.91, Apex MR-S
+92.89, Clio 93.35, Spoon S2000 97.58; Touring Cars' CLK 86.16; Road X's Zonda C12S 92.02 and Mine's R34 93.46; Road S's
+Esprit Sport 350 98.30; Road A's Evo VI RS 101.09 and R33 GT-R 102.48; Road B's MR2 GT-S 105.09 and Integra Type R
+109.20; Road C's Roadster RS 112.61; Road D's Demio 123.47.
+
+- GT500's six new cars lap within 0.6 % balanced; GT300's four within 0.5 % of GT3's three.
+- The 320i (a 2003 European touring car, 256 HP) is 12 % off the DTM cars, so it races in GT300 with the Spoon S2000;
+  its theme stays Touring Cars. The Falken GT-R (a Nurburgring 24 hours car) is a touring car's pace.
+- The Volvo 240 estate is Road D's slowest even at 104 %.
+- GT4 leaves the C8's drive blank and its simulation runs it as FR; the car is mid-engined (`drive` in `CARS`). On the
+  Esprit V8 it spun at Laguna Seca; on the Zonda C12S it runs clean. The Pikes Peak quattro's weight is GT4's simulation's
+  (1,900 kg) and its size its body's; its price is set in `CARS` (GT4 has none).
+- The Caterham's curve has 23 points; GT3 holds 16, so the converter keeps an even spread and the peak.

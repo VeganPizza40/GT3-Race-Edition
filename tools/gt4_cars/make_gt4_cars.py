@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.3"
+VERSION = "1.4"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -86,6 +86,51 @@ CARS.update({
     "_240rs_gpb_rally_85": dict(_RACE, donor="stratos_wrc_00", maker="Nissan", name="240RS Rally Car", cd=0.40, area=1.90),
 })
 
+# Later JGTC (GT500, GT300) and Super Taikyu cars, on GT3's JGTC cars: the Supras on the Castrol Supra, the GT-Rs and the Z on
+# the Calsonic Skyline, the NSXs on the Castrol NSX, GT300's front-engined cars on the RAZO Silvia and the Garaiya on the
+# Apex MR-S; the four-wheel-drive Falken GT-R (a Nurburgring 24 hours car) on the Impreza LM race car. (GT3 has the FTO and
+# Impreza super touring cars, and the Apex MR-S.)
+CARS.update({
+    "xanavi_nismo_gtr_03": dict(_RACE, donor="calsonic_gtr_00", maker="Nissan", name="XANAVI NISMO GT-R (JGTC)", cd=0.38, area=1.90),
+    "motul_pitwork_z_04": dict(_RACE, donor="calsonic_gtr_00", maker="Nissan", name="MOTUL PITWORK Z (JGTC)", cd=0.38, area=1.90),
+    "takata_dome_nsx_03": dict(_RACE, donor="castrol_nsx_00", maker="Honda", name="TAKATA DOME NSX (JGTC)", cd=0.38, area=1.85),
+    "mobil_nsx_01": dict(_RACE, donor="castrol_nsx_00", maker="Honda", name="Mobil 1 NSX (JGTC)", cd=0.38, area=1.85),
+    "woodone_supra_03": dict(_RACE, donor="castrol_supra_00", maker="Toyota", name="WOODONE TOM'S SUPRA (JGTC)", cd=0.38, area=1.90),
+    "au_supra_01": dict(_RACE, donor="castrol_supra_00", maker="Toyota", name="au CERUMO Supra (JGTC)", cd=0.38, area=1.90),
+    "falken_gtr_nur_04": dict(_RACE, donor="impreza_lm_race_00", maker="Nissan", name="FALKEN GT-R Race Car", cd=0.36, area=2.00),
+    "amemiya_aspara_rx7_04": dict(_RACE, donor="razo_silvia_01", maker="Mazda", name="AMEMIYA ASPARADRINK RX-7 (JGTC)", cd=0.38, area=1.80),
+    "arta_garaiya_03": dict(_RACE, donor="mrs_autobacs_00", maker="ASL", name="ARTA Garaiya (JGTC)", cd=0.38, area=1.75),
+    "wedssport_celica_03": dict(_RACE, donor="razo_silvia_01", maker="Toyota", name="WEDSSPORT CELICA (JGTC)", cd=0.38, area=1.85),
+    "cusco_impreza_03": dict(_RACE, donor="razo_silvia_01", maker="Subaru", name="CUSCO SUBARU ADVAN IMPREZA (JGTC)", cd=0.38, area=1.90),
+    # the European touring car championship's 320i, on the CLK DTM car
+    "_320i_etcc_03": dict(_RACE, donor="clk_race_00", maker="BMW", name="320i Touring Car", cd=0.36, area=2.00),
+})
+
+# Road cars of makers (and a few cars) GT3 lacks, each on the GT3 road car nearest it in layout and size: rear-engined ones
+# on the 911 GT3, the classic front-engined ones on the Tuscan, the mid-engined supercars on the XJ220, Esprit and Zonda.
+_ROAD = dict(paint=0, ref={})
+CARS.update({
+    "lexus_sc430_us_01": dict(_ROAD, donor="cl600_00", maker="Lexus", name="SC430", cd=0.32, area=2.10),
+    "alpine_a110_16s_73": dict(_ROAD, donor="_996_gt3", maker="Alpine", name="A110 1600S", cd=0.36, area=1.55),
+    "e_type_coupe_61": dict(_ROAD, donor="tuscan_speed6_00", maker="Jaguar", name="E-Type Coupe", cd=0.40, area=1.75),
+    "_300sl_coupe_54": dict(_ROAD, donor="tuscan_speed6_00", maker="Mercedes-Benz", name="300 SL Coupe", cd=0.38, area=1.80),
+    "ctr_87": dict(_ROAD, donor="_996_gt3", maker="RUF", name='CTR "Yellow Bird"', cd=0.39, area=1.85),
+    "cizeta_v16t_94": dict(_ROAD, donor="xj220_gt_road_00", maker="Cizeta", name="V16T", cd=0.36, area=2.00),
+    # (GT4 leaves the C8's drive blank and its simulation runs it as FR: the car is mid-engined. On the Esprit it spun at
+    # Laguna Seca; on the Zonda it runs clean.)
+    "c8_laviolette_02": dict(_ROAD, donor="zonda_c12s_00", maker="Spyker", name="C8 Laviolette", cd=0.35, area=1.90, drive="MR"),
+    "saleen_s7_02": dict(_ROAD, donor="zonda_c12s_00", maker="Saleen", name="S7", cd=0.33, area=1.95),
+    "caterham_7_fb_02": dict(_ROAD, donor="s2000_99", maker="Caterham", name="Seven Fire Blade", cd=0.60, area=1.30),
+    "_240_glt_estate_88": dict(_ROAD, donor="_328ci_00", maker="Volvo", name="240 GLT Estate", cd=0.46, area=2.10),
+    "tiburon_gt_v6_01": dict(_ROAD, donor="celica_ss2_99", maker="Hyundai", name="Tiburon GT V6", cd=0.33, area=1.95),
+    "monaro_cv8_04": dict(_ROAD, donor="camaro_z28_coupe_97", maker="Holden", name="Monaro CV8", cd=0.34, area=2.15),
+    "_117_coupe_68": dict(_ROAD, donor="_328ci_00", maker="Isuzu", name="117 Coupe", cd=0.42, area=1.80),
+    # Audi's 2003 show car (a road car, not a hill climb car: GT4 gives it no figures but its engine and gearbox, so its
+    # weight is GT4's simulation's and its size its body's), on the four-wheel-drive CTR2
+    "pikespeak_quattro_03": dict(_ROAD, donor="ctr2_00", maker="Audi", name="Pikes Peak quattro", cd=0.33, area=2.10, price=150000),
+    "dmc12_stage2_04": dict(_ROAD, donor="_996_gt3", maker="DMC", name="DeLorean S2", cd=0.36, area=1.85),
+})
+
 # GT4 makers no GT3 disc dealer sells: a dealer each on the US page (docs/MODDING.md "Dealers and makers").
 MAKERS = {  # maker -> (region, the region page's text)
     "Plymouth": ("us", "Plymouth was Chrysler's low-priced brand, and in the muscle car years its loudest: the Road Runner, the 'Cuda and the winged Superbird built for NASCAR's superspeedways."),
@@ -93,6 +138,18 @@ MAKERS = {  # maker -> (region, the region page's text)
     "BMW": ("gr", "BMW won Le Mans outright once, in 1999, with the open V12 LMR built with Williams."),
     "Bentley": ("uk", "Bentley won Le Mans five times between 1924 and 1930, and came back in 2003 to win it again with the Speed 8."),
     "Chaparral": ("us", "Jim Hall's Chaparral cars from Midland, Texas, brought the high wing, the automatic gearbox and the fan car to sports car racing."),
+    "ASL": ("jp", "ASL is Autobacs Sports car Laboratory, the car parts chain's own maker: its Garaiya raced in JGTC's GT300 class."),
+    "Lexus": ("jp", "Lexus is Toyota's luxury brand, launched in 1989; the SC430 is its folding hard top coupe."),
+    "Alpine": ("fr", "Jean Redele's Alpine built light rear-engined Renault-powered cars at Dieppe, and the A110 won the first World Rally Championship in 1973."),
+    "Cizeta": ("it", "Claudio Zampolli's Cizeta built the V16T, a supercar with a transverse sixteen-cylinder engine, at Modena from 1991."),
+    "Spyker": ("bel", "Spyker of the Netherlands built cars and aeroplanes in the early 1900s; the name came back in 2000 with the C8."),
+    "Saleen": ("us", "Steve Saleen's company in California tuned Mustangs before building America's own mid-engined supercar, the S7."),
+    "Caterham": ("uk", "Caterham bought the rights to the Lotus Seven in 1973 and has built it ever since."),
+    "Volvo": ("bel", "Volvo of Gothenburg built its name on safety; the 240 estate stayed in production for almost twenty years."),
+    "Hyundai": ("jp", "Hyundai of Korea started building cars in 1967; the Tiburon is its sports coupe."),
+    "Holden": ("aus", "Holden was General Motors' Australian maker, and its Monaro its big V8 coupe."),
+    "Isuzu": ("jp", "Isuzu built trucks and a few fine cars, the Giugiaro-styled 117 Coupe the best known."),
+    "DMC": ("us", "John DeLorean's DMC built the stainless steel DMC-12 in Northern Ireland from 1981 to 1982; the S2 is a modern rebuild."),
     "Pescarolo": ("fr", "Henri Pescarolo won Le Mans four times as a driver, then ran his own team there with Courage chassis."),
 }
 
@@ -126,6 +183,12 @@ def curve(gt4tool, disc, label):
         m = re.search(r"rev limit (\d+)", line)
         if m:
             limit = int(m.group(1))
+    if len(pts) > 16:  # (GT3's curve holds at most 16 points: evenly spread ones, the peak's kept)
+        peak = max(range(len(pts)), key=lambda i: pts[i][1])
+        keep = {round(i * (len(pts) - 1) / 14) for i in range(15)} | {peak}
+        while len(keep) > 16:
+            keep.discard(min(keep - {0, len(pts) - 1, peak}, key=lambda i: abs(i - peak)))
+        pts = [pts[i] for i in sorted(keep)]
     return pts, limit
 
 
@@ -189,7 +252,8 @@ def num(s):
 def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar, size):
     gt3 = label + "_gt4"
     year = int(re.search(r"(\d{4})", sp["Year"]).group(1))
-    price = int(num(sp.get("List price", sp["Price"]).replace("Cr.", "")))  # (a car the dealers sell: its price alone)
+    price_text = sp.get("List price", sp["Price"]).replace("Cr.", "")
+    price = int(num(price_text)) if re.search(r"\d", price_text) else extra["price"]  # (a car the dealers sell: its price alone)
     length, width, height = (int(v) if v.strip().isdigit() else extra.get(k, size[k])
                              for v, k in zip(sp["Dimensions"].split("x"), ("length", "width", "height")))
     weight = int(num(sp["Weight"])) if re.search(r"\d", sp["Weight"]) else simcar[0]
@@ -199,7 +263,7 @@ def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar, size):
     final = m.group(2)
     gears = sp.get("Ratios") or simcar[1]
     engine_type = sp["Type"].split(":")[0] if sp["Type"].endswith(":-") else sp["Type"].replace(":", " ")
-    drive = sp["Drivetrain"] if sp["Drivetrain"] not in ("--", "-") else simcar[3]  # (blank on some: the simulation's)
+    drive = extra.get("drive") or (sp["Drivetrain"] if sp["Drivetrain"] not in ("--", "-") else simcar[3])  # (blank on some: the simulation's)
     drive = {"4WD": "AWD"}.get(drive, drive)
     # (GT4 leaves some race cars' power blank: the curve's peak, in HP)
     peak_hp = num(sp["Power"]) if re.search(r"\d", sp["Power"]) else max(r * nm for r, nm in pts) / 7120.9

@@ -222,3 +222,54 @@ Esprit Sport 350 98.30; Road A's Evo VI RS 101.09 and R33 GT-R 102.48; Road B's 
   Esprit V8 it spun at Laguna Seca; on the Zonda C12S it runs clean. The Pikes Peak quattro's weight is GT4's simulation's
   (1,900 kg) and its size its body's; its price is set in `CARS` (GT4 has none).
 - The Caterham's curve has 23 points; GT3 holds 16, so the converter keeps an even spread and the peak.
+
+## Classic, modern and race cars, Cadillac and Buick (2026-12-16)
+
+Thirty-three more (`make_gt4_cars.py` 1.6), and a theme for the old road cars, **Classic Sports Cars** (the E-Type,
+300 SL, A110 and 117 Coupe move to it from their earlier themes). GT3 has the Shelby Cobra 427, so GT4's AC 427 is left
+out. GT4's only Cadillac is the Cien, a mid-engined V12 show car (no figures but its engine: weight from GT4's
+simulation, size its body's). The Buick Special '62 is a 556 HP hot rod.
+
+| Car | GT4 | Donor | Class | As built | Balance | Balanced |
+|---|---|---|---|---|---|---|
+| Nissan 350Z Concept LM Race Car '02 | `_350z_lm_us_02` | Calsonic Skyline | GT500 | 84.60 | 40 kg, 94 % | 85.59 |
+| Honda NSX-R Prototype LM Race Car '02 | `nsx_r_proto_lm_01` | Castrol NSX | GT500 | 85.81 | as built | |
+| Amuse S2000 GT1 '04 | `amuse_s2000_gt1_04` | Spoon S2000 race car | GT500 | 87.15 | 104 % | 86.58 |
+| Cadillac Cien '02 | `cien_dmv_02` | XJ220 road car | GT1 Road | 86.55 | as built | |
+| Amuse Carbon R (R34) '04 | `amuse_carbonr_04` | Mine's R34 | Road X | 92.64 | as built | |
+| Ford GT '05 | `ford_gt_05` | Zonda C12S | Road X | 94.37 | as built | |
+| Audi Le Mans quattro '03 | `lemans_quattro_03` | RUF CTR2 | Road S | 95.83 | 40 kg, 92 % | 95.53 |
+| Mercedes-Benz SLR McLaren '03 | `slr_mclaren_03` | Vanquish | Road S | 96.17 | 40 kg, 94 % | 96.61 |
+| NISMO Fairlady Z Z-tune '03 | `nismo_fairlady_z_ztune_03` | Supra RZ | Road S | 96.56 | 40 kg, 95 % | 97.44 |
+| Buick Special '62 | `buick_special_62` | Mustang Cobra R | Road S | 97.29 | 30 kg, 97 % | 97.73 |
+| BMW M5 '05 | `m5_05` | CL600 | Road S | 97.59 | 20 kg, 98 % | 97.89 |
+| Dodge Viper SRT10 '03 | `viper_srt10_03` | Viper GTS | Road S | 98.45 | as built | |
+| Chevrolet Corvette ZR-1 (C4) '90 | `corvette_zr1_90` | Corvette Z06 | Road S | 100.13 | 102 % | 99.91 |
+| Audi RS 6 '02 | `rs6_02` | S4 | Road A | 101.24 | as built | |
+| Chevrolet Corvette Stingray L46 (C3) '69 | `corvette_l46_350_69` | Mustang Cobra R | Road A | 101.34 | as built | |
+| Mitsubishi Lancer Evolution VIII MR GSR '04 | `lancer_evo8_mr_gsr_04` | Evo VII GSR | Road A | 101.90 | as built | |
+| Nissan 350Z '03 | `_350z_03` | 300ZX | Road A | 102.43 | 101 % | 102.18 |
+| BMW M3 '04 | `m3_04` | 328ci | Road A | 102.43 | 101 % | 102.68 |
+| Chevrolet Camaro SS '69 | `camaro_ss_69` | Mustang Cobra R | Road A | 103.12 | 102 % | 102.74 |
+| Ford Mustang GT '05 | `mustang_gt_05` | Mustang Cobra R | Road B | 105.56 | as built | |
+| Buick GNX '87 | `buick_gnx_87` | Camaro Z28 | Road B | 105.91 | as built | |
+| Lancia Stratos '73 | `stratos_73` | MR2 GT-S | Road B | 106.27 | as built | |
+| Lotus Europa Special '71 | `europa_special_71` | Elise 190 | Road C | 111.24 | as built | |
+| Audi quattro '82 | `quattro_82` | S4 | Road C | 111.30 | as built | |
+| Toyota 2000GT '67 | `_2000_gt_67` | Tuscan Speed 6 | Road C | 115.06 | 102 % | 114.55 |
+| Nissan Skyline 2000GT-R (KPGC10) '70 | `kpgc10_skyline_gtr_70` | 328ci | Road C | 115.31 | 102 % | 114.82 |
+| Nissan Skyline 2000GT-R (KPGC110) '73 | `kpgc110_skyline_gtr_73` | 328ci | Road C | 115.61 | 102 % | 115.11 |
+| Lotus Elan S1 '62 | `elan_s1_62` | Roadster RS | Road C | 117.31 | 104 % | 116.13 |
+| Chevrolet Corvette (C1) '54 | `corvette_convertible_54` | Mustang Cobra R | Road D | 121.12 | as built | |
+| Honda S800 RSC Race Car '68 | `s800_rsc_68` | Spoon S2000 race car | Road D | 122.14 | as built | |
+| Alfa Romeo Spider Duetto '66 | `spider_duetto_66` | Roadster RS | Road D | 122.22 | as built | |
+| Isuzu Bellett 1600 GT-R '69 | `bellett_1600_gtr_69` | 328ci | Road D | 122.45 | as built | |
+| Honda S800 '66 | `s800_66` | Roadster RS | Road D | 137.83 | 104 % | 136.25 |
+
+References as in the section before (same three courses, balance on).
+
+- The Amuse Carbon R is an R34 GT-R; GT4 runs it as FR, and 512 HP on the rear wheels spun at Laguna Seca on every donor
+  tried (Mine's R34, R34 R-tune, Corvette Z06, Viper GTS). As the four-wheel-drive car it is (`drive` in `CARS`) it runs
+  clean. The Z-tune spun on the 300ZX; on the Supra RZ it runs clean.
+- The S800 race car (98 HP, 660 kg) laps at Road D's pace, so it races there with the classics. The S800 road car is
+  Road D's slowest even at 104 %; the Cien laps at the GT1 road cars' pace.

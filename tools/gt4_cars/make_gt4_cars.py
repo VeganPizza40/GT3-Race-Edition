@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.5"
+VERSION = "1.6"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -131,6 +131,61 @@ CARS.update({
     "dmc12_stage2_04": dict(_ROAD, donor="_996_gt3", maker="DMC", name="DeLorean S2", cd=0.36, area=1.85),
 })
 
+# Classic sports cars (1954-82), on GT3's road cars nearest them: the light front-engined ones on the MX-5 (Roadster RS),
+# the Japanese saloons and coupes on the 328ci, the 2000GT on the Tuscan, the American V8s on the Mustang Cobra R (as the
+# muscle cars), the mid-engined ones on the MR2 and the Elise, the quattro on the S4. (GT3 has the Shelby Cobra 427, so
+# GT4's AC 427 is left out.)
+CARS.update({
+    "_2000_gt_67": dict(_ROAD, donor="tuscan_speed6_00", maker="Toyota", name="2000GT", cd=0.38, area=1.65),
+    "kpgc10_skyline_gtr_70": dict(_ROAD, donor="_328ci_00", maker="Nissan", name="Skyline Hard Top 2000GT-R (KPGC10)", cd=0.45, area=1.85),
+    "kpgc110_skyline_gtr_73": dict(_ROAD, donor="_328ci_00", maker="Nissan", name="Skyline 2000GT-R (KPGC110)", cd=0.45, area=1.90),
+    "s800_66": dict(_ROAD, donor="roadster_rs_00", maker="Honda", name="S800", cd=0.45, area=1.45),
+    "bellett_1600_gtr_69": dict(_ROAD, donor="_328ci_00", maker="Isuzu", name="Bellett 1600 GT-R", cd=0.45, area=1.75),
+    "stratos_73": dict(_ROAD, donor="mr2_gts_98", maker="Lancia", name="Stratos", cd=0.40, area=1.70),
+    "quattro_82": dict(_ROAD, donor="s4_00", maker="Audi", name="quattro", cd=0.43, area=1.90),
+    "elan_s1_62": dict(_ROAD, donor="roadster_rs_00", maker="Lotus", name="Elan S1", cd=0.42, area=1.45),
+    "europa_special_71": dict(_ROAD, donor="elise_190_00", maker="Lotus", name="Europa Special", cd=0.33, area=1.55),
+    "spider_duetto_66": dict(_ROAD, donor="roadster_rs_00", maker="Alfa Romeo", name="Spider 1600 Duetto", cd=0.42, area=1.70),
+    "corvette_convertible_54": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Corvette Convertible (C1)", cd=0.48, area=1.85),
+    "corvette_l46_350_69": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Corvette Stingray L46 350 (C3)", cd=0.42, area=1.85),
+    "camaro_ss_69": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Camaro SS '69", cd=0.45, area=2.00),
+})
+
+# Road cars of 1987-2005 GT3 never had, on the GT3 car nearest each; the Cadillac Cien and Audi's Le Mans quattro are show
+# cars (GT4 gives the Cien no figures but its engine: weight from GT4's simulation, size its body's), and the Buick
+# Special a 556 HP hot rod.
+CARS.update({
+    "ford_gt_05": dict(_ROAD, donor="zonda_c12s_00", maker="Ford", name="GT", cd=0.35, area=1.90),
+    "slr_mclaren_03": dict(_ROAD, donor="vanquish_00", maker="Mercedes-Benz", name="SLR McLaren", cd=0.37, area=2.00),
+    "viper_srt10_03": dict(_ROAD, donor="viper_gts_00", maker="Dodge", name="VIPER SRT10", cd=0.45, area=1.95),
+    # (GT4 leaves the 350Z's drive blank)
+    "_350z_03": dict(_ROAD, donor="z_s_2seat_tt_98", maker="Nissan", name="350Z", cd=0.30, area=2.00, drive="FR"),
+    # (on the 300ZX the Z-tune spun at Laguna Seca; on the Supra RZ it runs clean)
+    "nismo_fairlady_z_ztune_03": dict(_ROAD, donor="supra_rz_97", maker="NISMO", name="Fairlady Z Z-tune", cd=0.30, area=2.00),
+    "lancer_evo8_mr_gsr_04": dict(_ROAD, donor="lancer_evo7_gsr_01", maker="Mitsubishi", name="Lancer Evolution VIII MR GSR", cd=0.34, area=2.05),
+    "m3_04": dict(_ROAD, donor="_328ci_00", maker="BMW", name="M3", cd=0.33, area=2.05),
+    "m5_05": dict(_ROAD, donor="cl600_00", maker="BMW", name="M5", cd=0.31, area=2.25),
+    "rs6_02": dict(_ROAD, donor="s4_00", maker="Audi", name="RS 6", cd=0.32, area=2.25),
+    "lemans_quattro_03": dict(_ROAD, donor="ctr2_00", maker="Audi", name="Le Mans quattro", cd=0.33, area=1.95, price=200000),
+    "mustang_gt_05": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Ford", name="Mustang GT", cd=0.38, area=2.20),
+    "corvette_zr1_90": dict(_ROAD, donor="corvette_z06_00", maker="Chevrolet", name="Corvette ZR-1 (C4)", cd=0.33, area=1.85),
+    # (GT4 runs the Carbon R, an R34 GT-R, as FR: 512 HP on the rear wheels spun at Laguna Seca on every donor tried. The
+    # car is four-wheel drive, as the Mine's R34 its donor.)
+    "amuse_carbonr_04": dict(_ROAD, donor="mines_r34_00", maker="Amuse", name="CarbonR (R34)", cd=0.36, area=2.00, drive="AWD"),
+    "cien_dmv_02": dict(_ROAD, donor="xj220_gt_road_00", maker="Cadillac", name="CIEN", cd=0.33, area=1.95, price=300000),
+    "buick_gnx_87": dict(_ROAD, donor="camaro_z28_coupe_97", maker="Buick", name="GNX", cd=0.42, area=2.10),
+    "buick_special_62": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Buick", name="Special", cd=0.45, area=2.05),
+})
+
+# Race cars: the NSX-R and 350Z Le Mans concepts on GT3's GT500 NSX and Skyline, the Amuse S2000 GT1 on the Spoon S2000
+# race car, the S800 race car on it too.
+CARS.update({
+    "nsx_r_proto_lm_01": dict(_RACE, donor="castrol_nsx_00", maker="Honda", name="NSX-R Prototype LM Race Car", cd=0.38, area=1.85),
+    "_350z_lm_us_02": dict(_RACE, donor="calsonic_gtr_00", maker="Nissan", name="350Z Concept LM Race Car", cd=0.38, area=1.95),
+    "amuse_s2000_gt1_04": dict(_RACE, donor="spoon_s2000_race_00", maker="Amuse", name="S2000 GT1", cd=0.38, area=1.80),
+    "s800_rsc_68": dict(_RACE, donor="spoon_s2000_race_00", maker="Honda", name="S800 RSC Race Car", cd=0.42, area=1.40),
+})
+
 # GT4 makers no GT3 disc dealer sells: a dealer each on the US page (docs/MODDING.md "Dealers and makers").
 MAKERS = {  # maker -> (region, the region page's text)
     "Plymouth": ("us", "Plymouth was Chrysler's low-priced brand, and in the muscle car years its loudest: the Road Runner, the 'Cuda and the winged Superbird built for NASCAR's superspeedways."),
@@ -149,6 +204,9 @@ MAKERS = {  # maker -> (region, the region page's text)
     "Hyundai": ("jp", "Hyundai of Korea started building cars in 1967; the Tiburon is its sports coupe."),
     "Holden": ("aus", "Holden was General Motors' Australian maker, and its Monaro its big V8 coupe."),
     "Isuzu": ("jp", "Isuzu built trucks and a few fine cars, the Giugiaro-styled 117 Coupe the best known."),
+    "Amuse": ("jp", "Amuse of Tokyo tunes Skylines and S2000s, from street cars to its own GT1 race car."),
+    "Cadillac": ("us", "Cadillac, General Motors' luxury make since 1909, showed the mid-engined V12 Cien for its hundredth year."),
+    "Buick": ("us", "Buick, General Motors' oldest make, ended the 1980s turbo era with the black Grand National GNX."),
     "DMC": ("us", "John DeLorean's DMC built the stainless steel DMC-12 in Northern Ireland from 1981 to 1982; the S2 is a modern rebuild."),
     "Pescarolo": ("fr", "Henri Pescarolo won Le Mans four times as a driver, then ran his own team there with Courage chassis."),
 }

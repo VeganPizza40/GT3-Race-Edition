@@ -340,6 +340,8 @@ struct ModCar {
     bool for_sale = true;
     std::string description;
     std::string picture, thumb, logo;
+    std::string icon; // its picture in the car lists' strip (a PNG's host path; empty = its name)
+    std::string tag;  // the word after its name in the car lists ("GT4"); empty = "mod"
     // Arcade mode: class tag ("CLASS_C".."CLASS_S", "CLASS_DIRT"; empty = not offered),
     // the class race variant (0 / 1, added to the race code's last character) and the
     // unlock level.

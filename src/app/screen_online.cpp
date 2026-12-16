@@ -476,7 +476,7 @@ private:
             std::string model = db_.model_of(c);
             if (model.empty() || !app.vfs()->exists("cars/day/" + model)) continue;
             Entry e{c.label, ascii(c.name.empty() ? c.label : c.name), model, -1, db_.mod_car(c.label) != nullptr, c.maker, 0, {}, {}, 0, {}};
-            if (e.mod) e.name += " (mod)";
+            if (e.mod) e.name += mod_car_suffix(db_.mod_car(c.label));
             cars_.push_back(e);
         }
         std::sort(cars_.begin() + ptrdiff_t(garage), cars_.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });

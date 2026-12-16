@@ -34,6 +34,7 @@ namespace gt3r::data {
 // One parsed definition file. Unset optional values keep the donor's.
 struct ModCarDef {
     std::string label, name, maker, donor, model;
+    std::string tag; // [car] tag: the word after its name in the car lists ("GT4"); "" = "mod"
     std::string records;    // [car] records: an exported car's records file (relative to the mod folder); no donor then
     std::string sound_bank; // [sound] bank: a folder of engine sound banks (engine/<id>, normal0/<id>...), mod-relative
     std::string mod; // providing mod id (filled by the loader)
@@ -95,6 +96,8 @@ struct ModCarDef {
     // (paths relative to the mod folder): picture (640x448), thumb (51x27), logo (256x80)
     bool for_sale = true;
     std::string description, picture, thumb, logo;
+    // [dealer] icon: its picture in the car lists' strip, as the disc cars' photos (a PNG, any size; about 1.85:1)
+    std::string icon;
 
     // [arcade] class: "auto" (by power-to-weight, as the game ranks garage cars), c, b, a,
     // s, dirt or none (not offered); race_variant: the class's harder (0) or easier (1)

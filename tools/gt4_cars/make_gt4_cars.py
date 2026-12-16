@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gran Turismo 4 cars as a GT3 mod, made from the player's own GT4 disc.
 
-    python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc> <mods folder>
+    python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc> <mods folder> [<gt3r>]
 
 Writes <mods folder>/gt4_cars: per car a car file (cars/<label>.ini), its GT4 body (models/<label>.glb, the race's model
 with the driver in; models/<label>_menu.glb, the showroom's) and its own rims (wheels/gt4_<disc model>.ini, a mod wheel only
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.4"
+VERSION = "1.5"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
@@ -274,6 +274,7 @@ def car_file(label, extra, sp, pts, limit, lamp_text, ride, rim, simcar, size):
 [car]
 label = {gt3}
 name = {extra['name']}
+tag = GT4
 maker = {extra['maker']}
 year = {year}
 price = {price}
@@ -326,6 +327,7 @@ wheel = {rim}
 [dealer]
 for_sale = yes
 description = From Gran Turismo 4: {peak_hp:.0f} HP from a {sp['Displacement']} {engine_type.split()[0]}.
+icon = images/{gt3}_icon.png
 
 [arcade]
 class = auto
@@ -333,9 +335,9 @@ class = auto
 
 
 def main():
-    if len(sys.argv) != 6:
+    if len(sys.argv) not in (6, 7):
         sys.exit(__doc__)
-    gt3tool, gt4tool, gt3disc, gt4disc, mods = sys.argv[1:]
+    gt3tool, gt4tool, gt3disc, gt4disc, mods = sys.argv[1:6]
     root = os.path.join(mods, MOD)
     for d in ("cars", "models", "makers", "wheels"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
@@ -381,6 +383,9 @@ priority = 5
             region, text = MAKERS[maker]
             f.write(f"[maker]\nname = {maker}\nregion = {region}\ndescription = {text}\n")
     print(f"wrote {root}")
+    if len(sys.argv) == 7:  # the car lists' pictures, rendered by the game (car_icons.py)
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "car_icons.py"), sys.argv[6],
+                        gt3disc, mods], check=True)
 
 
 if __name__ == "__main__":

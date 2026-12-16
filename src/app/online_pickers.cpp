@@ -188,6 +188,7 @@ struct PickerArt::Art {
     video::CoursePreviews previews;
     bool previews_ok = false;
     std::map<std::string, std::string> mod_stills; // a mod course's picture (a PNG's path)
+    std::map<std::string, std::string> mod_car_icons; // a mod car's strip picture (a PNG's path; [dealer] icon)
 };
 
 PickerArt::PickerArt() = default;
@@ -196,6 +197,8 @@ PickerArt::~PickerArt() {
     for (auto& [k, t] : textures_)
         if (t) SDL_DestroyTexture(t);
     for (auto& [k, t] : stills_)
+        if (t) SDL_DestroyTexture(t);
+    for (auto& [k, t] : mod_icons_)
         if (t) SDL_DestroyTexture(t);
     for (auto& [k, t] : game_logos_)
         if (t) SDL_DestroyTexture(t);
@@ -314,6 +317,9 @@ void PickerArt::load(App& app) {
     const data::CarDatabase* mods = game::mod_menu::database(read);
     if (mods)
         for (const data::ModCourse& c : mods->mod_courses()) a.mod_stills[c.label] = c.picture;
+    if (mods)
+        for (const data::ModCar& c : mods->mod_cars())
+            if (!c.icon.empty()) a.mod_car_icons[c.label] = c.icon;
     for (const auto& [name, r] : others)
         if (a.course_icons.count(name) || a.mod_stills.count(name)) a.course_maps[name] = r;
     // Arcade class page: "<class>_logo" (250 x 130) per class and the home garage.
@@ -413,14 +419,50 @@ bool PickerArt::draw_ref(App& app, const Ref* r, const SDL_FRect& dst, float alp
     return true;
 }
 
+// A mod car's own strip picture ([dealer] icon), read once; null when it has none or it cannot be read.
+SDL_Texture* PickerArt::mod_car_icon(App& app, const std::string& car) {
+    const auto path = art_->mod_car_icons.find(car);
+    if (path == art_->mod_car_icons.end()) return nullptr;
+    auto it = mod_icons_.find(car);
+    if (it == mod_icons_.end()) {
+        SDL_Texture* t = nullptr;
+        try {
+            if (const std::optional<Bytes> file = read_host_file(path->second)) {
+                const PngImage png = decode_png(*file);
+                t = SDL_CreateTexture(app.renderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(png.width),
+                                      int(png.height));
+                if (t) {
+                    SDL_UpdateTexture(t, nullptr, png.rgba.data(), int(png.width) * 4);
+                    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+                }
+            }
+        } catch (const std::exception& e) {
+            LOG_WARN("car picture %s: %s", path->second.c_str(), e.what());
+        }
+        it = mod_icons_.emplace(car, t).first;
+    }
+    return it->second;
+}
+
 bool PickerArt::car_icon(App& app, const std::string& car, const SDL_FRect& dst, float alpha, float bright) {
     load(app);
-    return draw_ref(app, lookup(art_->car_icons, car), dst, alpha, bright);
+    if (draw_ref(app, lookup(art_->car_icons, car), dst, alpha, bright)) return true;
+    SDL_Texture* t = mod_car_icon(app, car);
+    if (!t) return false;
+    float tw = 0, th = 0;
+    SDL_GetTextureSize(t, &tw, &th);
+    const SDL_FRect d = fit(dst, th > 0 ? tw / th : 1);
+    SDL_SetTextureAlphaModFloat(t, std::clamp(alpha, 0.0f, 1.0f));
+    SDL_SetTextureColorModFloat(t, bright, bright, bright);
+    SDL_RenderTexture(app.renderer(), t, nullptr, &d);
+    SDL_SetTextureColorModFloat(t, 1, 1, 1);
+    return true;
 }
 
 bool PickerArt::has_car_icon(App& app, const std::string& car) {
     load(app);
-    return lookup(art_->car_icons, car) != nullptr;
+    return lookup(art_->car_icons, car) != nullptr || mod_car_icon(app, car) != nullptr;
 }
 
 bool PickerArt::course_icon(App& app, const std::string& course, const SDL_FRect& dst, float alpha) {
@@ -709,6 +751,10 @@ bool CarTurntable::draw(App& app, const SDL_FRect& dst, const data::CarDatabase&
     s.view->draw(r, dst, view, proj, eye, {{s.model.get(), {}, 0}}, o);
     SDL_FlushRenderer(r);
     return true;
+}
+
+std::string mod_car_suffix(const data::ModCar* m) {
+    return " (" + (m && !m->tag.empty() ? m->tag : std::string("mod")) + ")";
 }
 
 std::string car_icon_name(const PickerCar& c) {

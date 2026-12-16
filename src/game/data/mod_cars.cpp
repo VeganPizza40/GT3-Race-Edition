@@ -289,6 +289,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "maker") d.maker = v;
                 else if (key == "donor") d.donor = v;
                 else if (key == "model") d.model = v;
+                else if (key == "tag") d.tag = v;
                 else if (key == "records") d.records = v;
                 else if (key == "year") set_u16(d.year);
                 else if (key == "price") {
@@ -412,6 +413,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "picture") d.picture = v;
                 else if (key == "thumb") d.thumb = v;
                 else if (key == "logo") d.logo = v;
+                else if (key == "icon") d.icon = v;
                 else if (key == "picture_paint") {} // for the mod's own picture tools
                 else known = false;
             } else if (sn == "arcade") {
@@ -720,6 +722,8 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     m.picture = mod_path(def.file, def.picture);
     m.thumb = mod_path(def.file, def.thumb);
     m.logo = mod_path(def.file, def.logo);
+    m.icon = mod_path(def.file, def.icon);
+    m.tag = def.tag;
     db.add_mod_car(std::move(m));
     return true;
 }
@@ -1133,6 +1137,8 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     m.picture = mod_path(def.file, def.picture);
     m.thumb = mod_path(def.file, def.thumb);
     m.logo = mod_path(def.file, def.logo);
+    m.icon = mod_path(def.file, def.icon);
+    m.tag = def.tag;
     if (def.electric) {
         // Regen: lift-off deceleration regen_g (default 0.2 g, typical one-pedal driving) turned
         // into motor torque through the driven tyre and the reduction; power-limited at speed.

@@ -386,6 +386,7 @@ car bought in GT Mode finds its cloned upgrade parts in the tune shop.
 label = tesla_model_y_perf_26  ; unique id: a-z, 0-9, _
 name = Model Y Performance     ; the race results show it alone, without the maker
 maker = TESLA                  ; matches an existing maker's name when there is one
+tag = GT4                      ; optional: the car lists show "<name> (GT4)" (default "(mod)")
 year = 2026
 price = 57490                  ; credits
 category = production          ; production | race | rally
@@ -447,6 +448,7 @@ description = ...              ; the dealer page's scrolling text
 picture = images/my_car.png    ; 640x448 dealer picture (a car on a dark backdrop, like GT3's)
 thumb = images/my_car_thumb.png ; 51x27 strip button (also the arcade car picker's icon)
 logo = images/my_car_logo.png  ; 256x80 name artwork (default: the name in the menu font)
+icon = images/my_car_icon.png  ; the car lists' strip picture, as the disc cars' photos (about 1.88:1; default: the name)
 
 [arcade]                       ; arcade mode (all optional)
 class = auto                   ; auto (by power-to-weight, as GT3 ranks garage cars), c, b, a, s, dirt or none

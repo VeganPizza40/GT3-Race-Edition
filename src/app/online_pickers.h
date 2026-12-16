@@ -49,6 +49,7 @@ class App;
 class Vfs;
 namespace data {
 class CarDatabase;
+struct ModCar;
 }
 namespace game {
 struct CarFacts;
@@ -68,6 +69,9 @@ struct PickerCar {
     int arcade_class = 0;   // the class page it is on, 1..5 (game::arcade_class_tag); 0 = none
     std::string class_text; // its class on the car page ("Class A, 4.6 kg/PS"); "" = none shown
 };
+
+// What follows a mod car's name in the car lists: " (<tag>)", its file's [car] tag ("GT4"), else " (mod)".
+std::string mod_car_suffix(const data::ModCar* m);
 
 // A car's id on a list, in config files and in a race request: an arcade car's label, else its car's.
 inline const std::string& car_key(const PickerCar& c) { return c.arcade.empty() ? c.label : c.arcade; }
@@ -137,11 +141,13 @@ private:
     void load(App& app);
     bool draw_ref(App& app, const Ref* r, const SDL_FRect& dst, float alpha, float bright = 1);
     SDL_Texture* texture(App& app, int scene, int image);
+    SDL_Texture* mod_car_icon(App& app, const std::string& car);
 
     bool loaded_ = false;
     std::unique_ptr<Art> art_;
     std::map<std::pair<int, int>, SDL_Texture*> textures_;
     std::map<std::string, SDL_Texture*> stills_;
+    std::map<std::string, SDL_Texture*> mod_icons_; // mod cars' strip pictures, by label
     std::map<int, SDL_Texture*> game_logos_;
 };
 

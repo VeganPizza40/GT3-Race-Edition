@@ -127,6 +127,10 @@ TEST(modcar_parse) {
     CHECK(!data::parse_mod_car("[car]\nlabel = x\nname = X\n", &err) && err.find("donor") != std::string::npos);
     CHECK(!data::parse_mod_car("[car]\nlabel = Bad Label\nname = X\ndonor = y\n", &err));
     CHECK(!data::parse_mod_car("[car]\nlabel = x\nname = X\ndonor = y\n[powertrain]\ntype = electric\n", &err));
+    // The car lists' word after the name and strip picture: "(mod)" and the name without them.
+    CHECK(d->tag.empty() && d->icon.empty());
+    auto tagged = data::parse_mod_car("[car]\nlabel = x\nname = X\ndonor = y\ntag = GT4\n[dealer]\nicon = images/x.png\n", &err);
+    CHECK(tagged && tagged->tag == "GT4" && tagged->icon == "images/x.png");
     // The driver's side: left or right, unset without the key.
     CHECK(!d->driver_side);
     auto side = data::parse_mod_car("[car]\nlabel = x\nname = X\ndonor = y\ndriver_side = Right\n", &err);

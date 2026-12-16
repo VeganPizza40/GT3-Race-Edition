@@ -520,7 +520,7 @@ private:
             std::string model = db_.model_of(c);
             if (model.empty() || !app.vfs()->exists("cars/day/" + model)) continue; // as the race screen lists them
             PickerCar e{c.label, ascii(c.name.empty() ? c.label : c.name), model, -1, db_.mod_car(c.label) != nullptr, c.maker, 0, {}, {}, 0, {}};
-            if (e.mod) e.name += " (mod)";
+            if (e.mod) e.name += mod_car_suffix(db_.mod_car(c.label));
             cars_.push_back(e);
         }
         std::sort(cars_.begin(), cars_.end(), [](const PickerCar& a, const PickerCar& b) { return a.name < b.name; });

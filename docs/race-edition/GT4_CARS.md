@@ -7,7 +7,11 @@ GT4 disc. Nothing of GT4 is kept with the game: the converter reads the disc eac
 python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc> <mods folder>
 ```
 
-`gt4tool` is GT4 Revisited's tool, `gt3tool` this repository's.
+`gt4tool` is GT4 Revisited's tool, `gt3tool` this repository's. With the game itself (`gt3r`) as a sixth argument it
+also makes the car lists' pictures (`car_icons.py`, alone: `car_icons.py <gt3r> <GT3 disc> <mods folder> [car ...]`):
+the car viewer renders each car from the front left, as GT3's own photos show its cars, once on magenta and once on its
+clear colour; the two give each pixel's cover (windows included) and the car is set on the photos' grey, 256 x 136, in
+`images/<label>_icon.png` (`[dealer] icon`). The cars' names end in "(GT4)" (`[car] tag`), not "(mod)".
 
 ## What comes from where
 

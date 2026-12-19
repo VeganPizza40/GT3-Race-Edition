@@ -536,9 +536,10 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // (really held: this car itself kept well under its plan by it, not a car of its own pace a tow ahead)
     const F under = F(0.97f);
     const bool held = 0 <= ahead && a_ds < F(14.0f) && cars[size_t(ahead)].speed + F(0.3f) < plan && c.speed < plan * under;
+    st.fr = held || 0 <= st.pass_car ? ee::min(st.fr + c.dt, F(20.0f)) : ee::max(kZero, st.fr - c.dt * F(0.25f));
     if (st.stuck < kZero) st.stuck = ee::min(kZero, st.stuck + c.dt);
     else st.stuck = held ? st.stuck + c.dt : ee::max(kZero, st.stuck - c.dt * kTwo);
-    // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (4 s at
+    // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (6 s at
     // most ahead), to the inside of its corner when there is room for it there; not while the car ahead is itself pulling
     // out to pass (it follows that one through in its tow).
     if (st.pass_car < 0 && held && F(0.3f) < st.stuck && a_ds < F(12.0f) && all[size_t(ahead)].pass_car < 0 &&
@@ -548,11 +549,11 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         room_ahead(path, i0, ee::to_int(ee::max(av, F(10.0f)) * F(3.0f) / kStep), rl, rr);
         const F gl = a_lat + wide, gr = a_lat - wide;
         const bool okl = gl <= rl, okr = -rr <= gr;
-        // the next braking zone: where the plan drops a tenth below this car's speed, within 4 s; its corner's inside
+        // the next braking zone: where the plan drops a tenth below this car's speed, within 6 s; its corner's inside
         const PaceProfile& pr = *sh.cars[me];
         F bdist = kZero, bturn = kZero;
         s32 bk = -1;
-        for (s32 k = 0; k < 160 && bdist < av * F(4.0f); ++k) {
+        for (s32 k = 0; k < 160 && bdist < av * F(6.0f); ++k) {
             const size_t j = path.wrap(s64(i0) + k);
             if (bk < 0 && pr.v[j] * sh.skill < av * F(0.9f)) bk = k;
             if (0 <= bk && k < bk + 40) bturn = bturn + path.p[j].kappa;
@@ -574,7 +575,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         if (on && ds < st.pass_best - F(0.3f)) st.pass_best = ds, st.pass_t = kZero;
         else st.pass_t = st.pass_t + c.dt;
         const bool give_up = !on || F(20.0f) < ds || (F(4.0f) < st.pass_t && F(3.0f) < ds);
-        if (on && ds < F(-7.0f)) st.pass_car = -1, st.pass_side = 0; // (by: back to the line)
+        if (on && ds < F(-7.0f)) st.pass_car = -1, st.pass_side = 0, st.fr = kZero; // (by: back to the line)
         else if (give_up) st.pass_car = -1, st.pass_side = 0, st.stuck = F(-2.0f);
         else {
             // (beside where it is, or where it is heading when it is pulling out to pass too: as far as the room lets it, below)
@@ -729,7 +730,9 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     F wear = (c.w[0].wear_grip + c.w[1].wear_grip + c.w[2].wear_grip + c.w[3].wear_grip) * F(0.25f);
     wear = clampf(wear, F(0.5f), kOne);
     const F wear_v = ee::sqrt(wear);
-    F vref = prof.v[ia] * sh.skill;
+    // (passing beside the line: a little later on the brakes)
+    const F atk = 0 <= st.pass_car && kOne < ee::abs(st.off) ? kOne + F(0.02f) : kOne;
+    F vref = prof.v[ia] * sh.skill * atk;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     // Beside the line: the corners ahead tighter on the inside; their speeds there, and braking down to them.
     if (F(0.3f) < ee::abs(st.off)) {
@@ -766,8 +769,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
             const F t_hit = (along - F(4.8f)) / ee::max(v - vo, F(0.1f));
             if (t_clear < t_hit * F(0.7f)) continue;
         }
-        // (the gap it keeps: 4 m nose to tail, less as it pulls out beside the car it is passing, so it can close up under braking)
-        const F base = F(4.0f);
+        // (the gap it keeps: 4 m nose to tail, 2 m once held up for 10 s, less as it pulls out beside the car it is passing, so it can close up under braking)
+        const F base = F(4.0f) - F(2.0f) * clampf(st.fr / F(10.0f), kZero, kOne);
         F hold = base;
         if (s32(&o - cars.data()) == st.pass_car) hold = hold - (base - F(0.2f)) * clampf(ee::abs(side) / F(1.6f), kZero, kOne);
         const F capv = vo + (gap - hold) * F(0.5f);

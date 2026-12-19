@@ -87,6 +87,7 @@ struct PaceCar {
     F pass_best, pass_t; // the closest it has come to the car it is passing (m), and how long since it last gained
     s8 pass_side = 0;
     s32 near = -1;       // (any car, driven or not: its nearest path point as the others last found it)
+    F fr;                // how long it has been held up lately (s): it follows closer the longer
     // Practice: what each path point saw this lap (bit 0 over the limit: slid, ran wide, off the road or a wall; bit 1
     // driven), and the most grip used there.
     std::vector<u8> seen;

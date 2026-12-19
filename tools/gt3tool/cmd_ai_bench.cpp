@@ -7,6 +7,7 @@
 // The cars take the list in turn; the first is the player's, which the AI drives too. trace= writes every car's state each
 // step (car, step, lap distance, x, y, speed km/h, steering, throttle, brake, lateral g / mu, wheels off the road).
 
+#include "game/race_classes.h"
 #include "tool.h"
 
 #include "disc/core_image.h"
@@ -114,6 +115,14 @@ int ai_bench(Disc& disc, const Args& a) {
         for (int k = 0; k + 1 < cars; ++k) cfg.opponent_levels.push_back(lv[size_t(k) % lv.size()]);
     }
     cfg.player_slot = 0;
+    // bop=1: every car on Race Edition's class balance of performance, as the game's races (game/race_classes.h)
+    auto class_bop = [](race::ExactCarSource& s) {
+        if (const game::CarClassEntry* e = game::race_classes().car(s.label)) s.ballast_kg = e->ballast_kg, s.power_pm = e->power_pm;
+    };
+    if (opt.count("bop")) {
+        cfg.opponent_sources.resize(cfg.opponents.size());
+        for (size_t i = 0; i < cfg.opponents.size(); ++i) cfg.opponent_sources[i].label = cfg.opponents[i], class_bop(cfg.opponent_sources[i]);
+    }
     race::ExactFieldOptions o;
     o.data = data;
     o.course_file = std::make_shared<const Bytes>(*file);
@@ -123,6 +132,7 @@ int ai_bench(Disc& disc, const Args& a) {
     o.laps = laps;
     if (opt.count("wear")) cfg.tire_wear = 1, o.wear_x = std::stoi(opt["wear"]);
     o.player.car = {list[0]};
+    if (opt.count("bop")) class_bop(o.player.car);
     cfg.exact = o;
     std::string err;
     std::unique_ptr<race::RaceField> field = race::RaceField::create(*track, db, cfg, &err);

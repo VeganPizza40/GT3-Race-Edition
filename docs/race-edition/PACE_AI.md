@@ -46,14 +46,14 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 - **Racecraft (step 4).** Each car drives its own offset from the racing line (the steering tracks the line moved
   sideways, its heading led by the offset's rate). The room each side of the line is probed at every point (the same road
   limits as the line, 1.6 m from walls, the least over 6 m). A car held up - within 14 m of a slower car and itself 3 %
-  under its plan for 0.3 s - pulls out before a braking zone (4 s ahead at most) to the inside of its corner, 2.6 m beside
+  under its plan for 0.3 s - pulls out before a braking zone (6 s ahead at most) to the inside of its corner, 2.6 m beside
   the other car, when that room is there; it gives up after 4 s without gaining or 20 m back, then waits 2 s. It does not
   pull out behind a car that is itself pulling out (it follows it through). Cars overlapping side by side keep 2.5 m between
   centres by steering (the one squeezed against the edge holds its line); nobody slows for a car beside it and clear of it
   (1.95 m). The offset moves at 0.8-2 m/s with 2.5 m/s^2 at most, never more than 6 m, and never more than the car can give
   back before the road narrows (1.8 m/s, answering 0.8 s late, 0.6 m kept back); the corners' speeds on the inside of the
-  line are lowered for the tighter radius. Following: 4 m nose to tail, down to 0.2 m as it pulls out beside the car it is
-  passing.
+  line are lowered for the tighter radius. Following: 4 m nose to tail (2 m after 10 s held up: the longer, the closer), down to 0.2 m as it pulls out beside
+  the car it is passing; pulled out beside it, the car brakes 2 % later.
 - **Levels.** Quick race's Easy / Medium / Hard / Professional: 92 / 95 / 98 / 100 % of the learned corner speeds and braking
   (`StartEntry::pace_pm`, recorded in replays from record version 12).
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
@@ -62,6 +62,11 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 - EE arithmetic throughout (ee::F): the same on every host, so replays and online races' CPU cars agree.
 
 ## Results (2026-12-19, ai-bench)
+
+More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all Professional, grid as listed, 9 courses
+(f24.sh): passes 246 -> 425, walls 0.06 -> 0.09, car contacts 2.4 -> 4.3 (GT3's driver 39.8). Mixed levels 64 -> 164
+passes, contacts 1.65 -> 3.69; same level 23 -> 51, 1.55 -> 2.17. Many passes go both ways between cars with different
+strengths (straight against corner speed).
 
 After step 4: mixed levels (pole Professional, then 3 Easy, Medium, Hard, 2 Professional; NSX, 6 laps, 13 circuits):
 64 passes, wall contacts 0.04 and car contacts 1.65 (sums of per car-lap) - without racecraft 0 passes, 0 and 2.4; GT3's

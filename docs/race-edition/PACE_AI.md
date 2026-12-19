@@ -53,7 +53,10 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   (1.95 m). The offset moves at 0.8-2 m/s with 2.5 m/s^2 at most, never more than 6 m, and never more than the car can give
   back before the road narrows (1.8 m/s, answering 0.8 s late, 0.6 m kept back); the corners' speeds on the inside of the
   line are lowered for the tighter radius. Following: 4 m nose to tail (2 m after 10 s held up: the longer, the closer), down to 0.2 m as it pulls out beside
-  the car it is passing; pulled out beside it, the car brakes 2 % later.
+  the car it is passing; pulled out beside it, the car brakes 2 % later. Following 4 m nose to tail, down to 1.2 m after
+  10 s held up. A car catching another fast (2 m/s and more, within 2.5 s of it) pulls out on the straight to the side
+  with room for 1.5 s. A car with a car held up 8 s behind it pulling out beside it (nose within 8 m) lets it by: 1 m over
+  to the other side and 3 % off its pace.
 - **Levels.** Quick race's Easy / Medium / Hard / Professional: 92 / 95 / 98 / 100 % of the learned corner speeds and braking
   (`StartEntry::pace_pm`, recorded in replays from record version 12).
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
@@ -67,6 +70,12 @@ More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all P
 (f24.sh): passes 246 -> 425, walls 0.06 -> 0.09, car contacts 2.4 -> 4.3 (GT3's driver 39.8). Mixed levels 64 -> 164
 passes, contacts 1.65 -> 3.69; same level 23 -> 51, 1.55 -> 2.17. Many passes go both ways between cars with different
 strengths (straight against corner speed).
+
+Second round (the user: half the field stuck behind a slow car at Hong Kong; contact acceptable): the user's race
+replayed (hk.sh: 24 GT500 cars with the GT4 ones, ai-bench mods= and slot=): the Amuse S2000 GT1, 3 % slower (corner
+car: slow on the straights) held 9 cars for 10 laps. Catching, 1.2 m follow when stuck and letting long-held cars by:
+35 -> 90 passes there, 4 cars by it, no wall contact. f24: 425 -> 1045 passes, walls 0.09 -> 0.43 (most at Seattle and
+Akasaka), car contacts 4.3 -> 11.5 (GT3's driver 39.8).
 
 After step 4: mixed levels (pole Professional, then 3 Easy, Medium, Hard, 2 Professional; NSX, 6 laps, 13 circuits):
 64 passes, wall contacts 0.04 and car contacts 1.65 (sums of per car-lap) - without racecraft 0 passes, 0 and 2.4; GT3's

@@ -70,15 +70,16 @@ int ai_bench(Disc& disc, const Args& a) {
     if (opt.count("ai")) setenv("GT3R_AI", opt["ai"].c_str(), 1);
 
     Volume& vol = disc.volume();
+    Vfs vfs(&vol);
+    if (opt.count("mods")) vfs.scan_mods(opt["mods"], nullptr); // (mod cars and courses: a mods folder)
     data::CarDatabase db;
-    if (!db.load(vol)) {
+    if (!db.load(vfs)) {
         std::fprintf(stderr, "no car database\n");
         return 1;
     }
     std::optional<Bytes> core = vol.read_program();
     if (!core) return 1;
     auto data = std::make_shared<const ex::ProgramData>(ex::ProgramData::load(CoreImage::decode(*core)));
-    Vfs vfs(&vol);
     std::optional<Bytes> file;
     if (opt.count("file")) {
         FILE* f = std::fopen(opt["file"].c_str(), "rb");
@@ -114,7 +115,7 @@ int ai_bench(Disc& disc, const Args& a) {
         }
         for (int k = 0; k + 1 < cars; ++k) cfg.opponent_levels.push_back(lv[size_t(k) % lv.size()]);
     }
-    cfg.player_slot = 0;
+    cfg.player_slot = opt.count("slot") ? std::stoi(opt["slot"]) : 0; // (slot=: where car 0 starts, 0 pole)
     // bop=1: every car on Race Edition's class balance of performance, as the game's races (game/race_classes.h)
     auto class_bop = [](race::ExactCarSource& s) {
         if (const game::CarClassEntry* e = game::race_classes().car(s.label)) s.ballast_kg = e->ballast_kg, s.power_pm = e->power_pm;

@@ -542,11 +542,16 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (6 s at
     // most ahead), to the inside of its corner when there is room for it there; not while the car ahead is itself pulling
     // out to pass (it follows that one through in its tow).
-    if (st.pass_car < 0 && held && F(0.3f) < st.stuck && a_ds < F(12.0f) && all[size_t(ahead)].pass_car < 0 &&
-        cars[size_t(ahead)].speed <= c.speed + F(0.5f)) {
-        // (room for it over the next 3 s: an outside line that runs out of road at the corner's exit is no pass)
+    // Or catching it fast (a straight's speed): pulled out to whichever side has room, so it goes by on the straight
+    // instead of lifting behind.
+    const F closing = 0 <= ahead ? c.speed - cars[size_t(ahead)].speed : kZero;
+    const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < F(2.5f);
+    if (st.pass_car < 0 && 0 <= ahead && all[size_t(ahead)].pass_car < 0 &&
+        (catching || (held && F(0.3f) < st.stuck && a_ds < F(12.0f) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
+        // (room for it over the next 3 s, 1.5 s when catching: an outside line that runs out of road at the corner's exit is
+        // no pass)
         F rl, rr;
-        room_ahead(path, i0, ee::to_int(ee::max(av, F(10.0f)) * F(3.0f) / kStep), rl, rr);
+        room_ahead(path, i0, ee::to_int(ee::max(av, F(10.0f)) * (catching ? F(1.5f) : F(3.0f)) / kStep), rl, rr);
         const F gl = a_lat + wide, gr = a_lat - wide;
         const bool okl = gl <= rl, okr = -rr <= gr;
         // the next braking zone: where the plan drops a tenth below this car's speed, within 6 s; its corner's inside
@@ -564,6 +569,9 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         if (0 <= bk) {
             const s8 in = kZero < bturn ? 1 : -1;
             if (in == 1 ? okl : okr) side = in;
+            else if (catching && (in == 1 ? okr : okl)) side = s8(-in);
+        } else if (catching) {
+            side = okl && okr ? (kZero < bturn ? 1 : -1) : okl ? 1 : okr ? -1 : 0;
         }
         if (side != 0) st.pass_car = ahead, st.pass_side = side, st.pass_best = a_ds, st.pass_t = kZero;
     }
@@ -583,6 +591,19 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
             F l = lat;
             if (0 <= t.pass_car) l = 0 < st.pass_side ? ee::max(lat, t.off_goal) : ee::min(lat, t.off_goal);
             goal = l + wide * ee::int_to_f(st.pass_side);
+        }
+    }
+    // Letting by a car long held up behind it that is pulling out beside it (8 s and more, its nose within 8 m): over a
+    // little to the other side, and a little off the pace (below), when this car has no pass of its own.
+    st.give = 0;
+    if (st.pass_car < 0) {
+        for (size_t k = 0; k < cars.size() && k < all.size(); ++k) {
+            if (k == me || all[k].pass_car != s32(me) || all[k].fr < F(8.0f)) continue;
+            F ds, lat;
+            if (!locate(path, cars, all, k, i0, ds, lat) || ds < F(-8.0f) || F(3.0f) < ds) continue;
+            goal = F(-1.0f) * ee::int_to_f(all[k].pass_side);
+            st.give = 1;
+            break;
         }
     }
     // The room it may use now: no more than it can give back, at 1.8 m/s sideways, before the road narrows (the next 3 s).
@@ -732,7 +753,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F wear_v = ee::sqrt(wear);
     // (passing beside the line: a little later on the brakes)
     const F atk = 0 <= st.pass_car && kOne < ee::abs(st.off) ? kOne + F(0.02f) : kOne;
-    F vref = prof.v[ia] * sh.skill * atk;
+    const F give = st.give ? F(0.97f) : kOne; // (letting a car by)
+    F vref = prof.v[ia] * sh.skill * atk * give;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     // Beside the line: the corners ahead tighter on the inside; their speeds there, and braking down to them.
     if (F(0.3f) < ee::abs(st.off)) {
@@ -769,8 +791,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
             const F t_hit = (along - F(4.8f)) / ee::max(v - vo, F(0.1f));
             if (t_clear < t_hit * F(0.7f)) continue;
         }
-        // (the gap it keeps: 4 m nose to tail, 2 m once held up for 10 s, less as it pulls out beside the car it is passing, so it can close up under braking)
-        const F base = F(4.0f) - F(2.0f) * clampf(st.fr / F(10.0f), kZero, kOne);
+        // (the gap it keeps: 4 m nose to tail, 1.2 m once held up for 10 s, less as it pulls out beside the car it is passing, so it can close up under braking)
+        const F base = F(4.0f) - F(2.8f) * clampf(st.fr / F(10.0f), kZero, kOne);
         F hold = base;
         if (s32(&o - cars.data()) == st.pass_car) hold = hold - (base - F(0.2f)) * clampf(ee::abs(side) / F(1.6f), kZero, kOne);
         const F capv = vo + (gap - hold) * F(0.5f);

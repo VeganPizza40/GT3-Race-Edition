@@ -56,7 +56,10 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   the car it is passing; pulled out beside it, the car brakes 2 % later. Following 4 m nose to tail, down to 1.2 m after
   10 s held up. A car catching another fast (2 m/s and more, within 2.5 s of it) pulls out on the straight to the side
   with room for 1.5 s. A car with a car held up 8 s behind it pulling out beside it (nose within 8 m) lets it by: 1 m over
-  to the other side and 3 % off its pace.
+  to the other side and 3 % off its pace (4 s held since round 3). Round 3: a car of its own pace close ahead counts after
+  2 s in its tow; with the inside of the next corner shut it goes round the outside, with no braking zone ahead it pulls
+  out on the straight; room is checked only up to the braking point; a car pulling out close behind gets 1.5 m of racing
+  room.
 - **Levels.** Quick race's Easy / Medium / Hard / Professional: 92 / 95 / 98 / 100 % of the learned corner speeds and braking
   (`StartEntry::pace_pm`, recorded in replays from record version 12).
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
@@ -70,6 +73,13 @@ More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all P
 (f24.sh): passes 246 -> 425, walls 0.06 -> 0.09, car contacts 2.4 -> 4.3 (GT3's driver 39.8). Mixed levels 64 -> 164
 passes, contacts 1.65 -> 3.69; same level 23 -> 51, 1.55 -> 2.17. Many passes go both ways between cars with different
 strengths (straight against corner speed).
+
+Third round (the user: still processional, at Hong Kong and Autumn Ring Mini with 24 American cars). Traced: held cars
+wanted to pass thousands of steps but found no room on the corner's inside (the car ahead already there, coming off the
+corner before); the ones that pulled out never drew alongside. Scored on the two races x 4 grid orders x 4 laps
+(multi.sh): 295 -> 441 passes, walls 0.01, contacts 7.3 -> 10.1. f24: 1045 -> 1237 passes, inversions 698 -> 616, walls
+0.43 and contacts 11.5 unchanged; same level: 88 -> 161 passes, walls 0.27 -> 0.66, contacts 5.1 -> 8.5. Tried and
+dropped: corner-to-corner pace variation and later braking when attacking (both fewer passes).
 
 Second round (the user: half the field stuck behind a slow car at Hong Kong; contact acceptable): the user's race
 replayed (hk.sh: 24 GT500 cars with the GT4 ones, ai-bench mods= and slot=): the Amuse S2000 GT1, 3 % slower (corner

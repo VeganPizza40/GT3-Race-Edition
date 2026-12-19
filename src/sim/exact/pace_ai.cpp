@@ -537,23 +537,21 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     const F under = F(0.97f);
     const bool held = 0 <= ahead && a_ds < F(14.0f) && cars[size_t(ahead)].speed + F(0.3f) < plan && c.speed < plan * under;
     st.fr = held || 0 <= st.pass_car ? ee::min(st.fr + c.dt, F(20.0f)) : ee::max(kZero, st.fr - c.dt * F(0.25f));
+    // (a car of its own pace close ahead, no faster than this car's plan: it goes for it too, after a while in its tow)
+    const bool close = 0 <= ahead && a_ds < F(13.0f) && cars[size_t(ahead)].speed < plan;
     if (st.stuck < kZero) st.stuck = ee::min(kZero, st.stuck + c.dt);
-    else st.stuck = held ? st.stuck + c.dt : ee::max(kZero, st.stuck - c.dt * kTwo);
+    else st.stuck = held || close ? st.stuck + c.dt : ee::max(kZero, st.stuck - c.dt * kTwo);
+    const F wait = held ? F(0.3f) : F(2.0f);
     // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (6 s at
-    // most ahead), to the inside of its corner when there is room for it there; not while the car ahead is itself pulling
-    // out to pass (it follows that one through in its tow).
+    // most ahead), to the inside of its corner when there is room for it there, else round the outside; with no braking
+    // zone ahead, to whichever side has room; not while the car ahead is itself pulling out to pass (it follows that one
+    // through in its tow). A car of its own pace counts too, after 2 s in its tow.
     // Or catching it fast (a straight's speed): pulled out to whichever side has room, so it goes by on the straight
     // instead of lifting behind.
     const F closing = 0 <= ahead ? c.speed - cars[size_t(ahead)].speed : kZero;
     const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < F(2.5f);
     if (st.pass_car < 0 && 0 <= ahead && all[size_t(ahead)].pass_car < 0 &&
-        (catching || (held && F(0.3f) < st.stuck && a_ds < F(12.0f) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
-        // (room for it over the next 3 s, 1.5 s when catching: an outside line that runs out of road at the corner's exit is
-        // no pass)
-        F rl, rr;
-        room_ahead(path, i0, ee::to_int(ee::max(av, F(10.0f)) * (catching ? F(1.5f) : F(3.0f)) / kStep), rl, rr);
-        const F gl = a_lat + wide, gr = a_lat - wide;
-        const bool okl = gl <= rl, okr = -rr <= gr;
+        (catching || ((held || close) && wait < st.stuck && a_ds < F(12.0f) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
         // the next braking zone: where the plan drops a tenth below this car's speed, within 6 s; its corner's inside
         const PaceProfile& pr = *sh.cars[me];
         F bdist = kZero, bturn = kZero;
@@ -564,13 +562,20 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
             if (0 <= bk && k < bk + 40) bturn = bturn + path.p[j].kappa;
             bdist = bdist + path.p[j].len;
         }
+        // (room for it up to the braking point and a little into it, when it is out-braking it there: beside it by then, the
+        // car it is passing gives it the room through the corner)
+        const s32 nroom = ee::to_int(ee::max(av, F(10.0f)) * (catching ? F(1.5f) : F(3.0f)) / kStep);
+        F rl, rr;
+        room_ahead(path, i0, 0 <= bk && !catching ? ee::min(nroom, bk + 8) : nroom, rl, rr);
+        const F gl = a_lat + wide, gr = a_lat - wide;
+        const bool okl = gl <= rl, okr = -rr <= gr;
         // (to the inside of the corner at the end of it, so the car arrives beside it there, out-braking it)
         s8 side = 0;
         if (0 <= bk) {
             const s8 in = kZero < bturn ? 1 : -1;
             if (in == 1 ? okl : okr) side = in;
-            else if (catching && (in == 1 ? okr : okl)) side = s8(-in);
-        } else if (catching) {
+            else if (in == 1 ? okr : okl) side = s8(-in);
+        } else {
             side = okl && okr ? (kZero < bturn ? 1 : -1) : okl ? 1 : okr ? -1 : 0;
         }
         if (side != 0) st.pass_car = ahead, st.pass_side = side, st.pass_best = a_ds, st.pass_t = kZero;
@@ -593,17 +598,26 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
             goal = l + wide * ee::int_to_f(st.pass_side);
         }
     }
-    // Letting by a car long held up behind it that is pulling out beside it (8 s and more, its nose within 8 m): over a
-    // little to the other side, and a little off the pace (below), when this car has no pass of its own.
+    // Letting by a car held up behind it that is pulling out beside it (4 s and more, its nose within 8 m): over a little
+    // to the other side, and a little off the pace (below); any car pulling out close behind it gets racing room. Only
+    // when this car has no pass of its own.
     st.give = 0;
     if (st.pass_car < 0) {
         for (size_t k = 0; k < cars.size() && k < all.size(); ++k) {
-            if (k == me || all[k].pass_car != s32(me) || all[k].fr < F(8.0f)) continue;
+            if (k == me || all[k].pass_car != s32(me)) continue;
             F ds, lat;
-            if (!locate(path, cars, all, k, i0, ds, lat) || ds < F(-8.0f) || F(3.0f) < ds) continue;
-            goal = F(-1.0f) * ee::int_to_f(all[k].pass_side);
-            st.give = 1;
-            break;
+            if (!locate(path, cars, all, k, i0, ds, lat)) continue;
+            // (held up behind it 4 s and more, its nose within 8 m: over 1 m and off the pace)
+            if (F(4.0f) <= all[k].fr && F(-8.0f) <= ds && ds <= F(3.0f)) {
+                goal = F(-1.0f) * ee::int_to_f(all[k].pass_side);
+                st.give = 1;
+                break;
+            }
+            // (pulling out for a gap close behind it, 3 m nose to tail or closer: racing room, over to the other side)
+            if (F(-9.0f) <= ds && ds <= F(3.0f)) {
+                goal = F(-1.5f) * ee::int_to_f(all[k].pass_side);
+                break;
+            }
         }
     }
     // The room it may use now: no more than it can give back, at 1.8 m/s sideways, before the road narrows (the next 3 s).

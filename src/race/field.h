@@ -154,6 +154,10 @@ struct FieldConfig {
     // ("" or past the list: the race's), and the race without its event's rubber band.
     std::vector<std::string> opponent_skills;
     bool no_rubber_band = false;
+    // Ours: the Pace AI (sim/exact/pace_ai.h) drives the CPU cars, at each opponent's level (0 easy .. 3 professional; past
+    // the list: professional's less a little).
+    bool pace_ai = false;
+    std::vector<int> opponent_levels;
     // Ours, Quick race's custom race: tire wear (-1 the event's; 0 off; 1 on: the wear bytes of a disc race that wears, an
     // endurance race's, as the Event Creator's races; GT3 has one wear curve, physics §8.1).
     int tire_wear = -1;

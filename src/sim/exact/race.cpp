@@ -9,6 +9,8 @@
 #include "sim/exact/build_math.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <type_traits>
 
@@ -257,6 +259,138 @@ ExactRace::ExactRace(const RaceSetup& s) {
     sparks_.set_rules(how); // (the build's spark constants and emission: Rule::SparkEmit)
     // The later builds' leaves in the same pool (the particle manager is the race's with its particle systems: `effects`).
     if (effects_) sparks_.set_leaves(how);
+    pace_setup(s);
+}
+
+namespace {
+
+// Two entries with the same car as raced (its parts, settings and ballast): one plan serves both.
+bool same_car(const StartEntry& a, const StartEntry& b) {
+    return a.eq.car == b.eq.car && a.eq.part == b.eq.part && a.eq.setting == b.eq.setting && a.ballast_kg == b.ballast_kg &&
+           a.stop_tires == b.stop_tires;
+}
+
+// Practice: entry i alone on the course, the Pace AI driving on its first guess at the car, its plan corrected after every lap
+// until two laps in a row go clean (at most 16 laps).
+std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, const PacePath& path, const Car& car) {
+    RaceSetup ps = s;
+    StartEntry e = s.entries[i];
+    e.grid_slot = 0;
+    e.stop_tires = {};
+    ps.entries = {e};
+    ps.config = 3;
+    ps.laps = 60;
+    ps.effects = false;
+    ps.recorders = nullptr;
+    ps.ghost_car = -1;
+    ps.sparks.clear();
+    ps.records.clear();
+    ps.start_type = 1;
+    ps.made_grid = MadeGrid::Off;
+    auto sh = std::make_shared<PaceShared>();
+    sh->path = path;
+    auto prof = std::make_shared<PaceProfile>();
+    prof->m = pace_model_guess(car);
+    const F top = car.p.top_speed;
+    pace_speeds(path, *prof, top);
+    sh->cars = {prof};
+    ps.pace = sh;
+    ExactRace pr(ps);
+    PaceCar* st = pr.pace_car(0);
+    if (!st) return prof;
+    const size_t n = path.p.size();
+    st->seen.assign(n, 0), st->used.assign(n, F());
+    pr.start_countdown();
+    const std::vector<PadFrame> pads(1);
+    s16 lap = pr.cars()[0].laps;
+    u32 lap_start = 0;
+    int clean = 0, done = 0;
+    // The best lap's plan is kept (a lap's time, plus a tenth for each point it went over at): practice can make a lap worse.
+    PaceProfile best = *prof;
+    double best_score = 1e30;
+    static const bool log = std::getenv("GT3R_PACE_LOG") != nullptr;
+    const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
+    for (u32 k = 0; k < 60u * 60u * 40u && done < most; ++k) {
+        pr.step(pads);
+        const Car& c = pr.cars()[0];
+        if (c.laps == lap) continue;
+        lap = c.laps;
+        const double secs = (k - lap_start) / 60.0;
+        int over = 0;
+        for (u8 f : st->seen) over += f & 1;
+        // (the first lap starts from the grid and the second from a standing start's speed: not scored)
+        const double score = secs + 0.1 * over;
+        if (done >= 2 && score < best_score) best_score = score, best = *prof;
+        pace_learn(path, *prof, *st, top);
+        if (log)
+            std::fprintf(stderr, "pace practice car %zu lap %d: %.2f s, %d points over (wide %d off %d rear %d front %d wall %d brake %d)\n",
+                         i, done + 1, secs, over, st->why[0], st->why[1], st->why[2], st->why[3], st->why[4], st->why[5]);
+        st->why = {};
+        lap_start = k;
+        ++done;
+        clean = over == 0 ? clean + 1 : 0;
+        if (clean >= 2 && done >= 4) break;
+    }
+    if (best_score < 1e29) *prof = best;
+    return prof;
+}
+
+} // namespace
+
+void ExactRace::pace_setup(const RaceSetup& s) {
+    if (s.pace) {
+        pace_ = s.pace;
+        pace_cars_.assign(cars_.size(), {});
+        return;
+    }
+    bool any = false;
+    for (const StartEntry& e : s.entries) any = any || e.pace_pm != 0;
+    if (!any || category_ == 2) return; // (dirt: GT3's driver, which lets the car slide)
+    auto sh = std::make_shared<PaceShared>();
+    sh->path = pace_path(course_->ai, course_->road.walls, F(2.0f * (std::getenv("GT3R_PACE_CLEAR") ? std::atof(std::getenv("GT3R_PACE_CLEAR")) : 1.0)));
+    if (!sh->path.ok()) return;
+    if (const char* f = std::getenv("GT3R_PACE_PATH"))
+        if (FILE* o = std::fopen(f, "w")) {
+            std::fprintf(o, "i,x,y,len,kappa\n");
+            for (size_t i = 0; i < sh->path.p.size(); ++i) {
+                const PacePoint& q = sh->path.p[i];
+                std::fprintf(o, "%zu,%.3f,%.3f,%.3f,%.5f\n", i, q.x.host(), q.y.host(), q.len.host(), q.kappa.host());
+            }
+            std::fclose(o);
+        }
+    const size_t n = cars_.size();
+    sh->cars.resize(n);
+    std::vector<size_t> learned;
+    std::vector<std::shared_ptr<const PaceProfile>> limit(n); // the car's plan at its limit, as practice found it
+    for (size_t i = 0; i < n; ++i) {
+        const u16 pm = s.entries[i].pace_pm;
+        if (cars_[i].control == 0 || pm == 0) continue; // (a player's)
+        for (size_t j : learned)
+            if (same_car(s.entries[i], s.entries[j])) {
+                limit[i] = limit[j];
+                break;
+            }
+        if (!limit[i]) limit[i] = pace_practice(s, i, sh->path, cars_[i]), learned.push_back(i);
+        // its pace: the corners' speeds and the braking at that share of the limit (a car with the same share shares it)
+        for (size_t j = 0; j < i; ++j)
+            if (limit[j] == limit[i] && s.entries[j].pace_pm == pm && sh->cars[j]) {
+                sh->cars[i] = sh->cars[j];
+                break;
+            }
+        if (sh->cars[i]) continue;
+        if (pm == 1000) {
+            sh->cars[i] = limit[i];
+            continue;
+        }
+        auto p = std::make_shared<PaceProfile>(*limit[i]);
+        const F share = ee::int_to_f(pm) / F(1000.0f);
+        for (F& v : p->scale) v = v * share;
+        p->brake_scale = p->brake_scale * share;
+        pace_speeds(sh->path, *p, cars_[i].p.top_speed);
+        sh->cars[i] = p;
+    }
+    pace_ = sh;
+    pace_cars_.assign(n, {});
 }
 
 void ExactRace::start_countdown() { info_.start = 1; }
@@ -625,6 +759,7 @@ void ExactRace::run(std::span<const PadFrame> pads, int mode) {
         const std::span<const CarInputs> ins(in.data() + first, n - first);
         const std::span<Car> run_cars = std::span<Car>(cars_).subspan(first);
         CoursePlan plan(course_->ai, race_.prep.wear, &flow_.zone, course_->query.get());
+        if (pace_) plan.set_pace(pace_.get(), &pace_cars_, cars_);
         tick_until_collision(run_cars, ins, race_, plan);
         collide(first);
         tick_after_collision(run_cars, ins, race_, mode == 0 ? &prox_ : nullptr, rng_,

@@ -1,0 +1,96 @@
+#pragma once
+
+// Race Edition's own CPU driver, the Pace AI (not GT3's; docs/race-edition/PACE_AI.md). It drives the course's main AI line
+// as a dense path, at speeds planned over the whole lap from what the car itself can do: its cornering grip at each speed
+// and its braking, learned before the race in practice laps on the course (ExactRace runs them, race.cpp). Its steering
+// asks the front tyres for a slip angle short of their peak towards the yaw rate that keeps the car on the path, so it never
+// asks for more than the tyres give. GT3's driver still runs underneath: the start, the pit lane, the recovery after a spin
+// or a crash and the line changes are its own, and the Pace AI takes over only while the car races on its line.
+//
+// Everything here is EE arithmetic (ee::F), as the rest of the race step: the same bits on every host, so replays and the
+// online races' CPU cars play the same everywhere.
+
+#include "sim/exact/ai_course.h"
+#include "sim/exact/car_record.h"
+#include "formats/course/road.h"
+
+#include <array>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace gt3r::sim::exact {
+
+// The main line resampled every kPaceStep metres of race distance.
+struct PacePoint {
+    F x, y;      // position (physics frame)
+    F tx, ty;    // unit tangent
+    F len;       // path length to the next point (m)
+    F kappa;     // curvature (1/m, left positive), smoothed
+};
+
+struct PacePath {
+    std::vector<PacePoint> p;
+    F lap;       // the lap length (race distance)
+    bool ok() const { return p.size() > 16; }
+    size_t wrap(s64 i) const {
+        const s64 n = s64(p.size());
+        return size_t(((i % n) + n) % n);
+    }
+};
+// From the course's main line (game line 6, or its fallback), moved off any wall it runs within `clear` metres of (walls:
+// the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line.
+PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear);
+
+// What a car can do, the speed planner's model: lateral grip a(v) = lat (1 + lat_k v^2) (m/s^2, lat_k the downforce
+// term), braking deceleration brake (m/s^2) on the same terms.
+struct PaceModel {
+    F lat, lat_k, brake;
+};
+
+// A car's plan for the lap: the model, a learned scale on its cornering speed at each path point, and the speeds planned.
+struct PaceProfile {
+    PaceModel m;
+    std::vector<F> scale; // per path point (1: the model's)
+    std::vector<F> v;     // planned speed (m/s) per path point
+    F brake_scale = F(1.0f);
+};
+// The speeds from the model and scales: each point's cornering speed, then braking back from every point within the grip
+// left over (a friction ellipse), around the lap twice. top: the car's top speed.
+void pace_speeds(const PacePath& path, PaceProfile& prof, F top);
+
+// The race's Pace AI data, shared by its copies: the path and each car's profile (null: GT3's driver drives that car).
+struct PaceShared {
+    PacePath path;
+    std::vector<std::shared_ptr<const PaceProfile>> cars;
+    F skill = F(1.0f); // the race's speeds as a share of the learned limit
+};
+
+// A car's Pace AI state (the race keeps one per car, copied with it).
+struct PaceCar {
+    s32 idx = -1;        // the nearest path point
+    F alpha;             // the front slip angle last asked
+    F alpha_i;           // the yaw error's integral's share of it (what the first guess at the slip angle misses)
+    F lat_err;           // the offset from the path (m, left positive)
+    F e_i;               // its integral (m s)
+    u8 driving = 0;      // 1 while the Pace AI drives
+    // Practice: what each path point saw this lap (bit 0 over the limit: slid, ran wide, off the road or a wall; bit 1
+    // driven), and the most grip used there.
+    std::vector<u8> seen;
+    std::vector<F> used;
+    std::array<s32, 6> why{}; // (dev) the steps over the limit by reason: wide, off, rear, front, wall, braking
+};
+
+// Phase 3: after GT3's decision (ai_decide), the Pace AI's steering, throttle and brake in its place when the car races on
+// its line (true). cars: every car of the race (traffic).
+bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars);
+
+// The model's first guess for a car, from its tyres, downforce and brakes as GT3's planner reads them (ai_corner_speed,
+// ai_braking), before practice corrects it.
+PaceModel pace_model_guess(const Car& c);
+
+// Practice: after a lap, each point's scale up where the car had grip to spare, down before where it went over.
+// Returns the points that went over.
+int pace_learn(const PacePath& path, PaceProfile& prof, PaceCar& st, F top);
+
+} // namespace gt3r::sim::exact

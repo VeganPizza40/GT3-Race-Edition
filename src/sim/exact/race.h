@@ -30,6 +30,7 @@
 #include "sim/exact/ai_course.h"
 #include "sim/exact/course_ground.h"
 #include "sim/exact/course_query.h"
+#include "sim/exact/pace_ai.h"
 #include "sim/exact/pit_lane.h"
 #include "sim/exact/race_flow.h"
 #include "sim/exact/race_inputs.h"
@@ -115,6 +116,9 @@ struct RaceSetup {
     // Grid places past the course's table made along its main line (start.h StartRace::made_grid): our own bigger fields
     // (Quick race's custom race, mod events, online), never one of GT3's races.
     MadeGrid made_grid = MadeGrid::Off;
+    // Ours: the Pace AI (pace_ai.h) drives the entries with a pace (StartEntry::pace_pm), each car's plan learned in practice
+    // laps as the race is built. `pace` (set): that plan as it is, and nothing learned (a practice race's own).
+    std::shared_ptr<PaceShared> pace;
     // The solo race modes' recorders as the run starts (race_flow.h SoloRecorders: the race object's input devices and their
     // recordings; the race keeps its own copy). With them car 0 is the player's car, whose frames (pads[0]) its device
     // records, and `ghost_car` (if any) the ghost car, whose frames its device plays, both when their phases run, and the
@@ -227,6 +231,9 @@ public:
     int tire_stops(int i) const { return i >= 0 && size_t(i) < tire_plans_.size() ? tire_plans_[size_t(i)].stops : 0; }
 
     // ---- the race ----
+    // Ours: car i's Pace AI state (null without the Pace AI).
+    PaceCar* pace_car(int i) { return pace_ && size_t(i) < pace_cars_.size() ? &pace_cars_[size_t(i)] : nullptr; }
+    const PaceShared* pace() const { return pace_.get(); }
     int size() const { return int(cars_.size()); }
     std::span<const Car> cars() const { return cars_; }
     // The records, writable for the game's own changes between steps (an AI take-over: drive_on below).
@@ -320,6 +327,10 @@ private:
         int stay_out_lap = 0; // StartEntry::stay_out_lap
     };
     std::vector<TirePlan> tire_plans_;
+    // Ours: the Pace AI's plans (null: off) and each car's state.
+    std::shared_ptr<const PaceShared> pace_;
+    std::vector<PaceCar> pace_cars_;
+    void pace_setup(const RaceSetup& s); // the plans learned in practice, one per distinct car the AI drives
 
     std::shared_ptr<const RaceCourse> course_;
     std::shared_ptr<const ProgramData> data_;

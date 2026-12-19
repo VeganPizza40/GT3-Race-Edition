@@ -1,0 +1,223 @@
+// ai-bench: a race of CPU cars on the exact core, without the renderer, as fast as the host runs it, and how the drivers did:
+// each car's laps, its contacts with walls and cars, its time off the road and crawling, its steering reversals. For tuning
+// the AI (sim/exact/pace_ai.h) against the program's.
+//
+//   ai-bench <course> <car>[,<car>...] [cars=N] [laps=L] [event=E] [ai=gt3|pace] [trace=<file.csv>] [mods=<dir>]
+//
+// The cars take the list in turn; the first is the player's, which the AI drives too. trace= writes every car's state each
+// step (car, step, lap distance, x, y, speed km/h, steering, throttle, brake, lateral g / mu, wheels off the road).
+
+#include "tool.h"
+
+#include "disc/core_image.h"
+#include "game/data/car_database.h"
+#include "race/backend.h"
+#include "race/exact_field.h"
+#include "sim/exact/program_data.h"
+#include "sim/exact/race.h"
+#include "vfs/vfs.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <sstream>
+
+namespace gt3r::tool {
+
+namespace {
+
+namespace ex = gt3r::sim::exact;
+
+std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    std::stringstream ss(s);
+    for (std::string t; std::getline(ss, t, sep);)
+        if (!t.empty()) out.push_back(t);
+    return out;
+}
+
+struct CarStats {
+    std::vector<double> laps;
+    int lap_seen = -1;
+    bool done = false;
+    int pit_kind = 0;
+    u32 lap_start = 0;
+    int wall = 0, car = 0;       // contacts (each new hit after 0.5 s without one)
+    u32 last_hit = 0;
+    int off = 0, crawl = 0;      // steps with two wheels off the road / under 15 km/h after the start
+    int reversals = 0;           // steering reversals of more than 2 degrees at over 60 km/h
+    double err_sum = 0, err_max = 0; int err_n = 0;
+    float steer_peak = 0;
+    int steer_dir = 0;
+};
+
+int ai_bench(Disc& disc, const Args& a) {
+    const std::string course = a[0];
+    const std::vector<std::string> list = split(a[1], ',');
+    std::map<std::string, std::string> opt;
+    for (size_t i = 2; i < a.size(); ++i) {
+        const size_t eq = a[i].find('=');
+        if (eq != std::string::npos) opt[a[i].substr(0, eq)] = a[i].substr(eq + 1);
+    }
+    const int cars = opt.count("cars") ? std::stoi(opt["cars"]) : 8;
+    const int laps = opt.count("laps") ? std::stoi(opt["laps"]) : 3;
+    const std::string event = opt.count("event") ? opt["event"] : "ANST0001";
+    if (opt.count("ai")) setenv("GT3R_AI", opt["ai"].c_str(), 1);
+
+    Volume& vol = disc.volume();
+    data::CarDatabase db;
+    if (!db.load(vol)) {
+        std::fprintf(stderr, "no car database\n");
+        return 1;
+    }
+    std::optional<Bytes> core = vol.read_program();
+    if (!core) return 1;
+    auto data = std::make_shared<const ex::ProgramData>(ex::ProgramData::load(CoreImage::decode(*core)));
+    Vfs vfs(&vol);
+    std::optional<Bytes> file;
+    if (opt.count("file")) {
+        FILE* f = std::fopen(opt["file"].c_str(), "rb");
+        if (f) {
+            Bytes b;
+            u8 buf[65536];
+            for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) b.insert(b.end(), buf, buf + n);
+            std::fclose(f);
+            file = std::move(b);
+        }
+    } else {
+        file = vfs.read(course_file_path(vfs, course));
+    }
+    if (!file) {
+        std::fprintf(stderr, "no course %s\n", course.c_str());
+        return 1;
+    }
+    auto track = race::make_track(vfs, *file, course);
+    race::FieldConfig cfg;
+    cfg.event = event;
+    for (int k = 1; k < cars; ++k) cfg.opponents.push_back(list[size_t(k) % list.size()]);
+    cfg.max_opponents = cars - 1;
+    cfg.made_grid = true;
+    cfg.no_rubber_band = true;
+    if (const char* ai = std::getenv("GT3R_AI"); ai && std::string(ai) == "pace") cfg.pace_ai = true;
+    if (opt.count("level")) cfg.opponent_levels.assign(size_t(cars), std::stoi(opt["level"]));
+    cfg.player_slot = 0;
+    race::ExactFieldOptions o;
+    o.data = data;
+    o.course_file = std::make_shared<const Bytes>(*file);
+    o.course = course;
+    o.kind = ex::Conductor::SinglePlayer;
+    o.config = 3; // the AI drives the player's car too
+    o.laps = laps;
+    if (opt.count("wear")) cfg.tire_wear = 1, o.wear_x = std::stoi(opt["wear"]);
+    o.player.car = {list[0]};
+    cfg.exact = o;
+    std::string err;
+    std::unique_ptr<race::RaceField> field = race::RaceField::create(*track, db, cfg, &err);
+    if (!field) {
+        std::fprintf(stderr, "no race: %s\n", err.c_str());
+        return 1;
+    }
+    const ex::ExactRace* race = race::exact_race_of(*field);
+    if (!race) return 1;
+    const int n = race->size();
+    std::vector<CarStats> st(static_cast<size_t>(n));
+    FILE* trace = opt.count("trace") ? std::fopen(opt["trace"].c_str(), "w") : nullptr;
+    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw\n");
+
+    const auto t0 = std::chrono::steady_clock::now();
+    const u32 limit = u32(60 * 60 * std::max(laps, 1) * 4); // 4 minutes a lap at most
+    u32 step = 0, started = 0;
+    for (; step < limit; ++step) {
+        field->player().step(sim::ControlInputs{}, 1.0 / 60.0);
+        const std::span<const ex::Car> cs = race->cars();
+        if (!started && cs[0].race_hold == 0 && race->start_count() <= 0) started = step;
+        bool all_done = true;
+        for (int i = 0; i < n; ++i) {
+            const ex::Car& c = cs[size_t(i)];
+            CarStats& s = st[size_t(i)];
+            if (!c.finished) all_done = false;
+            if (s.done) continue;
+            if (s.lap_seen < 0) s.lap_seen = c.laps, s.lap_start = step;
+            if (c.laps != s.lap_seen) {
+                if (c.laps > s.lap_seen && s.lap_seen >= 1) s.laps.push_back((step - s.lap_start) / 60.0);
+                s.lap_seen = c.laps, s.lap_start = step;
+            }
+            if (c.finished) {
+                s.done = true;
+                continue;
+            }
+            if (!started) continue;
+            if (c.driver_kind >= 2 && c.driver_kind <= 4 && s.pit_kind != c.driver_kind && opt.count("pits"))
+                std::printf("  pit: car %d step %u lap %d kind %d\n", i, step, int(c.laps), int(c.driver_kind));
+            s.pit_kind = c.driver_kind;
+            if (c.feedback != 0) {
+                if (step - s.last_hit > 30) {
+                    (c.hit_kind == 0 ? s.wall : s.car)++;
+                    if (c.hit_kind == 0 && opt.count("hits"))
+                        std::printf("  wall: car %d step %u s %.0f at %.1f km/h\n", i, step, c.f3e4.host(), c.speed.host() * 3.6f);
+                }
+                s.last_hit = step;
+            }
+            int offw = 0;
+            for (const auto& w : c.w) offw += w.surface >= 2;
+            if (offw >= 2) s.off++;
+            const float kmh = c.speed.host() * 3.6f;
+            if (step > started + 600 && kmh < 15) s.crawl++;
+            const float steer = c.steer_cmd.host() * 57.2958f;
+            if (kmh > 60) {
+                const int dir = steer > s.steer_peak + 2 ? 1 : steer < s.steer_peak - 2 ? -1 : 0;
+                if (dir != 0) {
+                    if (s.steer_dir != 0 && dir != s.steer_dir) s.reversals++;
+                    s.steer_dir = dir, s.steer_peak = steer;
+                } else if ((s.steer_dir > 0 && steer > s.steer_peak) || (s.steer_dir < 0 && steer < s.steer_peak)) {
+                    s.steer_peak = steer;
+                }
+            }
+            if (const ex::PaceCar* q = const_cast<ex::ExactRace*>(race)->pace_car(i); q && q->driving) {
+                const double e = std::fabs(q->lat_err.host());
+                s.err_sum += e, s.err_max = std::max(s.err_max, e), s.err_n++;
+            }
+            if (trace) {
+                const ex::PaceCar* pc = const_cast<ex::ExactRace*>(race)->pace_car(i);
+                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f\n", i, step, c.f3e4.host(), c.pos.x.host(),
+                             c.pos.y.host(), kmh, steer, c.throttle_pedal.host(), c.brake_pedal.host(), c.lat_g.host(), offw,
+                             pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host());
+            }
+        }
+        if (all_done) break;
+    }
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (trace) std::fclose(trace);
+
+    std::printf("%s: %d cars, %d laps, %u steps in %.1f s (%.0f steps/s)\n", course.c_str(), n, laps, step, secs, step / secs);
+    double sum_best = 0, sum_mean = 0;
+    int counted = 0, walls = 0, carhits = 0, off = 0, crawl = 0, rev = 0, lapsum = 0;
+    for (int i = 0; i < n; ++i) {
+        const CarStats& s = st[size_t(i)];
+        const ex::Car& c = race->cars()[size_t(i)];
+        double best = 0, mean = 0;
+        for (double l : s.laps) best = best == 0 ? l : std::min(best, l), mean += l;
+        if (!s.laps.empty()) mean /= double(s.laps.size());
+        std::printf("  car %2d %-24s laps", i, (i == 0 ? list[0] : list[size_t(i) % list.size()]).c_str());
+        for (double l : s.laps) std::printf(" %.2f", l);
+        std::printf(" | best %.2f wall %d car %d off %.1fs crawl %.1fs rev %d err %.2f/%.1f%s\n", best, s.wall, s.car, s.off / 60.0,
+                    s.crawl / 60.0, s.reversals, s.err_n ? s.err_sum / s.err_n : 0.0, s.err_max, c.finished ? "" : " (not finished)");
+        if (!s.laps.empty()) sum_best += best, sum_mean += mean, ++counted;
+        walls += s.wall, carhits += s.car, off += s.off, crawl += s.crawl, rev += s.reversals, lapsum += int(s.laps.size());
+    }
+    const double cl = std::max(lapsum, 1);
+    std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f\n",
+                course.c_str(), counted ? sum_best / counted : 0, counted ? sum_mean / counted : 0, walls / cl, carhits / cl,
+                off / 60.0 / cl, crawl / 60.0 / cl, rev / cl);
+    return 0;
+}
+
+} // namespace
+
+GT3TOOL_COMMAND(ai_bench, "ai-bench", "<course> <car>[,car...] [cars=N] [laps=L] [event=E] [ai=gt3|pace] [trace=f.csv] [file=course]",
+                "a headless race of CPU cars and how their drivers did", 2, ai_bench);
+
+} // namespace gt3r::tool

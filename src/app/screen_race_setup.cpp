@@ -744,6 +744,8 @@ bool RaceScreen::build_vehicle(App& app) {
         cfg.event = race_event_;
         cfg.opponents = race_opponents_;
         cfg.opponent_skills = race_opponent_skills_;
+        cfg.opponent_levels = race_opponent_levels_;
+        cfg.pace_ai = to_lower(app.config().get("race", "ai").value_or("pace")) != "gt3";
         cfg.no_rubber_band =
             race_no_rubber_band_ ||
             game::career_no_rubber_band(launch_.request.mode, launch_.request.expert_catch_up);

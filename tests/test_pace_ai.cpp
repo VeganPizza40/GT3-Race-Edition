@@ -1,0 +1,107 @@
+// The Pace AI (sim/exact/pace_ai.h): a field of CPU cars it drives on a GT3 course practises, starts and laps, faster than
+// GT3's driver, without walls or pile-ups; and its replay record keeps each car's pace.
+
+#include "test_framework.h"
+
+#include "disc/core_image.h"
+#include "disc/volume.h"
+#include "game/data/car_database.h"
+#include "race/backend.h"
+#include "race/exact_field.h"
+#include "sim/exact/race.h"
+#include "sim/exact/race_record.h"
+#include "vfs/vfs.h"
+
+#include <memory>
+
+using namespace gt3r;
+namespace ex = gt3r::sim::exact;
+
+namespace {
+
+struct Run {
+    double best = 0; // the fastest lap of any car (s)
+    int walls = 0, laps = 0;
+    bool pace = false;
+};
+
+Run race_laguna(bool pace) {
+    Run out;
+    Disc* disc = test::test_disc();
+    static data::CarDatabase db;
+    static bool loaded = disc && db.load(disc->volume());
+    if (!loaded) return out;
+    std::optional<Bytes> core = disc->volume().read_program();
+    auto data = std::make_shared<const ex::ProgramData>(ex::ProgramData::load(CoreImage::decode(*core)));
+    const Bytes file = disc->volume().read(*disc->volume().find("courses/US/laguna"));
+    Vfs vfs(&disc->volume());
+    auto track = race::make_track(vfs, file, "laguna");
+    race::FieldConfig cfg;
+    cfg.event = "ANST0001";
+    cfg.opponents = {"castrol_nsx_00", "castrol_nsx_00", "castrol_nsx_00"};
+    cfg.max_opponents = 3;
+    cfg.made_grid = true;
+    cfg.no_rubber_band = true;
+    cfg.pace_ai = pace;
+    cfg.opponent_levels = {3, 3, 3};
+    race::ExactFieldOptions o;
+    o.data = data;
+    o.course_file = std::make_shared<const Bytes>(file);
+    o.course = "laguna";
+    o.config = 3;
+    o.laps = 2;
+    o.player.car = {"castrol_nsx_00"};
+    cfg.exact = o;
+    std::string err;
+    auto field = race::RaceField::create(*track, db, cfg, &err);
+    CHECK(field != nullptr);
+    if (!field) return out;
+    const ex::ExactRace* r = race::exact_race_of(*field);
+    out.pace = r->pace() != nullptr;
+    std::vector<s16> lap(4, -1);
+    std::vector<u32> start(4, 0);
+    u32 last_hit[4] = {};
+    for (u32 step = 0; step < 60 * 60 * 6; ++step) {
+        field->player().step(sim::ControlInputs{}, 1.0 / 60.0);
+        bool all = true;
+        for (int i = 0; i < 4; ++i) {
+            const ex::Car& c = r->cars()[size_t(i)];
+            if (c.feedback != 0 && c.hit_kind == 0 && step - last_hit[i] > 30) out.walls++, last_hit[i] = step;
+            if (c.feedback != 0) last_hit[i] = step;
+            if (lap[size_t(i)] < 0) lap[size_t(i)] = c.laps;
+            if (c.laps != lap[size_t(i)]) {
+                if (lap[size_t(i)] >= 1) {
+                    const double t = (step - start[size_t(i)]) / 60.0;
+                    out.best = out.best == 0 ? t : std::min(out.best, t), out.laps++;
+                }
+                lap[size_t(i)] = c.laps, start[size_t(i)] = step;
+            }
+            all = all && c.finished;
+        }
+        if (all) break;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(pace_ai_laguna_field) {
+    if (!test::test_disc()) SKIP("needs GT3R_DISC");
+    const Run gt3 = race_laguna(false), pace = race_laguna(true);
+    std::printf("  Laguna, 4 GT500 cars: GT3's driver best %.2f s, the Pace AI's %.2f s (%d walls, %d laps)\n", gt3.best,
+                pace.best, pace.walls, pace.laps);
+    CHECK(!gt3.pace && pace.pace);
+    CHECK(pace.laps >= 4);
+    CHECK(pace.best > 0 && pace.best < gt3.best);
+    CHECK(pace.walls <= 1);
+}
+
+TEST(pace_ai_record_keeps_pace) {
+    ex::RaceRecord r;
+    r.entries.resize(2);
+    r.entries[1].pace_pm = 950;
+    r.pads.assign(2, {});
+    const ex::RaceRecord back = ex::RaceRecord::parse(r.serialize());
+    CHECK(back.entries.size() == 2);
+    CHECK(back.entries[0].pace_pm == 0 && back.entries[1].pace_pm == 950);
+}

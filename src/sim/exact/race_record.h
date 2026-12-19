@@ -48,7 +48,8 @@ struct RaceRecord {
     // (RaceSetup::made_grid). 8: the made grid of today's races (MadeGrid::On); only a record that has one is written as 8.
     // 9 (ours): each entry's pit-stop tyre plan (StartEntry::stop_tires); only a record that has one is written as 9.
     // 10 (ours): each entry's tyre tunes and stay-out lap (StartEntry::tire_tune, stay_out_lap); only such a record is 10.
-    static constexpr u32 kVersion = 11;
+    // 12 (ours): each entry's Pace AI pace (StartEntry::pace_pm); only a record with one is 12.
+    static constexpr u32 kVersion = 12;
 
     // ---- the program and the course ----
     u64 program = 0;        // ProgramData::fingerprint of the program the race ran on

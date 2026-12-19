@@ -112,6 +112,8 @@ struct StartEntry {
     // +0xA2, the torque curve's scale). 0 / 1000: the car as GT3 builds it.
     s16 ballast_kg = 0;
     u16 power_pm = 1000;
+    // Ours: the Pace AI drives this car (a CPU car) at this share of the limit its practice found (permille; 0: GT3's driver).
+    u16 pace_pm = 0;
     bool has_bop() const { return ballast_kg != 0 || power_pm != 1000; }
     bool has_tire_tune() const {
         for (const TireTune& t : tire_tune)

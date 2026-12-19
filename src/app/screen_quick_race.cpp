@@ -4244,6 +4244,7 @@ private:
             rq.opponents.push_back(g.label);
             rq.opponent_paints.push_back(g.paint);
             rq.opponent_skills.push_back(skill_event(g.skill, g.label));
+            rq.opponent_levels.push_back(g.skill);
             LOG_INFO("Quick race: opponent %d: %s, paint %d, %s (%s)", k + 1, g.label.c_str(), g.paint,
                      OpponentGrid::skill_name(g.skill, concept_), rq.opponent_skills.back().c_str());
         }

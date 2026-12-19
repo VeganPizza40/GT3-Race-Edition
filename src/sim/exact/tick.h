@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <span>
+#include <vector>
 
 namespace gt3r::sim::exact {
 
@@ -192,6 +193,9 @@ struct StopZone {
     s32 owed(const Car& c) const { return active == 1 ? s32(c.laps) - s32(stops[size_t(c.index) % kMaxCars]) : -1; }
 };
 
+struct PaceShared; // pace_ai.h
+struct PaceCar;
+
 struct AiPlan {
     virtual ~AiPlan() = default;
     virtual StopZone* stop_zone() { return nullptr; }                   // the later builds' stop zone (none: no such race)
@@ -209,6 +213,10 @@ struct AiPlan {
     virtual F lap_length() = 0;                                         // 0x18FA10
     virtual s32 stop_count() = 0;                                       // the pit stop line's (game line 4) point count
     virtual F stop_distance(s32 k) = 0;                                 // and its point k's distance as the loader left it
+    // Ours: the Pace AI (pace_ai.h). After GT3's decision, its steering, throttle and brake in their place when it drives the
+    // car (true); after the outputs, its throttle as the pedal (GT3's outputs move the pedal by at most dt a tick in an arc).
+    virtual bool pace_step(Car&) { return false; }
+    virtual void pace_outputs(Car&) {}
 };
 // What the AI's step reads outside the car record.
 struct AiInputs {
@@ -718,8 +726,15 @@ public:
     F lap_length() override;
     s32 stop_count() override;
     F stop_distance(s32 k) override;
+    bool pace_step(Car& c) override;
+    void pace_outputs(Car& c) override;
+    // Ours: the race's Pace AI (null: GT3's driver alone), each car's state and every car of the race.
+    void set_pace(const PaceShared* sh, std::vector<PaceCar>* cars, std::span<const Car> all) { pace_ = sh, pace_cars_ = cars, all_ = all; }
 
 private:
+    const PaceShared* pace_ = nullptr;
+    std::vector<PaceCar>* pace_cars_ = nullptr;
+    std::span<const Car> all_;
     const AiCourse& k_;
     const WearParams& cp_;
     StopZone* zone_;            // (the later builds')

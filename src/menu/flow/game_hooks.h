@@ -94,6 +94,7 @@ struct GameRequest {
     // event's) and the player's grid slot (-1: behind the opponents). A championship's later rounds: its field's paints.
     std::vector<int> opponent_paints;
     std::vector<std::string> opponent_skills;
+    std::vector<int> opponent_levels; // ours: each opponent's skill level (0 easy .. 3 professional; the Pace AI's pace)
     bool no_rubber_band = false;
     int tire_wear = -1;   // ours, Quick race's custom race: -1 the event's, 0 off, 1 on (race::FieldConfig::tire_wear)
     // Race Edition, Quick race's custom race: a multiclass race's class keys (game/race_classes.h) in grid order, the

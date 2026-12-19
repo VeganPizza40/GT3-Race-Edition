@@ -3,6 +3,7 @@
 #include "base/ee_math.h"
 #include "sim/exact/ai_course.h"
 #include "sim/exact/build_math.h"
+#include "sim/exact/pace_ai.h"
 #include "sim/exact/tick.h"
 
 namespace gt3r::sim::exact {
@@ -425,6 +426,7 @@ void ai_step(Car& c, const AiInputs& in, AiPlan& plan) {
     if (c.clutch == 0) c.clutch_req = 3 * s32(c.p.d.up_rpm) / 4 < s32(c.rpm) ? kOne : kZero;
     else c.clutch_req = s32(c.rpm) < s32(c.p.e.idle) ? kZero : kOne;
     ai_decide(c, in, plan);
+    plan.pace_step(c);
 }
 
 void ai_gear_hint_clear(Driver& d) {
@@ -459,16 +461,19 @@ void driver_input(Car& c, const PadConstants& k, const PadFrame& f, u8 course_ki
             ai_step(c, in, plan);
             ai_gear_hint(c);
             ai_controls(c);
+            plan.pace_outputs(c);
             ai_steer_pct(c);
         }
     } else if (src == 1) {
         pad_hud(c, f);
         ai_step(c, in, plan);
         ai_controls(c);
+        plan.pace_outputs(c);
         ai_steer_pct(c);
     } else if (src == 2) {
         ai_step(c, in, plan);
         ai_controls(c);
+        plan.pace_outputs(c);
         ai_steer_pct(c);
     }
 }
@@ -482,6 +487,15 @@ void CoursePlan::replan(Car& c) { ai_replan(c, k_, cp_); }
 s32 CoursePlan::lane_left(int line, int hint, F s) { return k_.lane_left(line, hint, s); }
 s32 CoursePlan::lane_right(int line, int hint, F s) { return k_.lane_right(line, hint, s); }
 F CoursePlan::lap_length() { return k_.lap_length; }
+bool CoursePlan::pace_step(Car& c) {
+    if (!pace_ || !pace_cars_ || size_t(c.index) >= pace_cars_->size()) return false;
+    return pace_drive(c, (*pace_cars_)[c.index], *pace_, all_);
+}
+void CoursePlan::pace_outputs(Car& c) {
+    if (!pace_cars_ || size_t(c.index) >= pace_cars_->size() || !(*pace_cars_)[c.index].driving) return;
+    c.throttle_pedal = c.ai.throttle;
+    c.throttle = c.ai.throttle;
+}
 s32 CoursePlan::stop_count() { return s32(k_.lines[4].size()); }
 F CoursePlan::stop_distance(s32 k) { // the program reads past the line for an index outside it (a line of fewer than 3 points)
     return k >= 0 && size_t(k) < k_.lines[4].size() ? k_.lines[4][size_t(k)].dist : F();

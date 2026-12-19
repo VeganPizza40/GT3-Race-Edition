@@ -260,6 +260,7 @@ public:
             u16 stay_out_lap = 0;
             s16 ballast_kg = 0;
             u16 power_pm = 1000;
+            u16 pace_pm = 0;
         };
         std::vector<Opp> opps;
         std::vector<int> figure;
@@ -280,7 +281,11 @@ public:
             else if (i < cfg_.opponent_skills.size())
                 if (const data::Event* skill = db.event(cfg_.opponent_skills[i]); skill && skill->bytes.size() >= 0x1F4)
                     driver = ex::driver_overrides(ex::race_config(skill->bytes));
-            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap, src.ballast_kg, src.power_pm});
+            // (ours: the Pace AI's pace by the opponent's level, easy .. professional)
+            static constexpr u16 kPacePm[4] = {920, 950, 980, 1000};
+            u16 pace = 0;
+            if (cfg_.pace_ai) pace = i < cfg_.opponent_levels.size() && unsigned(cfg_.opponent_levels[i]) < 4 ? kPacePm[cfg_.opponent_levels[i]] : 980;
+            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap, src.ballast_kg, src.power_pm, pace});
         }
         const int n_opp = int(opps.size());
         // The players behind the opponents (or on the given slot), player 2 next; the opponents on the other slots in their
@@ -417,6 +422,7 @@ public:
             e.stop_tires = h.car.stop_tires;
             e.tire_tune = h.car.tire_tune, e.stay_out_lap = h.car.stay_out_lap;
             e.ballast_kg = h.car.ballast_kg, e.power_pm = h.car.power_pm;
+            if (cfg_.pace_ai && opts_.config == 3) e.pace_pm = 1000; // (the AI drives the player's car: the Pace AI)
             return e;
         };
         // Free practice: each entry's best lap of the visit's earlier practices (FieldConfig::entry_best), one for every car.
@@ -464,6 +470,7 @@ public:
             e.stop_tires = opps[i].stop_tires;
             e.tire_tune = opps[i].tire_tune, e.stay_out_lap = opps[i].stay_out_lap;
             e.ballast_kg = opps[i].ballast_kg, e.power_pm = opps[i].power_pm;
+            e.pace_pm = opps[i].pace_pm;
             rs.entries.push_back(e);
         }
         // Online: the other players' cars after the opponents, each on its grid slot as the session's grid has it.

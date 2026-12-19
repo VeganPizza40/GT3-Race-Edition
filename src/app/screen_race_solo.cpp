@@ -37,6 +37,8 @@ bool RaceScreen::build_exact_solo(App& app) {
         cfg.max_opponents = int(race_opponents_.size());
         cfg.made_grid = own_field();
         cfg.opponent_skills = race_opponent_skills_;
+        cfg.opponent_levels = race_opponent_levels_;
+        cfg.pace_ai = to_lower(app.config().get("race", "ai").value_or("pace")) != "gt3";
         cfg.no_rubber_band = race_no_rubber_band_;
         cfg.tire_wear = race_tire_wear_;
         cfg.tire_scrub_in = race_spec_.mode == race::WearMode::Original;

@@ -115,6 +115,10 @@ CourseLines course_lines(Volume& gt4, const std::string& name, const std::string
 // "x"/"y" move the point (the piece before it keeps its start heading and bends to meet it, the piece after starts on the
 // heading that one ends on; the passing lines' nearest point within 6 m moves by as much); "speed" (km/h, -127..127) and
 // "brake" (%, -128..127) replace the point's adjustments (the passing lines' nearest point takes the speed too).
+// "pass1" / "pass2" (applied after): {"points": {...}} the same for that passing line's own points by its index, and
+//   {"follow": {"from": i, "offsets": [o_i, ..., o_last, o_0]}}: from the passing line's point nearest main point i to
+//   the lap's end, the main line's points i.. (and point 0) each moved o metres to the left of travel (- right), with
+//   their speed and brake adjustments, every piece refitted from the main line's heading at its point.
 // Throws FormatError on malformed JSON.
 void apply_line_edits(const std::string& json_text, CourseLines& lines);
 

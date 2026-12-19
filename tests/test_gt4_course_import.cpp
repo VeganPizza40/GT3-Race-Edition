@@ -170,3 +170,34 @@ TEST(vfs_generated_files) {
     vfs.set_generated({});
     CHECK(!vfs.exists("courses/US/x_gt4"));
 }
+
+// A passing line's "follow": from its point nearest the main line's point i it becomes the main line's points set aside.
+TEST(gt4_line_edits_pass_follow) {
+    // a main line of 8 points round a 50 m circle (counter-clockwise arcs), a passing line of 6 points 3 m outside it
+    gt4::CourseLines cl;
+    auto circle = [](int n, double r) {
+        std::vector<gt4::LinePoint> L;
+        for (int i = 0; i < n; ++i) {
+            const double a = 2 * kPi * i / n;
+            // travel (-sin h, cos h) along the circle's tangent: h = a + pi; the centre to the left
+            L.push_back({1, r * std::cos(a), r * std::sin(a), r, a, 0, 0});
+        }
+        return L;
+    };
+    cl.main = circle(8, 50);
+    cl.main[5].speed = -12;
+    cl.pass1 = circle(6, 53);
+    cl.pass2 = cl.main;
+    gt4::apply_line_edits(R"({"pass1": {"follow": {"from": 4, "offsets": [-2, -2, -2, -2, -2]}}})", cl);
+    // pass1 kept its points before the one nearest main 4 (at angle pi: pass1's point 3), then main 4..7 2 m outside
+    CHECK(cl.pass1.size() == 3 + 4);
+    bool placed = true;
+    for (int i = 4; i < 8; ++i) {
+        const gt4::LinePoint& p = cl.pass1[size_t(i - 1)];
+        placed = placed && std::abs(std::hypot(p.x, p.y) - 52) < 1e-6 && std::abs(p.r - cl.main[size_t(i)].r) < 2.5;
+    }
+    CHECK(placed);
+    CHECK(cl.pass1[4].speed == -12);
+    CHECK(std::abs(std::hypot(cl.pass1[0].x, cl.pass1[0].y) - 52) < 1e-6); // point 0 too
+    CHECK(cl.pass2.size() == 8);                                           // the other line untouched
+}

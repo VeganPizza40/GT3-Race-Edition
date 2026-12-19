@@ -1076,6 +1076,45 @@ void apply_line_edits(const std::string& json_text, CourseLines& cl) {
         }
         if (e.has("brake")) L[size_t(i)].brake = std::clamp(e["brake"].integer(), -128, 127);
     }
+    // "pass1" / "pass2": the passing lines' own points, by index in that line, moved after the main line's (which carry
+    // each passing line's nearest point along), so a passing line can be laid beside an edited main line.
+    // A passing line's "follow": {"from": i, "offsets": [o_i, ..., o_last, o_0]}: from its point nearest the main line's
+    // point i to the lap's end it becomes the main line's points i.. (and its point 0 the main line's point 0), each moved
+    // o metres to the left of travel (right: negative), with the main line's speed and brake adjustments, the pieces
+    // refitted on the main line's headings. A passing line with fewer points through an edited corner than the main line can then run beside it.
+    for (const auto& [name, P] : {std::pair<const char*, std::vector<LinePoint>*>{"pass1", &cl.pass1}, {"pass2", &cl.pass2}}) {
+        if (!doc.has(name) || !doc[name].has("follow")) continue;
+        const json::Value& f = doc[name]["follow"];
+        const int from = f["from"].integer();
+        const auto& offs = f["offsets"].items();
+        const size_t n = L.size();
+        if (from < 1 || size_t(from) >= n || offs.size() != n - size_t(from) + 1) continue;
+        const size_t a = nearest_point(*P, L[size_t(from)].x, L[size_t(from)].y, 10.0);
+        if (a == 0 || a >= P->size()) continue;
+        P->resize(a);
+        auto place = [&](size_t i, double o) { // main point i moved o to the left of travel ((-cos h, -sin h))
+            LinePoint p = L[i];
+            p.x -= std::cos(p.h) * o, p.y -= std::sin(p.h) * o;
+            return p;
+        };
+        for (size_t i = size_t(from); i < n; ++i) P->push_back(place(i, offs[i - size_t(from)].number(0)));
+        (*P)[0] = place(0, offs.back().number(0));
+        // each piece refitted from its point on the main line's heading there to the next point (chaining the headings
+        // instead bent every piece towards the next offset and made S-bends where the offset changes)
+        for (size_t j = a - 1; j < P->size(); ++j) refit_piece(*P, j);
+        refit_piece(*P, 0);
+    }
+    for (const auto& [name, P] : {std::pair<const char*, std::vector<LinePoint>*>{"pass1", &cl.pass1}, {"pass2", &cl.pass2}}) {
+        if (!doc.has(name) || !doc[name].has("points")) continue;
+        for (const auto& [key, e] : doc[name]["points"].members()) {
+            const int i = std::atoi(key.c_str());
+            if (i < 0 || size_t(i) >= P->size()) continue;
+            const LinePoint& p = (*P)[size_t(i)];
+            if (e.has("x") && e.has("y")) move_point(*P, size_t(i), e["x"].number(p.x), e["y"].number(p.y));
+            if (e.has("speed")) (*P)[size_t(i)].speed = std::clamp(e["speed"].integer(), -127, 127);
+            if (e.has("brake")) (*P)[size_t(i)].brake = std::clamp(e["brake"].integer(), -128, 127);
+        }
+    }
 }
 
 CourseLines course_lines(Volume& vol, const std::string& name, const std::string& line_edits) {

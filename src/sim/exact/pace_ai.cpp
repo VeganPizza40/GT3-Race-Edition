@@ -770,6 +770,21 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F give = st.give ? F(0.97f) : kOne; // (letting a car by)
     F vref = prof.v[ia] * sh.skill * atk * give;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
+    // Onto a long straight (no braking zone in the next 400 m of the plan) with road to spare on the corner's outside (3 m and
+    // more over the next 60 m): 10 % over the plan, running wide flat out rather than braking for the line (as a driver
+    // would: nothing to set up for). Not in practice (the plan is learned on the line).
+    if (st.seen.empty()) {
+        bool free = true;
+        for (s32 k = 1; k < 200 && free; ++k) free = prof.v[ia] * F(0.97f) <= prof.v[path.wrap(s64(ia) + k)];
+        if (free) {
+            F room = F(99.0f);
+            for (s32 k = 0; k < 30; ++k) {
+                const PacePoint& q = path.p[path.wrap(s64(i0) + k)];
+                if (F(0.002f) < ee::abs(q.kappa)) room = ee::min(room, q.kappa < kZero ? q.room_l : q.room_r);
+            }
+            if (F(3.0f) <= room) vref = vref * F(1.1f);
+        }
+    }
     // Beside the line: the corners ahead tighter on the inside; their speeds there, and braking down to them.
     if (F(0.3f) < ee::abs(st.off)) {
         const F dec = prof.m.brake * prof.brake_scale * wear * F(0.8f);

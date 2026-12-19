@@ -74,6 +74,15 @@ More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all P
 passes, contacts 1.65 -> 3.69; same level 23 -> 51, 1.55 -> 2.17. Many passes go both ways between cars with different
 strengths (straight against corner speed).
 
+Fast corners onto straights (the user, 2026-12-20: Trial Mountain's last chicane and first corner are flat out in a
+muscle car, the AI braking): the plan is learned on the line, and practice cuts a corner's speed when the car runs 1 m wide
+of it, though the road there has 15-20 m to spare and a straight follows. Forced flat out, the Charger ran 2.5-4 m wide and
+was 0.4 s faster. Loosening practice's checks (wide only past the room; to the tyres' limit before straights) did not
+converge in 12 practice laps and lost time elsewhere (the road RX-7 up to 1.8 s), so practice is unchanged; in the race a
+corner with no braking zone in the next 400 m of the plan and 3 m of road on its outside is taken 10 % over the plan. Solo:
+6.24 -> 6.52 % faster than GT3's driver, no walls; Trial Mountain chicane 152 -> 159 km/h, first corner 151 -> 157 (Charger,
+0.5 s a lap). f24: 1403 passes, walls 0.43 (unchanged).
+
 Third round (the user: still processional, at Hong Kong and Autumn Ring Mini with 24 American cars). Traced: held cars
 wanted to pass thousands of steps but found no room on the corner's inside (the car ahead already there, coming off the
 corner before); the ones that pulled out never drew alongside. Scored on the two races x 4 grid orders x 4 laps

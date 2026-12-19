@@ -4,6 +4,7 @@
 
 #include "base/ee_math.h"
 #include "sim/exact/build_math.h"
+#include "sim/exact/course_query.h"
 #include "sim/exact/tick.h"
 
 #include <algorithm>
@@ -43,9 +44,164 @@ F knob(int i) {
 // The model's cornering grip at speed v (m/s^2).
 F lat_at(const PaceModel& m, F v) { return m.lat * (kOne + m.lat_k * v * v); }
 
+// The closed polyline (xs, ys) again with a point every kStep metres along its own length.
+void resample(std::vector<F>& xs, std::vector<F>& ys) {
+    std::vector<F> ox, oy;
+    const size_t q = xs.size();
+    F carry = kZero; // the length along the current piece where the next point lies
+    for (size_t i = 0; i < q; ++i) {
+        const size_t j = (i + 1) % q;
+        const F ex = xs[j] - xs[i], ey = ys[j] - ys[i];
+        const F len = ee::sqrt(ex * ex + ey * ey);
+        F at = carry;
+        while (at < len) {
+            const F u = at / len;
+            ox.push_back(xs[i] + ex * u), oy.push_back(ys[i] + ey * u);
+            at = at + kStep;
+        }
+        carry = at - len;
+    }
+    xs = std::move(ox), ys = std::move(oy);
+}
+
+// Whether the road under course point (x, -y) is drivable for the racing line: tarmac, kerb or paved (materials 0, 1, 7,
+// 8, 9), not the pit lane, within 2.5 m of height `h` (a bridge above or a road below is not); `seg` the query's segment
+// hint, updated. Sets h to the height found.
+bool drivable(const CourseQuery& road, F x, F y, s32& seg, F& h, u8* material = nullptr) {
+    Ground g;
+    g.x = x, g.z = -y, g.h = h, g.seg = seg;
+    road.ground(g);
+    if (g.miss || g.seg < 0) return false;
+    const u8 mat = g.material;
+    if (!(mat == 0 || mat == 1 || mat == 7 || mat == 8 || mat == 9) || (g.flags & 1)) return false;
+    if (F(2.5f) < ee::abs(g.height - h)) return false;
+    seg = g.seg, h = g.height;
+    if (material) *material = mat;
+    return true;
+}
+
+// The racing line: the line (xs, ys) moved sideways to the least curving line within the corridor either side of it, the
+// road's drivable width less `edge` for the car's centre and the walls less `clear` (wall_gaps(x, y, tx, ty, range, left,
+// right)); then resampled along its own length.
+template <class Gaps>
+void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps) {
+    const size_t m = xs.size();
+    std::vector<F> nx(m), ny(m), lo(m), hi(m), el(m), er(m), gl(m), gr(m);
+    const F step = F(0.25f), reach = F(24.0f);
+    s32 seg = -1;
+    F h = kZero;
+    bool have_h = false;
+    for (size_t i = 0; i < m; ++i) {
+        const size_t j = (i + 1) % m, b = (i + m - 1) % m;
+        F tx = xs[j] - xs[b], ty = ys[j] - ys[b];
+        const F tl = ee::sqrt(tx * tx + ty * ty);
+        tx = tx / tl, ty = ty / tl;
+        nx[i] = -ty, ny[i] = tx; // (left normal)
+        // the line's own point (its height the reference for the probes either side)
+        bool on = false;
+        {
+            Ground g;
+            g.x = xs[i], g.z = -ys[i], g.h = h, g.seg = seg;
+            road.ground(g);
+            if (!g.miss && 0 <= g.seg) {
+                seg = g.seg, h = g.height, have_h = true;
+                const u8 mat = g.material;
+                on = (mat == 0 || mat == 1 || mat == 7 || mat == 8 || mat == 9) && !(g.flags & 1);
+            }
+        }
+        if (!have_h) { lo[i] = hi[i] = kZero; continue; }
+        F ext[2];
+        for (int side = 0; side < 2; ++side) {
+            const F dir = side == 0 ? kOne : -kOne;
+            s32 ps = seg;
+            F ph = h;
+            F o = kZero, last = kZero;
+            bool started = on;
+            u8 mat = 0, last_mat = 0;
+            while (o < reach) {
+                o = o + step;
+                const F px = xs[i] + nx[i] * o * dir, py = ys[i] + ny[i] * o * dir;
+                if (drivable(road, px, py, ps, ph, &mat)) last = o, last_mat = mat, started = true;
+                else if (started || F(3.0f) < o) break; // (off the road: the line's point itself may sit on a kerb's edge)
+            }
+            // the car's centre: a kerb at the edge may take the wheels to its outer edge; tarmac straight onto grass keeps
+            // them a little in
+            ext[side] = last - (last_mat == 1 ? edge * F(1.5f) * knob(10) : edge);
+        }
+        F wl, wr;
+        wall_gaps(xs[i], ys[i], tx, ty, reach, wl, wr, &h);
+        el[i] = ext[0], er[i] = ext[1], gl[i] = wl, gr[i] = wr;
+        hi[i] = ee::min(ext[0], wl - clear);
+        lo[i] = -ee::min(ext[1], wr - clear);
+        if (hi[i] < lo[i]) lo[i] = -reach, hi[i] = reach; // (narrower than the car: a pit lane's split, a gap; left free)
+    }
+    // smooth the bounds a little (a probe that slips through a gap between triangles reads as a notch)
+    for (int it = 0; it < 2; ++it) {
+        std::vector<F> a = lo, c = hi;
+        for (size_t i = 0; i < m; ++i) {
+            const size_t p = (i + m - 1) % m, q = (i + 1) % m;
+            a[i] = ee::max(lo[i], ee::min(lo[p], lo[q]));
+            c[i] = ee::min(hi[i], ee::max(hi[p], hi[q]));
+        }
+        lo = std::move(a), hi = std::move(c);
+    }
+    // Least curvature: the sum of the squared second differences of the points, by gradient steps on the offsets with the
+    // bounds enforced, first on every 4th point (the long bends settle), then on all.
+    std::vector<F> d(m);
+    for (size_t i = 0; i < m; ++i) d[i] = clampf(kZero, lo[i], hi[i]);
+    auto solve = [&](size_t stride, int iters) {
+        const size_t q = m / stride;
+        if (q < 16) return;
+        // (accelerated: the gradient taken at a point carried on past the last step, Nesterov's way; bounds enforced each step)
+        std::vector<F> px(q), py(q), dd(q), yy(q), D(q * 2);
+        for (size_t k = 0; k < q; ++k) dd[k] = yy[k] = d[k * stride];
+        const F rate = F(0.06f);
+        for (int it = 0; it < iters; ++it) {
+            for (size_t k = 0; k < q; ++k) {
+                const size_t i = k * stride;
+                px[k] = xs[i] + nx[i] * yy[k], py[k] = ys[i] + ny[i] * yy[k];
+            }
+            for (size_t k = 0; k < q; ++k) {
+                const size_t a = (k + q - 1) % q, c = (k + 1) % q;
+                D[2 * k] = px[a] + px[c] - px[k] - px[k], D[2 * k + 1] = py[a] + py[c] - py[k] - py[k];
+            }
+            const F carry = ee::int_to_f(it) / ee::int_to_f(it + 3);
+            for (size_t k = 0; k < q; ++k) {
+                const size_t a = (k + q - 1) % q, c = (k + 1) % q, i = k * stride;
+                const F g = (D[2 * a] + D[2 * c] - D[2 * k] - D[2 * k]) * nx[i] + (D[2 * a + 1] + D[2 * c + 1] - D[2 * k + 1] - D[2 * k + 1]) * ny[i];
+                const F next = clampf(yy[k] - g * rate, lo[i], hi[i]);
+                yy[k] = clampf(next + (next - dd[k]) * carry, lo[i], hi[i]);
+                dd[k] = next;
+            }
+        }
+        // back onto every point: between the solved ones, linearly
+        for (size_t k = 0; k < q; ++k) {
+            const size_t i = k * stride, n = (k + 1) % q, end = k + 1 < q ? (k + 1) * stride : m;
+            for (size_t r = i; r < end; ++r) {
+                const F u = ee::int_to_f(s32(r - i)) / ee::int_to_f(s32(end - i));
+                d[r] = clampf(dd[k] + (dd[n] - dd[k]) * u, lo[r], hi[r]);
+            }
+        }
+    };
+    const s32 iters = ee::to_int(F(400.0f) * knob(11));
+    for (size_t stride = 32; stride >= 1; stride /= 2) solve(stride, iters);
+    if (const char* f = std::getenv("GT3R_PACE_BOUNDS")) // (dev)
+        if (FILE* o = std::fopen(f, "w")) {
+            std::fprintf(o, "i,x,y,lo,hi,d,el,er,gl,gr\n");
+            for (size_t i = 0; i < m; ++i)
+                std::fprintf(o, "%zu,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", i, double(xs[i].host()), double(ys[i].host()),
+                             double(lo[i].host()), double(hi[i].host()), double(d[i].host()), double(el[i].host()),
+                             double(er[i].host()), double(gl[i].host()), double(gr[i].host()));
+            std::fclose(o);
+        }
+    for (size_t i = 0; i < m; ++i) xs[i] = xs[i] + nx[i] * d[i], ys[i] = ys[i] + ny[i] * d[i];
+    resample(xs, ys);
+}
+
 } // namespace
 
-PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear) {
+PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear, const CourseQuery* road,
+                   F edge) {
     PacePath out;
     const int line = k.resolve(6);
     if (line < 0 || line == 3 || line == 4) return out;
@@ -100,47 +256,61 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
         }
     };
     smooth(6);
+    if (xs.size() < 32) return out;
+    // The walls' segments on a 16 m grid, each listed in the cells within 32 m of it.
+    struct Seg {
+        F ax, ay, bx, by, h; // (h: the course height of its middle)
+    };
+    std::vector<Seg> segs;
+    for (const std::vector<course::Vec3>& line : walls)
+        for (size_t k = 0; k + 1 < line.size(); ++k)
+            segs.push_back({F(line[k].x), -F(line[k].z), F(line[k + 1].x), -F(line[k + 1].z), (F(line[k].y) + F(line[k + 1].y)) * kHalf});
+    const F cell = F(16.0f);
+    std::map<std::pair<s32, s32>, std::vector<u32>> grid;
+    for (u32 si = 0; si < u32(segs.size()); ++si) {
+        const Seg& g = segs[si];
+        const F lx = ee::min(g.ax, g.bx), hx = ee::max(g.ax, g.bx), ly = ee::min(g.ay, g.by), hy = ee::max(g.ay, g.by);
+        if (F(64.0f) < hx - lx || F(64.0f) < hy - ly) continue; // (a long straight wall: rare; its ends are near anyway)
+        for (s32 gx = ee::to_int(lx / cell) - 2; gx <= ee::to_int(hx / cell) + 2; ++gx)
+            for (s32 gy = ee::to_int(ly / cell) - 2; gy <= ee::to_int(hy / cell) + 2; ++gy) grid[{gx, gy}].push_back(si);
+    }
+    // The nearest wall on either side of point (x, y) heading (tx, ty), within `range` (with a height: walls within 4 m of it,
+    // not a bridge's above or a road's below).
+    auto wall_gaps = [&](F x, F y, F tx, F ty, F range, F& left, F& right, const F* height) {
+        left = range, right = range;
+        const auto it = grid.find({ee::to_int(x / cell), ee::to_int(y / cell)});
+        if (it == grid.end()) return;
+        for (u32 si : it->second) {
+            const Seg& g = segs[si];
+            if (height && F(4.0f) < ee::abs(g.h - *height)) continue;
+            const F dx = g.bx - g.ax, dy = g.by - g.ay;
+            const F l2 = dx * dx + dy * dy;
+            // (with a height, the racing line's corridor: only walls along the road, not one's end across it, as a pit
+            // lane's divider has)
+            if (height && kZero < l2 && sqr(dx * tx + dy * ty) < F(0.16f) * l2) continue;
+            F u = l2 == kZero ? kZero : ((x - g.ax) * dx + (y - g.ay) * dy) / l2;
+            u = clampf(u, kZero, kOne);
+            const F qx = g.ax + dx * u - x, qy = g.ay + dy * u - y;
+            const F d = ee::sqrt(qx * qx + qy * qy);
+            const F side = tx * qy - ty * qx; // > 0: the wall is on the left
+            if (kZero < side) left = ee::min(left, d);
+            else right = ee::min(right, d);
+        }
+    };
+    if (road) racing_line(xs, ys, *road, edge, clear, wall_gaps);
+    smooth(2);
     const size_t m = xs.size();
     if (m < 32) return out;
     // Off the walls: each point's nearest wall on either side (within 12 m), and the shift that leaves `clear` to it.
     {
-        struct Seg {
-            F ax, ay, bx, by;
-        };
-        std::vector<Seg> segs;
-        for (const std::vector<course::Vec3>& line : walls)
-            for (size_t k = 0; k + 1 < line.size(); ++k)
-                segs.push_back({F(line[k].x), -F(line[k].z), F(line[k + 1].x), -F(line[k + 1].z)});
-        const F cell = F(16.0f);
-        std::map<std::pair<s32, s32>, std::vector<u32>> grid;
-        for (u32 si = 0; si < u32(segs.size()); ++si) {
-            const Seg& g = segs[si];
-            const F lx = ee::min(g.ax, g.bx), hx = ee::max(g.ax, g.bx), ly = ee::min(g.ay, g.by), hy = ee::max(g.ay, g.by);
-            if (F(64.0f) < hx - lx || F(64.0f) < hy - ly) continue; // (a long straight wall: rare; its ends are near anyway)
-            for (s32 gx = ee::to_int(lx / cell) - 1; gx <= ee::to_int(hx / cell) + 1; ++gx)
-                for (s32 gy = ee::to_int(ly / cell) - 1; gy <= ee::to_int(hy / cell) + 1; ++gy) grid[{gx, gy}].push_back(si);
-        }
         std::vector<F> shift(m);
         for (size_t i = 0; i < m; ++i) {
             const size_t j = (i + 1) % m, h = (i + m - 1) % m;
             F tx = xs[j] - xs[h], ty = ys[j] - ys[h];
             const F tl = ee::sqrt(tx * tx + ty * ty);
             tx = tx / tl, ty = ty / tl;
-            F left = F(12.0f), right = F(12.0f);
-            const auto it = grid.find({ee::to_int(xs[i] / cell), ee::to_int(ys[i] / cell)});
-            if (it == grid.end()) continue;
-            for (u32 si : it->second) {
-                const Seg& g = segs[si];
-                const F dx = g.bx - g.ax, dy = g.by - g.ay;
-                const F l2 = dx * dx + dy * dy;
-                F u = l2 == kZero ? kZero : ((xs[i] - g.ax) * dx + (ys[i] - g.ay) * dy) / l2;
-                u = clampf(u, kZero, kOne);
-                const F qx = g.ax + dx * u - xs[i], qy = g.ay + dy * u - ys[i];
-                const F d = ee::sqrt(qx * qx + qy * qy);
-                const F side = tx * qy - ty * qx; // > 0: the wall is on the left
-                if (kZero < side) left = ee::min(left, d);
-                else right = ee::min(right, d);
-            }
+            F left, right;
+            wall_gaps(xs[i], ys[i], tx, ty, F(12.0f), left, right, nullptr);
             F s = kZero;
             if (left < clear) s = s - (clear - left);
             if (right < clear) s = s + (clear - right);
@@ -309,7 +479,11 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     if (look < F(6.0f)) look = F(6.0f);
     // (and a slow integral of the offset: a corner taken a little inside or wide all the way round)
     st.e_i = clampf(st.e_i + e * c.dt, F(-3.0f), F(3.0f));
-    const F kdes = kff - (kTwo * e) / (look * look) - (kTwo * psi) / look - st.e_i * F(0.0f) * knob(10);
+    // (far off the path, at the start from a grid slot off it or back from a slide: the offset the steering answers capped,
+    // so the car joins the path at most about 12 degrees across it)
+    const F e_lim = ee::max(F(1.0f), look * F(0.2f));
+    const F e_s = clampf(e, -e_lim, e_lim);
+    const F kdes = kff - (kTwo * e_s) / (look * look) - (kTwo * psi) / look;
     const F rdes = av * kdes;
     const F apeak = (tire_record(c.p, 0, c.w[0].surface).peak_slip + tire_record(c.p, 1, c.w[1].surface).peak_slip) * kHalf;
     const F cap = lat_at(prof.m, av);

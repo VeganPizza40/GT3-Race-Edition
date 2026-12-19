@@ -125,7 +125,7 @@ int ai_bench(Disc& disc, const Args& a) {
     const int n = race->size();
     std::vector<CarStats> st(static_cast<size_t>(n));
     FILE* trace = opt.count("trace") ? std::fopen(opt["trace"].c_str(), "w") : nullptr;
-    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw\n");
+    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf\n");
 
     const auto t0 = std::chrono::steady_clock::now();
     const u32 limit = u32(60 * 60 * std::max(laps, 1) * 4); // 4 minutes a lap at most
@@ -162,7 +162,7 @@ int ai_bench(Disc& disc, const Args& a) {
                 s.last_hit = step;
             }
             int offw = 0;
-            for (const auto& w : c.w) offw += w.surface >= 2;
+            for (const auto& w : c.w) offw += w.surface >= 2 && w.surface <= 5; // (grass, gravel, sand, dirt)
             if (offw >= 2) s.off++;
             const float kmh = c.speed.host() * 3.6f;
             if (step > started + 600 && kmh < 15) s.crawl++;
@@ -182,9 +182,10 @@ int ai_bench(Disc& disc, const Args& a) {
             }
             if (trace) {
                 const ex::PaceCar* pc = const_cast<ex::ExactRace*>(race)->pace_car(i);
-                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f\n", i, step, c.f3e4.host(), c.pos.x.host(),
+                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x\n", i, step, c.f3e4.host(), c.pos.x.host(),
                              c.pos.y.host(), kmh, steer, c.throttle_pedal.host(), c.brake_pedal.host(), c.lat_g.host(), offw,
-                             pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host());
+                             pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host(),
+                             unsigned(c.w[0].surface & 15), unsigned(c.w[1].surface & 15), unsigned(c.w[2].surface & 15), unsigned(c.w[3].surface & 15));
             }
         }
         if (all_done) break;

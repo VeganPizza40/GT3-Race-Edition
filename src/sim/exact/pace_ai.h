@@ -38,9 +38,13 @@ struct PacePath {
         return size_t(((i % n) + n) % n);
     }
 };
+class CourseQuery;
 // From the course's main line (game line 6, or its fallback), moved off any wall it runs within `clear` metres of (walls:
-// the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line.
-PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear);
+// the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line. With the
+// road (`road` set): the racing line, the least curving line within the road's drivable width either side of the main line
+// (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls).
+PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear,
+                   const CourseQuery* road = nullptr, F edge = F(1.1f));
 
 // What a car can do, the speed planner's model: lateral grip a(v) = lat (1 + lat_k v^2) (m/s^2, lat_k the downforce
 // term), braking deceleration brake (m/s^2) on the same terms.

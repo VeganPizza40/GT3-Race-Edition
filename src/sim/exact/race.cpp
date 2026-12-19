@@ -347,7 +347,14 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     for (const StartEntry& e : s.entries) any = any || e.pace_pm != 0;
     if (!any || category_ == 2) return; // (dirt: GT3's driver, which lets the car slide)
     auto sh = std::make_shared<PaceShared>();
-    sh->path = pace_path(course_->ai, course_->road.walls, F(2.0f * (std::getenv("GT3R_PACE_CLEAR") ? std::atof(std::getenv("GT3R_PACE_CLEAR")) : 1.0)));
+    {
+        const char* clear = std::getenv("GT3R_PACE_CLEAR");
+        const char* edge = std::getenv("GT3R_PACE_EDGE");
+        const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)
+        const bool own = !(line && line[0] == '0');
+        sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
+                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : 1.1)));
+    }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))
         if (FILE* o = std::fopen(f, "w")) {

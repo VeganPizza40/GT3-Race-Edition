@@ -1,7 +1,7 @@
 # The Pace AI
 
 Race Edition's own CPU driver (`src/sim/exact/pace_ai.{h,cpp}`), in place of GT3's driver while a car races on its line.
-Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 and 2 of the plan below are done.
+Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 to 3 of the plan below are done.
 
 ## Plan
 
@@ -16,9 +16,17 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 
 ## How it drives
 
-- **Path.** The main AI line (game line 6) sampled every metre of race distance, resampled every 2 m of its own length and
-  smoothed (a jump in the line's race distances would read as a hairpin), then moved off any wall within 2 m (the course's
-  wall polylines; each push spread and smoothed so the two sides never fight).
+- **Racing line** (step 3). The main AI line (game line 6) sampled every metre of race distance, resampled every 2 m of its
+  own length and smoothed (a jump in the line's race distances would read as a hairpin): the reference. At every point the
+  road is probed sideways in 0.25 m steps with the course's own ground query (EE arithmetic) as far as it stays drivable
+  (tarmac, kerb, paved: materials 0, 1, 7, 8, 9; not the pit lane; within 2.5 m of the height, so no bridge or road below),
+  and the walls within 4 m of that height that run along the road are found. The car's centre may go to 1.1 m from a
+  tarmac edge, 1.65 m from a kerb's outer edge (kerbs cost grip: Midfield lost 2 s using them), 2.3 m from a wall; a
+  point narrower than that (a pit lane's split) is left free. Within that corridor the least curving line (sum of squared
+  second differences) by accelerated projected gradient steps (Nesterov), 400 on every 32nd point, then every 16th, ...
+  down to all; then resampled and moved off any wall it still passes within 2.3 m of. About 0.2 s a course.
+  GT3's own lines run within a metre of the inside edge or the wall in most corners, and cut inside them on the way in;
+  the racing line uses the whole width instead.
 - **Model and plan.** Grip a(v) = lat (1 + k v^2) and braking from the car's tyres, downforce and brakes as GT3's planner
   reads them (`pace_model_guess`); each path point's cornering speed times a learned scale; braking back from every point
   within the grip its cornering leaves (a friction ellipse), round the lap twice.
@@ -44,9 +52,15 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 
 ## Results (2026-12-19, ai-bench)
 
+After step 3: solo, 13 GT3 tarmac circuits x 2 cars: 6.2 % faster than GT3's driver (2.6 % on GT3's lines), every pair at
+least 3.3 % faster, no wall contact in 26 runs. 8 cars: 6.25 % faster, wall contacts 2.5 -> 0.06 and car contacts 38 -> 0.3
+(sums over the runs, per car-lap). GT4 courses: 1-5 % faster than on their main lines (Sarthe and Hong Kong 4-5 %).
+
+After step 2:
+
 Solo, 3 laps, GT500 NSX and road RX-7 on 13 GT3 tarmac circuits: 2.6 % faster than GT3's driver on average, 1 wall contact.
 8 cars, 4 laps: faster on 22 of 26 course/car pairs; car contacts per car-lap down from 0.5-5.5 to 0-0.6. GT4 courses
 (8 cars): 5-10 % faster, car contacts from 1-15 per car-lap to 0-1.8 (Hong Kong 3.8 -> 0.08). Pit stops work as before.
 
-Known: cars do not pass yet (step 4) - they queue behind a slower car; a few corners are slower than GT3's driver where it
-cuts inside the line (step 3); Seattle reversed is about 1 % slower.
+Known: cars do not pass yet (step 4) - they queue behind a slower car. The line is least curvature, not least time: a
+little slow where a corner's exit leads onto a long straight (a later apex would pay).

@@ -2549,6 +2549,19 @@ private:
                "the car's Setting page, which turns it off. The car still counts as a normal car in events.",
                {"Stock", "Off"}, aids.tcs_off ? 1 : 0, [set_aid](int i) { set_aid(false, i == 1); });
 
+        // [race] ai = pace | gt3 (absent: pace): who drives the CPU cars (docs/race-edition/PACE_AI.md). Read when a race
+        // is built (RaceSetup, solo races); a replay keeps the drivers it was recorded with (StartEntry::pace_pm).
+        heading("CPU drivers");
+        const bool classic = to_lower(app.config().get("race", "ai").value_or("pace")) == "gt3";
+        choice("Driver",
+               "Pace AI: learns each car's limits in practice laps, drives its own racing line and overtakes. GT3 "
+               "classic: GT3's original drivers. Replays always play back with the drivers they were recorded with.",
+               {"Pace AI", "GT3 classic"}, classic ? 1 : 0, [a](int i) {
+                   if (i == 1) a->config().set("race", "ai", "gt3");
+                   else a->config().remove("race", "ai");
+                   a->save_config();
+               });
+
         // [race] split = auto | horizontal | vertical (RaceScreen::split_horizontal).
         heading("Two players");
         static const char* const kSplits[] = {"auto", "horizontal", "vertical"};

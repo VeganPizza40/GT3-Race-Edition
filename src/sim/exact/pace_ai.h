@@ -27,6 +27,7 @@ struct PacePoint {
     F tx, ty;    // unit tangent
     F len;       // path length to the next point (m)
     F kappa;     // curvature (1/m, left positive), smoothed
+    F room_l, room_r; // how far left / right of it the car's centre may go when it races beside another (m; 0: no room)
 };
 
 struct PacePath {
@@ -78,6 +79,14 @@ struct PaceCar {
     F lat_err;           // the offset from the path (m, left positive)
     F e_i;               // its integral (m s)
     u8 driving = 0;      // 1 while the Pace AI drives
+    // Racecraft: the offset from the path the car drives (m, left positive) and the one it is moving to; the car it is
+    // passing (-1 none) and on which side (1 left, -1 right); how long it has been held up behind a slower car (s).
+    F off, off_goal, stuck;
+    F off_v, off_a;      // how fast the offset is changing (m/s), and its rate's change (m/s^2)
+    s32 pass_car = -1;
+    F pass_best, pass_t; // the closest it has come to the car it is passing (m), and how long since it last gained
+    s8 pass_side = 0;
+    s32 near = -1;       // (any car, driven or not: its nearest path point as the others last found it)
     // Practice: what each path point saw this lap (bit 0 over the limit: slid, ran wide, off the road or a wall; bit 1
     // driven), and the most grip used there.
     std::vector<u8> seen;
@@ -87,7 +96,8 @@ struct PaceCar {
 
 // Phase 3: after GT3's decision (ai_decide), the Pace AI's steering, throttle and brake in its place when the car races on
 // its line (true). cars: every car of the race (traffic).
-bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars);
+// all: every car's state, the others' read (and, for a car the Pace AI does not drive, its nearest point kept).
+bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars, std::span<PaceCar> all);
 
 // The model's first guess for a car, from its tyres, downforce and brakes as GT3's planner reads them (ai_corner_speed,
 // ai_braking), before practice corrects it.

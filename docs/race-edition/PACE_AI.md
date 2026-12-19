@@ -43,6 +43,17 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   slower car within 35 m and 2.1 m sideways; full throttle 1 m/s below it, braking by the plan's deceleration plus the
   shortfall; the throttle eased when the tyres are asked for more than they have. GT3's event throttle cap (90 %) does not
   apply: the level sets the pace.
+- **Racecraft (step 4).** Each car drives its own offset from the racing line (the steering tracks the line moved
+  sideways, its heading led by the offset's rate). The room each side of the line is probed at every point (the same road
+  limits as the line, 1.6 m from walls, the least over 6 m). A car held up - within 14 m of a slower car and itself 3 %
+  under its plan for 0.3 s - pulls out before a braking zone (4 s ahead at most) to the inside of its corner, 2.6 m beside
+  the other car, when that room is there; it gives up after 4 s without gaining or 20 m back, then waits 2 s. It does not
+  pull out behind a car that is itself pulling out (it follows it through). Cars overlapping side by side keep 2.5 m between
+  centres by steering (the one squeezed against the edge holds its line); nobody slows for a car beside it and clear of it
+  (1.95 m). The offset moves at 0.8-2 m/s with 2.5 m/s^2 at most, never more than 6 m, and never more than the car can give
+  back before the road narrows (1.8 m/s, answering 0.8 s late, 0.6 m kept back); the corners' speeds on the inside of the
+  line are lowered for the tighter radius. Following: 4 m nose to tail, down to 0.2 m as it pulls out beside the car it is
+  passing.
 - **Levels.** Quick race's Easy / Medium / Hard / Professional: 92 / 95 / 98 / 100 % of the learned corner speeds and braking
   (`StartEntry::pace_pm`, recorded in replays from record version 12).
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
@@ -51,6 +62,13 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 - EE arithmetic throughout (ee::F): the same on every host, so replays and online races' CPU cars agree.
 
 ## Results (2026-12-19, ai-bench)
+
+After step 4: mixed levels (pole Professional, then 3 Easy, Medium, Hard, 2 Professional; NSX, 6 laps, 13 circuits):
+64 passes, wall contacts 0.04 and car contacts 1.65 (sums of per car-lap) - without racecraft 0 passes, 0 and 2.4; GT3's
+driver 514 passes (mostly swapping back and forth: its finishing order is no closer to the levels'), 1.6 and 19.9. Same
+level, 8 cars: 23 passes, wall 0.25 and car 1.55 over 26 runs (GT3's driver 2.5 and 38), laps 0.9 % quicker than after
+step 3. Solo unchanged (6.2 % faster than GT3's driver, no wall contact). Following closer than 4 m nose to tail triples
+the car contacts; the passes it brings are not worth it.
 
 After step 3: solo, 13 GT3 tarmac circuits x 2 cars: 6.2 % faster than GT3's driver (2.6 % on GT3's lines), every pair at
 least 3.3 % faster, no wall contact in 26 runs. 8 cars: 6.25 % faster, wall contacts 2.5 -> 0.06 and car contacts 38 -> 0.3
@@ -62,5 +80,6 @@ Solo, 3 laps, GT500 NSX and road RX-7 on 13 GT3 tarmac circuits: 2.6 % faster th
 8 cars, 4 laps: faster on 22 of 26 course/car pairs; car contacts per car-lap down from 0.5-5.5 to 0-0.6. GT4 courses
 (8 cars): 5-10 % faster, car contacts from 1-15 per car-lap to 0-1.8 (Hong Kong 3.8 -> 0.08). Pit stops work as before.
 
-Known: cars do not pass yet (step 4) - they queue behind a slower car. The line is least curvature, not least time: a
+Known: passing is cautious - a car only a few % faster often stays behind for laps (the same car is no faster on a
+straight; it gains only braking and mid-corner). The line is least curvature, not least time: a
 little slow where a corner's exit leads onto a long straight (a later apex would pay).

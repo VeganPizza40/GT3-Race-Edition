@@ -43,6 +43,7 @@ struct CarStats {
     std::vector<double> laps;
     int lap_seen = -1;
     bool done = false;
+    u32 finish_step = 0;
     int pit_kind = 0;
     u32 lap_start = 0;
     int wall = 0, car = 0;       // contacts (each new hit after 0.5 s without one)
@@ -102,7 +103,16 @@ int ai_bench(Disc& disc, const Args& a) {
     cfg.made_grid = true;
     cfg.no_rubber_band = true;
     if (const char* ai = std::getenv("GT3R_AI"); ai && std::string(ai) == "pace") cfg.pace_ai = true;
-    if (opt.count("level")) cfg.opponent_levels.assign(size_t(cars), std::stoi(opt["level"]));
+    if (opt.count("level")) { // one level for all, or a list taken in turn by the opponents in grid order
+        std::vector<int> lv;
+        for (size_t p = 0; p < opt["level"].size();) {
+            lv.push_back(std::stoi(opt["level"].substr(p)));
+            p = opt["level"].find(',', p);
+            if (p == std::string::npos) break;
+            ++p;
+        }
+        for (int k = 0; k + 1 < cars; ++k) cfg.opponent_levels.push_back(lv[size_t(k) % lv.size()]);
+    }
     cfg.player_slot = 0;
     race::ExactFieldOptions o;
     o.data = data;
@@ -125,8 +135,13 @@ int ai_bench(Disc& disc, const Args& a) {
     const int n = race->size();
     std::vector<CarStats> st(static_cast<size_t>(n));
     FILE* trace = opt.count("trace") ? std::fopen(opt["trace"].c_str(), "w") : nullptr;
-    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf\n");
+    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf,off,goal,pass\n");
 
+    // passes: a pair of racing cars changing order within 30 m of each other (race distance: laps and the lap's metres)
+    const double lap_m = race->course().ai.lap_length.host();
+    std::vector<double> prog(size_t(n), 0.0);
+    std::vector<s8> order(size_t(n * n), 0);
+    int passes = 0;
     const auto t0 = std::chrono::steady_clock::now();
     const u32 limit = u32(60 * 60 * std::max(laps, 1) * 4); // 4 minutes a lap at most
     u32 step = 0, started = 0;
@@ -147,6 +162,7 @@ int ai_bench(Disc& disc, const Args& a) {
             }
             if (c.finished) {
                 s.done = true;
+                s.finish_step = step;
                 continue;
             }
             if (!started) continue;
@@ -156,8 +172,9 @@ int ai_bench(Disc& disc, const Args& a) {
             if (c.feedback != 0) {
                 if (step - s.last_hit > 30) {
                     (c.hit_kind == 0 ? s.wall : s.car)++;
-                    if (c.hit_kind == 0 && opt.count("hits"))
-                        std::printf("  wall: car %d step %u s %.0f at %.1f km/h\n", i, step, c.f3e4.host(), c.speed.host() * 3.6f);
+                    if (opt.count("hits"))
+                        std::printf("  %s: car %d step %u s %.0f at %.1f km/h\n", c.hit_kind == 0 ? "wall" : "carhit", i, step, c.f3e4.host(),
+                                    c.speed.host() * 3.6f);
                 }
                 s.last_hit = step;
             }
@@ -182,11 +199,38 @@ int ai_bench(Disc& disc, const Args& a) {
             }
             if (trace) {
                 const ex::PaceCar* pc = const_cast<ex::ExactRace*>(race)->pace_car(i);
-                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x\n", i, step, c.f3e4.host(), c.pos.x.host(),
+                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x,%.2f,%.2f,%d\n", i, step, c.f3e4.host(), c.pos.x.host(),
                              c.pos.y.host(), kmh, steer, c.throttle_pedal.host(), c.brake_pedal.host(), c.lat_g.host(), offw,
                              pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host(),
-                             unsigned(c.w[0].surface & 15), unsigned(c.w[1].surface & 15), unsigned(c.w[2].surface & 15), unsigned(c.w[3].surface & 15));
+                             unsigned(c.w[0].surface & 15), unsigned(c.w[1].surface & 15), unsigned(c.w[2].surface & 15), unsigned(c.w[3].surface & 15),
+                             pc ? pc->off.host() : 0.f, pc ? pc->off_goal.host() : 0.f, pc ? pc->pass_car : -1);
             }
+        }
+        if (started && lap_m > 0) {
+            for (int i = 0; i < n; ++i) {
+                const ex::Car& c = cs[size_t(i)];
+                double s = c.f3e4.host();
+                const double p = double(c.laps) * lap_m + s;
+                // (the lap count and the lap's metres turn over at slightly different places: keep the nearer reading)
+                double q = p;
+                if (std::abs(p - lap_m - prog[size_t(i)]) < std::abs(q - prog[size_t(i)])) q = p - lap_m;
+                if (std::abs(p + lap_m - prog[size_t(i)]) < std::abs(q - prog[size_t(i)])) q = p + lap_m;
+                prog[size_t(i)] = prog[size_t(i)] == 0.0 ? p : q;
+            }
+            for (int i = 0; i < n; ++i)
+                for (int j = i + 1; j < n; ++j) {
+                    const ex::Car &a = cs[size_t(i)], &b = cs[size_t(j)];
+                    const double dpos = prog[size_t(i)] - prog[size_t(j)];
+                    const s8 o = dpos > 0 ? 1 : -1;
+                    s8& was = order[size_t(i * n + j)];
+                    if (was != 0 && o != was && std::abs(dpos) < 30.0 && !a.finished && !b.finished && step > started + 300) {
+                        ++passes;
+                        if (opt.count("passes"))
+                            std::printf("  pass: step %u car %d %s car %d at %.0f m\n", step, o > 0 ? i : j, "past", o > 0 ? j : i,
+                                        std::fmod(prog[size_t(i)], lap_m));
+                    }
+                    was = o;
+                }
         }
         if (all_done) break;
     }
@@ -209,10 +253,21 @@ int ai_bench(Disc& disc, const Args& a) {
         if (!s.laps.empty()) sum_best += best, sum_mean += mean, ++counted;
         walls += s.wall, carhits += s.car, off += s.off, crawl += s.crawl, rev += s.reversals, lapsum += int(s.laps.size());
     }
+    {
+        std::vector<int> ord(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) ord[size_t(i)] = i;
+        std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) {
+            const u32 fa = st[size_t(a)].finish_step ? st[size_t(a)].finish_step : ~0u, fb = st[size_t(b)].finish_step ? st[size_t(b)].finish_step : ~0u;
+            return fa < fb;
+        });
+        std::printf("ORDER");
+        for (int i : ord) std::printf(" %d", i);
+        std::printf("\n");
+    }
     const double cl = std::max(lapsum, 1);
-    std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f\n",
+    std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f | passes %d\n",
                 course.c_str(), counted ? sum_best / counted : 0, counted ? sum_mean / counted : 0, walls / cl, carhits / cl,
-                off / 60.0 / cl, crawl / 60.0 / cl, rev / cl);
+                off / 60.0 / cl, crawl / 60.0 / cl, rev / cl, passes);
     return 0;
 }
 

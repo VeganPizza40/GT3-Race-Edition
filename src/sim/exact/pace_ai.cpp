@@ -25,12 +25,12 @@ F sqr(F v) { return v * v; }
 
 // (dev) tuning knobs from GT3R_PACE="a,b,c,...", each a multiplier of its default
 F knob(int i) {
-    static std::array<float, 12> k = [] {
-        std::array<float, 12> a;
+    static std::array<float, 20> k = [] {
+        std::array<float, 20> a;
         a.fill(1.0f);
         if (const char* e = std::getenv("GT3R_PACE")) {
             int j = 0;
-            for (const char* p = e; *p && j < 12; ++j) {
+            for (const char* p = e; *p && j < 20; ++j) {
                 a[size_t(j)] = std::strtof(p, nullptr);
                 while (*p && *p != ',') ++p;
                 if (*p == ',') ++p;
@@ -83,10 +83,14 @@ bool drivable(const CourseQuery& road, F x, F y, s32& seg, F& h, u8* material = 
 // The racing line: the line (xs, ys) moved sideways to the least curving line within the corridor either side of it, the
 // road's drivable width less `edge` for the car's centre and the walls less `clear` (wall_gaps(x, y, tx, ty, range, left,
 // right)); then resampled along its own length.
+// The corridor either side of the line (xs, ys): each point's left normal (nx, ny) and the offsets lo .. hi along it the
+// car's centre may take (see racing_line; a point narrower than the car: -reach .. reach, `free` set).
 template <class Gaps>
-void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps) {
+void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps,
+              std::vector<F>& nx, std::vector<F>& ny, std::vector<F>& lo, std::vector<F>& hi, std::vector<u8>& free) {
     const size_t m = xs.size();
-    std::vector<F> nx(m), ny(m), lo(m), hi(m), el(m), er(m), gl(m), gr(m);
+    nx.assign(m, kZero), ny.assign(m, kZero), lo.assign(m, kZero), hi.assign(m, kZero), free.assign(m, 0);
+    std::vector<F> el(m), er(m), gl(m), gr(m);
     const F step = F(0.25f), reach = F(24.0f);
     s32 seg = -1;
     F h = kZero;
@@ -126,14 +130,14 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road
             }
             // the car's centre: a kerb at the edge may take the wheels to its outer edge; tarmac straight onto grass keeps
             // them a little in
-            ext[side] = last - (last_mat == 1 ? edge * F(1.5f) * knob(10) : edge);
+            ext[side] = last - (last_mat == 1 ? edge * F(1.5f) : edge);
         }
         F wl, wr;
         wall_gaps(xs[i], ys[i], tx, ty, reach, wl, wr, &h);
         el[i] = ext[0], er[i] = ext[1], gl[i] = wl, gr[i] = wr;
         hi[i] = ee::min(ext[0], wl - clear);
         lo[i] = -ee::min(ext[1], wr - clear);
-        if (hi[i] < lo[i]) lo[i] = -reach, hi[i] = reach; // (narrower than the car: a pit lane's split, a gap; left free)
+        if (hi[i] < lo[i]) lo[i] = -reach, hi[i] = reach, free[i] = 1; // (narrower than the car: a pit lane's split, a gap)
     }
     // smooth the bounds a little (a probe that slips through a gap between triangles reads as a notch)
     for (int it = 0; it < 2; ++it) {
@@ -145,6 +149,23 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road
         }
         lo = std::move(a), hi = std::move(c);
     }
+    if (const char* f = std::getenv("GT3R_PACE_BOUNDS")) // (dev)
+        if (FILE* o = std::fopen(f, "w")) {
+            std::fprintf(o, "i,x,y,lo,hi,el,er,gl,gr\n");
+            for (size_t i = 0; i < m; ++i)
+                std::fprintf(o, "%zu,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", i, double(xs[i].host()), double(ys[i].host()),
+                             double(lo[i].host()), double(hi[i].host()), double(el[i].host()), double(er[i].host()),
+                             double(gl[i].host()), double(gr[i].host()));
+            std::fclose(o);
+        }
+}
+
+template <class Gaps>
+void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps) {
+    const size_t m = xs.size();
+    std::vector<F> nx, ny, lo, hi;
+    std::vector<u8> free;
+    corridor(xs, ys, road, edge, clear, wall_gaps, nx, ny, lo, hi, free);
     // Least curvature: the sum of the squared second differences of the points, by gradient steps on the offsets with the
     // bounds enforced, first on every 4th point (the long bends settle), then on all.
     std::vector<F> d(m);
@@ -185,15 +206,6 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road
     };
     const s32 iters = ee::to_int(F(400.0f) * knob(11));
     for (size_t stride = 32; stride >= 1; stride /= 2) solve(stride, iters);
-    if (const char* f = std::getenv("GT3R_PACE_BOUNDS")) // (dev)
-        if (FILE* o = std::fopen(f, "w")) {
-            std::fprintf(o, "i,x,y,lo,hi,d,el,er,gl,gr\n");
-            for (size_t i = 0; i < m; ++i)
-                std::fprintf(o, "%zu,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", i, double(xs[i].host()), double(ys[i].host()),
-                             double(lo[i].host()), double(hi[i].host()), double(d[i].host()), double(el[i].host()),
-                             double(er[i].host()), double(gl[i].host()), double(gr[i].host()));
-            std::fclose(o);
-        }
     for (size_t i = 0; i < m; ++i) xs[i] = xs[i] + nx[i] * d[i], ys[i] = ys[i] + ny[i] * d[i];
     resample(xs, ys);
 }
@@ -370,6 +382,24 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
         for (s64 d = -2; d <= 2; ++d) s = s + raw[out.wrap(s64(i) + d)];
         out.p[i].kappa = s * F(0.2f);
     }
+    // The room beside the line for racing side by side: the road's width as for the line, walls kept 1.6 m off (a point
+    // narrower than the car, as at a pit lane's split: none), the least of the 3 points either side.
+    if (road) {
+        std::vector<F> nx, ny, lo, hi;
+        std::vector<u8> free;
+        corridor(xs, ys, *road, edge, F(1.6f), wall_gaps, nx, ny, lo, hi, free);
+        std::vector<F> rl(m), rr(m);
+        for (size_t i = 0; i < m; ++i)
+            rl[i] = free[i] ? kZero : ee::max(kZero, hi[i]), rr[i] = free[i] ? kZero : ee::max(kZero, -lo[i]);
+        for (size_t i = 0; i < m; ++i) {
+            F a = rl[i], b = rr[i];
+            for (s64 k = -3; k <= 3; ++k) {
+                const size_t q = size_t((s64(i) + k + s64(m)) % s64(m));
+                a = ee::min(a, rl[q]), b = ee::min(b, rr[q]);
+            }
+            out.p[i].room_l = a, out.p[i].room_r = b;
+        }
+    }
     return out;
 }
 
@@ -424,7 +454,184 @@ PaceModel pace_model_guess(const Car& c) {
     return m;
 }
 
-bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars) {
+namespace {
+
+// Where car k is along the path from point i0 (ds, m: ahead positive) and its offset from it (lat, m: left positive), from
+// its own state when the Pace AI drives it, else found near the point it was last found at. False when it is not racing.
+bool locate(const PacePath& path, std::span<const Car> cars, std::span<PaceCar> all, size_t k, size_t i0, F& ds, F& lat) {
+    const Car& o = cars[k];
+    if (o.ghost || o.finished) return false;
+    PaceCar& os = all[k];
+    const size_t n = path.p.size();
+    s32 j;
+    if (os.driving && 0 <= os.idx) {
+        j = os.idx, lat = os.lat_err;
+    } else {
+        auto d2 = [&](size_t i) { return sqr(path.p[i].x - o.pos.x) + sqr(path.p[i].y - o.pos.y); };
+        size_t best = 0;
+        if (os.near < 0 || size_t(os.near) >= n) {
+            for (size_t i = 1; i < n; ++i)
+                if (d2(i) < d2(best)) best = i;
+        } else {
+            best = size_t(os.near);
+            for (s64 q = -8; q <= 24; ++q) {
+                const size_t i = path.wrap(s64(os.near) + q);
+                if (d2(i) < d2(best)) best = i;
+            }
+        }
+        os.near = s32(best), j = s32(best);
+        const PacePoint& p = path.p[best];
+        lat = p.tx * (o.pos.y - p.y) - p.ty * (o.pos.x - p.x);
+        if (F(20.0f) < ee::abs(lat)) return false; // (in the pit lane, or lost)
+    }
+    s64 dj = s64(j) - s64(i0);
+    const s64 half = s64(n) / 2;
+    if (half <= dj) dj -= s64(n);
+    if (dj < -half) dj += s64(n);
+    ds = ee::int_to_f(s32(dj)) * kStep;
+    return true;
+}
+
+// The least room beside the path over points i .. i + count.
+void room_ahead(const PacePath& path, size_t i, s32 count, F& left, F& right) {
+    left = path.p[i].room_l, right = path.p[i].room_r;
+    for (s32 k = 1; k <= count; ++k) {
+        const PacePoint& p = path.p[path.wrap(s64(i) + k)];
+        left = ee::min(left, p.room_l), right = ee::min(right, p.room_r);
+    }
+}
+
+} // namespace
+
+// Racecraft: the offset from the path the car drives. Held up behind a slower car, it moves out to pass on the side with
+// room (the inside of the corner coming, when both have it), back onto the path once by; any car beside it (overlapping)
+// keeps it a car's width and a little away, so a car being passed leaves room too.
+void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars, std::span<PaceCar> all, size_t i0, F e,
+               F av) {
+    const PacePath& path = sh.path;
+    const size_t me = size_t(c.index);
+    static const bool off_dev = std::getenv("GT3R_PACE_RC") && std::getenv("GT3R_PACE_RC")[0] == '0'; // (dev: no racecraft)
+    if (off_dev) return;
+    const F gapw = F(2.5f); // (the centres' spacing side by side, m)
+    const F wide = F(2.6f);   // the offset from the passed car's
+    const F plan = sh.cars[me]->v[i0] * sh.skill;
+    // the car ahead in this car's lane, and the cars beside it
+    s32 ahead = -1;
+    F a_ds = kZero, a_lat = kZero;
+    F lo = F(-99.0f), hi = F(99.0f); // what the cars beside leave
+    for (size_t k = 0; k < cars.size() && k < all.size(); ++k) {
+        if (k == me) continue;
+        F ds, lat;
+        if (!locate(path, cars, all, k, i0, ds, lat)) continue;
+        if (ee::abs(ds) < F(5.5f)) { // beside (overlapping)
+            if (e < lat) hi = ee::min(hi, lat - gapw);
+            else lo = ee::max(lo, lat + gapw);
+            continue;
+        }
+        if (F(5.5f) <= ds && ds < F(40.0f) && ee::abs(lat - st.off) < F(2.4f) && (ahead < 0 || ds < a_ds))
+            ahead = s32(k), a_ds = ds, a_lat = lat;
+    }
+    // Held up: close behind a car slower than this car's plan here (stuck counts up; below zero, after a pass given up, the
+    // wait before another).
+    // (really held: this car itself kept well under its plan by it, not a car of its own pace a tow ahead)
+    const F under = F(0.97f);
+    const bool held = 0 <= ahead && a_ds < F(14.0f) && cars[size_t(ahead)].speed + F(0.3f) < plan && c.speed < plan * under;
+    if (st.stuck < kZero) st.stuck = ee::min(kZero, st.stuck + c.dt);
+    else st.stuck = held ? st.stuck + c.dt : ee::max(kZero, st.stuck - c.dt * kTwo);
+    // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (4 s at
+    // most ahead), to the inside of its corner when there is room for it there; not while the car ahead is itself pulling
+    // out to pass (it follows that one through in its tow).
+    if (st.pass_car < 0 && held && F(0.3f) < st.stuck && a_ds < F(12.0f) && all[size_t(ahead)].pass_car < 0 &&
+        cars[size_t(ahead)].speed <= c.speed + F(0.5f)) {
+        // (room for it over the next 3 s: an outside line that runs out of road at the corner's exit is no pass)
+        F rl, rr;
+        room_ahead(path, i0, ee::to_int(ee::max(av, F(10.0f)) * F(3.0f) / kStep), rl, rr);
+        const F gl = a_lat + wide, gr = a_lat - wide;
+        const bool okl = gl <= rl, okr = -rr <= gr;
+        // the next braking zone: where the plan drops a tenth below this car's speed, within 4 s; its corner's inside
+        const PaceProfile& pr = *sh.cars[me];
+        F bdist = kZero, bturn = kZero;
+        s32 bk = -1;
+        for (s32 k = 0; k < 160 && bdist < av * F(4.0f); ++k) {
+            const size_t j = path.wrap(s64(i0) + k);
+            if (bk < 0 && pr.v[j] * sh.skill < av * F(0.9f)) bk = k;
+            if (0 <= bk && k < bk + 40) bturn = bturn + path.p[j].kappa;
+            bdist = bdist + path.p[j].len;
+        }
+        // (to the inside of the corner at the end of it, so the car arrives beside it there, out-braking it)
+        s8 side = 0;
+        if (0 <= bk) {
+            const s8 in = kZero < bturn ? 1 : -1;
+            if (in == 1 ? okl : okr) side = in;
+        }
+        if (side != 0) st.pass_car = ahead, st.pass_side = side, st.pass_best = a_ds, st.pass_t = kZero;
+    }
+    F goal = kZero;
+    if (0 <= st.pass_car) {
+        F ds, lat;
+        const bool on = locate(path, cars, all, size_t(st.pass_car), i0, ds, lat);
+        // (gaining: closer than it has yet been; not gaining for 4 s, or 20 m back: given up)
+        if (on && ds < st.pass_best - F(0.3f)) st.pass_best = ds, st.pass_t = kZero;
+        else st.pass_t = st.pass_t + c.dt;
+        const bool give_up = !on || F(20.0f) < ds || (F(4.0f) < st.pass_t && F(3.0f) < ds);
+        if (on && ds < F(-7.0f)) st.pass_car = -1, st.pass_side = 0; // (by: back to the line)
+        else if (give_up) st.pass_car = -1, st.pass_side = 0, st.stuck = F(-2.0f);
+        else {
+            // (beside where it is, or where it is heading when it is pulling out to pass too: as far as the room lets it, below)
+            const PaceCar& t = all[size_t(st.pass_car)];
+            F l = lat;
+            if (0 <= t.pass_car) l = 0 < st.pass_side ? ee::max(lat, t.off_goal) : ee::min(lat, t.off_goal);
+            goal = l + wide * ee::int_to_f(st.pass_side);
+        }
+    }
+    // The room it may use now: no more than it can give back, at 1.8 m/s sideways, before the road narrows (the next 3 s).
+    F rl = F(99.0f), rr = F(99.0f), dist = kZero;
+    const F vv = ee::max(av, F(5.0f));
+    for (s32 k = 0; k < 120 && dist < vv * F(3.0f); ++k) {
+        const PacePoint& p = path.p[path.wrap(s64(i0) + k)];
+        const F give = F(1.8f) * ee::max(kZero, dist / vv - F(0.8f)); // (the car answers ~0.8 s behind)
+        // (a little kept back: the car follows its offset only within about that)
+        const F keep = F(0.6f);
+        rl = ee::min(rl, p.room_l - keep + give), rr = ee::min(rr, p.room_r - keep + give);
+        dist = dist + p.len;
+    }
+    // (the road's edges before the cars beside: a car squeezed against the edge holds its line, the other gives way)
+    if (lo <= hi) goal = clampf(goal, lo, hi);
+    else goal = st.off; // (between two: hold the line it has)
+    rl = ee::max(rl, kZero), rr = ee::max(rr, kZero);
+    goal = clampf(goal, -rr, rl);
+    const F cap = F(6.0f);
+    goal = clampf(goal, -cap, cap); // (never far off the line: the car follows it well only near it)
+    st.off_goal = goal;
+    // Towards it smoothly: a sideways speed that grows with the car's (faster when a car beside crowds it), reached and
+    // shed at a limited sideways acceleration, so the steering can follow; never past the room.
+    F rate = clampf(av * F(0.06f), F(0.8f), F(2.0f));
+    if (st.off < lo || hi < st.off) rate = rate * F(1.5f);
+    // (the speed that still stops on the goal at that acceleration)
+    const F acc = F(2.5f);
+    const F to = goal - st.off;
+    F want_v = ee::sqrt(kTwo * acc * ee::abs(to));
+    want_v = ee::min(want_v, rate);
+    if (to < kZero) want_v = -want_v;
+    const F dv = acc * c.dt;
+    const F was_v = st.off_v;
+    st.off_v = st.off_v + clampf(want_v - st.off_v, -dv, dv);
+    const F next = st.off + st.off_v * c.dt;
+    st.off = clampf(next, -rr, rl);
+    if (st.off != next) st.off_v = kZero;
+    st.off_a = (st.off_v - was_v) / c.dt;
+    // the car itself further out than the room here (it follows its offset a little behind): the offset pulled in by that
+    {
+        F nl, nr;
+        room_ahead(path, i0, 8, nl, nr);
+        const F keep = F(0.6f);
+        const F over_l = e - (nl - keep), over_r = -e - (nr - keep);
+        if (kZero < over_l && kZero < st.off) st.off = ee::max(kZero, st.off - over_l * c.dt * F(4.0f)), st.off_v = ee::min(st.off_v, kZero);
+        if (kZero < over_r && st.off < kZero) st.off = ee::min(kZero, st.off + over_r * c.dt * F(4.0f)), st.off_v = ee::max(st.off_v, kZero);
+    }
+}
+
+bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> cars, std::span<PaceCar> all) {
     st.driving = 0;
     Driver& d = c.ai;
     const PacePath& path = sh.path;
@@ -433,7 +640,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const PaceProfile& prof = *sh.cars[ci];
     // GT3's driver keeps the pit lane, the stop line, the recovery and the stop driver.
     if (d.state != 0 || d.line == 3 || d.line == 4 || c.driver_kind > 1 || d.stop != 0) {
-        st.idx = -1;
+        st.idx = -1, st.off = st.off_goal = kZero, st.pass_car = -1, st.pass_side = 0;
         return false;
     }
     const size_t n = path.p.size();
@@ -457,13 +664,16 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F rx = px - p0.x, ry = py - p0.y;
     const F e = p0.tx * ry - p0.ty * rx; // left of the path positive
     st.lat_err = e;
+    st.near = st.idx;
     if (F(12.0f) < ee::abs(e)) { // far off the line: GT3's driver finds its way back
-        st.idx = -1;
+        st.idx = -1, st.off = st.off_goal = kZero, st.pass_car = -1, st.pass_side = 0;
         return false;
     }
-
     const F v = c.speed;
     const F av = ee::abs(v);
+    racecraft(c, st, sh, cars, all, i0, e, av);
+    const F e_r = e - st.off; // the offset from the line the car is driving
+
     // The car's direction: its velocity's when moving, else its heading's.
     F fx = c.fwd.x, fy = c.fwd.y;
     const F vxy = ee::sqrt(c.vel.x * c.vel.x + c.vel.y * c.vel.y);
@@ -475,15 +685,18 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     F kff = kZero;
     for (s32 k = 0; k <= ahead; ++k) kff = kff + path.p[path.wrap(s64(i0) + k)].kappa;
     kff = kff / ee::int_to_f(ahead + 1);
+    kff = kff * clampf(kOne + kff * st.off, F(0.5f), F(2.0f)); // (a line beside the path: tighter on the inside)
     F look = av * F(0.9f) * knob(2);
     if (look < F(6.0f)) look = F(6.0f);
     // (and a slow integral of the offset: a corner taken a little inside or wide all the way round)
-    st.e_i = clampf(st.e_i + e * c.dt, F(-3.0f), F(3.0f));
+    st.e_i = clampf(st.e_i + e_r * c.dt, F(-3.0f), F(3.0f));
     // (far off the path, at the start from a grid slot off it or back from a slide: the offset the steering answers capped,
     // so the car joins the path at most about 12 degrees across it)
     const F e_lim = ee::max(F(1.0f), look * F(0.2f));
-    const F e_s = clampf(e, -e_lim, e_lim);
-    const F kdes = kff - (kTwo * e_s) / (look * look) - (kTwo * psi) / look;
+    const F e_s = clampf(e_r, -e_lim, e_lim);
+    // (the offset changing: the line the car drives runs across the path at its rate over the car's speed)
+    const F psi_r = psi - (F(5.0f) < av ? st.off_v / av : kZero);
+    const F kdes = kff - (kTwo * e_s) / (look * look) - (kTwo * psi_r) / look;
     const F rdes = av * kdes;
     const F apeak = (tire_record(c.p, 0, c.w[0].surface).peak_slip + tire_record(c.p, 1, c.w[1].surface).peak_slip) * kHalf;
     const F cap = lat_at(prof.m, av);
@@ -518,16 +731,46 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F wear_v = ee::sqrt(wear);
     F vref = prof.v[ia] * sh.skill;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
+    // Beside the line: the corners ahead tighter on the inside; their speeds there, and braking down to them.
+    if (F(0.3f) < ee::abs(st.off)) {
+        const F dec = prof.m.brake * prof.brake_scale * wear * F(0.8f);
+        F dist = kZero;
+        for (s32 k = 0; k < 40; ++k) {
+            const size_t j = path.wrap(s64(ia) + k);
+            const F ko = path.p[j].kappa * st.off;
+            if (kZero < ko) {
+                const F vj = prof.v[j] * sh.skill * wear_v * ee::sqrt(clampf(kOne - ko, F(0.5f), kOne));
+                const F allow = ee::sqrt(vj * vj + kTwo * dec * dist);
+                if (allow < vref) vref = allow;
+            }
+            dist = dist + path.p[j].len;
+        }
+    }
     for (const Car& o : cars) {
         if (&o == &c || o.ghost || o.finished) continue;
         const F ox = o.pos.x - px, oy = o.pos.y - py;
         const F along = fx * ox + fy * oy;
         if (!(kZero < along) || F(35.0f) < along) continue;
         const F side = fx * oy - fy * ox;
-        if (F(2.1f) < ee::abs(side)) continue;
+        // (in the lane now, or coming into it within a second: its sideways speed towards this car's line)
+        const F lat_v = o.vel.x * -p0.ty + o.vel.y * p0.tx; // (its own, across the path: left positive)
+        const F closing = kZero < side ? -lat_v : lat_v;
+        if (F(2.1f) + ee::max(kZero, ee::min(closing, F(2.0f))) < ee::abs(side)) continue;
+        // (side by side, overlapping and clear of it sideways: the steering keeps them apart, not the throttle)
+        if (along < F(4.6f) && F(1.95f) < ee::abs(side)) continue;
         const F gap = along - F(5.0f);
         const F vo = o.speed;
-        const F capv = vo + (gap - F(4.0f)) * F(0.5f);
+        // pulling out to pass it: no lift while the car will be clear of it sideways well before it could reach it
+        if (s32(&o - cars.data()) == st.pass_car && F(2.1f) <= ee::abs(st.off_goal - (e + side))) {
+            const F t_clear = (F(2.1f) - ee::abs(side)) / ee::max(ee::abs(st.off_v), F(0.5f));
+            const F t_hit = (along - F(4.8f)) / ee::max(v - vo, F(0.1f));
+            if (t_clear < t_hit * F(0.7f)) continue;
+        }
+        // (the gap it keeps: 4 m nose to tail, less as it pulls out beside the car it is passing, so it can close up under braking)
+        const F base = F(4.0f);
+        F hold = base;
+        if (s32(&o - cars.data()) == st.pass_car) hold = hold - (base - F(0.2f)) * clampf(ee::abs(side) / F(1.6f), kZero, kOne);
+        const F capv = vo + (gap - hold) * F(0.5f);
         if (capv < vref) vref = capv < kZero ? kZero : capv;
     }
     const F ev = vref - v;
@@ -544,7 +787,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     }
     // Asking the tyres for more than they have: ease off.
     if (amax < want && !(c.gear < 2)) thr = thr * clampf(kOne - (want / amax - kOne) * kTwo, kZero, kOne);
-    d.throttle = knob(9) < F(0.5f) ? thr * d.throttle_scale : thr; // (GT3's event throttle cap: not the Pace AI's; its skill sets its pace)
+    d.throttle = thr; // (not GT3's event throttle cap: the level sets the pace)
     d.brake = brk;
     d.shift_lock = 0;
     st.driving = 1;
@@ -558,8 +801,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         const F rs = (ee::abs(c.t[2].slip_angle) + ee::abs(c.t[3].slip_angle)) * kHalf / rpeak;
         const F outside = p0.kappa < kZero ? e : -e; // (left turn: the outside is right, e < 0)
         u8 f = 2;
-        const bool w[6] = {F(1.0f) * knob(7) < outside && F(0.004f) < ee::abs(p0.kappa), F(2.0f) < ee::abs(e),
-                           F(1.25f) * knob(8) < rs && F(15.0f) < av, F(1.5f) * knob(8) < fs && F(15.0f) < av,
+        const bool w[6] = {F(1.0f) < outside && F(0.004f) < ee::abs(p0.kappa), F(2.0f) < ee::abs(e),
+                           F(1.25f) < rs && F(15.0f) < av, F(1.5f) < fs && F(15.0f) < av,
                            c.feedback != 0 && c.hit_kind == 0, F(3.0f) < -ev && F(0.9f) < brk};
         for (size_t k = 0; k < 6; ++k)
             if (w[k]) f |= 1, st.why[k]++;

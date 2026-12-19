@@ -489,7 +489,7 @@ s32 CoursePlan::lane_right(int line, int hint, F s) { return k_.lane_right(line,
 F CoursePlan::lap_length() { return k_.lap_length; }
 bool CoursePlan::pace_step(Car& c) {
     if (!pace_ || !pace_cars_ || size_t(c.index) >= pace_cars_->size()) return false;
-    return pace_drive(c, (*pace_cars_)[c.index], *pace_, all_);
+    return pace_drive(c, (*pace_cars_)[c.index], *pace_, all_, std::span<PaceCar>(*pace_cars_));
 }
 void CoursePlan::pace_outputs(Car& c) {
     if (!pace_cars_ || size_t(c.index) >= pace_cars_->size() || !(*pace_cars_)[c.index].driving) return;

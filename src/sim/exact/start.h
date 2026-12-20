@@ -114,6 +114,9 @@ struct StartEntry {
     u16 power_pm = 1000;
     // Ours: the Pace AI drives this car (a CPU car) at this share of the limit its practice found (permille; 0: GT3's driver).
     u16 pace_pm = 0;
+    // Ours: its difficulty level as the Pace AI drives it (0 Easy .. 3 Professional): the pace, racecraft and the odd mistake
+    // of that level (pace_ai.h PaceLevel). A race before levels had pace_pm alone, at level 3.
+    u8 pace_level = 3;
     bool has_bop() const { return ballast_kg != 0 || power_pm != 1000; }
     bool has_tire_tune() const {
         for (const TireTune& t : tire_tune)

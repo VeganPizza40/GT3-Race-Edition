@@ -632,6 +632,9 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         rl = ee::min(rl, p.room_l - keep + give), rr = ee::min(rr, p.room_r - keep + give);
         dist = dist + p.len;
     }
+    // (a slip, Easy and Normal: running 1.5 m wide of the line in this stretch's corners, as far as the road lets it)
+    if (st.slip == 2 && st.pass_car < 0 && !st.give && F(0.004f) < ee::abs(path.p[i0].kappa))
+        goal = goal + (path.p[i0].kappa < kZero ? F(1.5f) : F(-1.5f));
     // (the road's edges before the cars beside: a car squeezed against the edge holds its line, the other gives way)
     if (lo <= hi) goal = clampf(goal, lo, hi);
     else goal = st.off; // (between two: hold the line it has)
@@ -694,9 +697,20 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
             const size_t i = path.wrap(s64(st.idx) + o);
             if (dist2(i) < dist2(best)) best = i;
         }
+        if (best + n / 2 < size_t(st.idx)) ++st.lap; // (past the path's start)
         st.idx = s32(best);
     }
     const size_t i0 = size_t(st.idx);
+    // Mistakes (Easy and Normal, not in practice): each 200 m stretch of each lap, now and then, a slip in it, picked from
+    // the car, the lap and the stretch (the same every time the race is run: replays): braking early and slow through the
+    // corner, or running wide out of it.
+    {
+        const u8 lvl = ci < sh.level.size() ? sh.level[ci] : u8(3);
+        const u32 rate = !st.seen.empty() ? 0u : lvl == 0 ? 120u : lvl == 1 ? 50u : 0u; // (in a thousand stretches)
+        u32 h = u32(ci) * 0x9E3779B1u ^ (u32(st.lap) << 16) ^ (u32(i0 / 100) * 0x85EBCA77u);
+        h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+        st.slip = h % 1000u < rate ? u8(1 + ((h >> 20) & 1u)) : u8(0);
+    }
     const PacePoint& p0 = path.p[i0];
     const F rx = px - p0.x, ry = py - p0.y;
     const F e = p0.tx * ry - p0.ty * rx; // left of the path positive
@@ -770,6 +784,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F give = st.give ? F(0.97f) : kOne; // (letting a car by)
     F vref = prof.v[ia] * sh.skill * atk * give;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
+    if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
     // Onto a long straight (no braking zone in the next 400 m of the plan) with road to spare on the corner's outside (3 m and
     // more over the next 60 m): 10 % over the plan, running wide flat out rather than braking for the line (as a driver
     // would: nothing to set up for). Not in practice (the plan is learned on the line).

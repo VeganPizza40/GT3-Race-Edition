@@ -93,6 +93,7 @@ void put_entry(Writer& w, const StartEntry& e, u32 version) {
     }
     if (version >= 11) w.put<s16>(e.ballast_kg), w.put<u16>(e.power_pm);
     if (version >= 12) w.put<u16>(e.pace_pm);
+    if (version >= 13) w.put<u8>(e.pace_level);
 }
 
 void put_splits(Writer& w, const Splits& s) {
@@ -167,6 +168,7 @@ StartEntry get_entry(Reader& r, u32 version) {
     }
     if (version >= 11) e.ballast_kg = r.get<s16>(), e.power_pm = r.get<u16>();
     if (version >= 12) e.pace_pm = r.get<u16>();
+    if (version >= 13) e.pace_level = r.get<u8>();
     return e;
 }
 
@@ -498,10 +500,11 @@ PadFrame RaceRecord::pad(int i, u32 t) const {
 Bytes RaceRecord::serialize() const {
     Writer w;
     w.bytes(ByteSpan(reinterpret_cast<const u8*>(kMagic), 4));
-    bool plans = false, tunes = false, bop = false, pace = false;
+    bool plans = false, tunes = false, bop = false, pace = false, levels = false;
     for (const StartEntry& e : entries)
-        plans = plans || e.has_stop_tires(), tunes = tunes || e.has_tire_tune(), bop = bop || e.has_bop(), pace = pace || e.pace_pm != 0;
-    const u32 version = pace ? 12 : bop ? 11 : tunes ? 10 : plans ? 9 : made_grid == MadeGrid::On ? 8 : 7; // (an older game reads the others)
+        plans = plans || e.has_stop_tires(), tunes = tunes || e.has_tire_tune(), bop = bop || e.has_bop(), pace = pace || e.pace_pm != 0,
+        levels = levels || (e.pace_pm != 0 && e.pace_level != 3);
+    const u32 version = levels ? 13 : pace ? 12 : bop ? 11 : tunes ? 10 : plans ? 9 : made_grid == MadeGrid::On ? 8 : 7; // (an older game reads the others)
     w.put<u32>(version);
     w.put<u64>(program);
     w.put<u64>(data);

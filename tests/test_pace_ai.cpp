@@ -107,6 +107,21 @@ TEST(pace_ai_record_keeps_pace) {
     CHECK(back.entries[0].pace_pm == 0 && back.entries[1].pace_pm == 950);
 }
 
+// A car's level goes in the record (13) when one is below Professional; a record without one reads as Professional.
+TEST(pace_ai_record_keeps_level) {
+    ex::RaceRecord r;
+    r.entries.resize(3);
+    r.entries[1].pace_pm = 882, r.entries[1].pace_level = 1;
+    r.entries[2].pace_pm = 1000;
+    r.pads.assign(3, {});
+    const ex::RaceRecord back = ex::RaceRecord::parse(r.serialize());
+    CHECK(back.entries[1].pace_level == 1 && back.entries[2].pace_level == 3);
+    r.entries[1].pace_level = 3;
+    const Bytes pro = r.serialize();
+    CHECK(pro[4] == 12); // (no level below Professional: still 12, for an older game)
+    CHECK(ex::RaceRecord::parse(pro).entries[1].pace_level == 3);
+}
+
 // A race's replay straight after it plays with the plans the race learned (no practice again), and to the same race; a replay
 // read back from its file (no plans with it) practises again, to the same race too.
 TEST(pace_ai_replay_reuses_plans) {

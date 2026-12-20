@@ -68,6 +68,7 @@ void pace_speeds(const PacePath& path, PaceProfile& prof, F top);
 struct PaceShared {
     PacePath path;
     std::vector<std::shared_ptr<const PaceProfile>> cars;
+    std::vector<u8> level; // each car's level (StartEntry::pace_level)
     F skill = F(1.0f); // the race's speeds as a share of the learned limit
 };
 
@@ -89,6 +90,10 @@ struct PaceCar {
     s32 near = -1;       // (any car, driven or not: its nearest path point as the others last found it)
     F fr;                // how long it has been held up lately (s): it follows closer the longer
     u8 give = 0;         // 1 while letting a car past that has long been held up behind it (a little off the pace)
+    // Easy and Normal's mistakes: the laps it has run past the path's start, and the slip it is making in this stretch of
+    // it (0 none, 1 braking early and slow through the corner, 2 running wide out of it).
+    u16 lap = 0;
+    u8 slip = 0;
     // Practice: what each path point saw this lap (bit 0 over the limit: slid, ran wide, off the road or a wall; bit 1
     // driven), and the most grip used there.
     std::vector<u8> seen;

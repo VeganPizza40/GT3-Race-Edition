@@ -17,6 +17,8 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <functional>
 #include <cmath>
 #include <functional>
@@ -25,6 +27,22 @@
 namespace gt3r::race {
 
 namespace {
+
+// Ours: the Pace AI's pace at each level (0 Easy .. 3 Professional), as a share of the limit in thousandths: about 8 %, 4 %
+// and 1.5 % slower a lap than Professional with the level's racecraft and mistakes. GT3R_PACE_LEVELS="e,n,h,p" (dev) tries others.
+u16 level_pace_pm(u8 level) {
+    static const std::array<u16, 4> pm = [] {
+        std::array<u16, 4> v = {820, 882, 930, 1000};
+        if (const char* e = std::getenv("GT3R_PACE_LEVELS"))
+            for (size_t k = 0, p = 0; k < 4 && e[p]; ++k) {
+                v[k] = u16(std::atoi(e + p));
+                while (e[p] && e[p] != ',') ++p;
+                if (e[p]) ++p;
+            }
+        return v;
+    }();
+    return pm[std::min<u8>(level, 3)];
+}
 
 thread_local std::vector<std::string> g_building_labels; // (building_car_label)
 
@@ -263,6 +281,7 @@ public:
             s16 ballast_kg = 0;
             u16 power_pm = 1000;
             u16 pace_pm = 0;
+            u8 pace_level = 3;
         };
         std::vector<Opp> opps;
         std::vector<int> figure;
@@ -284,10 +303,10 @@ public:
                 if (const data::Event* skill = db.event(cfg_.opponent_skills[i]); skill && skill->bytes.size() >= 0x1F4)
                     driver = ex::driver_overrides(ex::race_config(skill->bytes));
             // (ours: the Pace AI's pace by the opponent's level, easy .. professional)
-            static constexpr u16 kPacePm[4] = {920, 950, 980, 1000};
-            u16 pace = 0;
-            if (cfg_.pace_ai) pace = i < cfg_.opponent_levels.size() && unsigned(cfg_.opponent_levels[i]) < 4 ? kPacePm[cfg_.opponent_levels[i]] : 980;
-            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap, src.ballast_kg, src.power_pm, pace});
+            // (its pace by its level, and the level's racecraft and mistakes: StartEntry::pace_level)
+            const u8 level = i < cfg_.opponent_levels.size() && unsigned(cfg_.opponent_levels[i]) < 4 ? u8(cfg_.opponent_levels[i]) : 3;
+            const u16 pace = cfg_.pace_ai ? level_pace_pm(level) : 0;
+            opps.push_back({l, *eq, driver, src.stop_tires, src.tire_tune, src.stay_out_lap, src.ballast_kg, src.power_pm, pace, level});
         }
         const int n_opp = int(opps.size());
         // The players behind the opponents (or on the given slot), player 2 next; the opponents on the other slots in their
@@ -472,7 +491,7 @@ public:
             e.stop_tires = opps[i].stop_tires;
             e.tire_tune = opps[i].tire_tune, e.stay_out_lap = opps[i].stay_out_lap;
             e.ballast_kg = opps[i].ballast_kg, e.power_pm = opps[i].power_pm;
-            e.pace_pm = opps[i].pace_pm;
+            e.pace_pm = opps[i].pace_pm, e.pace_level = opps[i].pace_level;
             rs.entries.push_back(e);
         }
         // Online: the other players' cars after the opponents, each on its grid slot as the session's grid has it.

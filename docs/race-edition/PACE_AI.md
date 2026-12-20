@@ -60,8 +60,15 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   2 s in its tow; with the inside of the next corner shut it goes round the outside, with no braking zone ahead it pulls
   out on the straight; room is checked only up to the braking point; a car pulling out close behind gets 1.5 m of racing
   room.
-- **Levels.** Quick race's Easy / Medium / Hard / Professional: 92 / 95 / 98 / 100 % of the learned corner speeds and braking
-  (`StartEntry::pace_pm`, recorded in replays from record version 12).
+- **Levels.** Quick race's Easy / Normal / Hard / Professional: 82 / 88.2 / 93 / 100 % of the learned corner speeds and
+  braking (`StartEntry::pace_pm`, recorded in replays from record version 12; `level_pace_pm` in exact_field.cpp,
+  `GT3R_PACE_LEVELS="e,n,h,p"` tries others). Easy and Normal also make the odd small mistake (`PaceCar::slip`): in about
+  12 % (Easy) or 5 % (Normal) of the 200 m stretches of a lap, picked from the car, lap and stretch (so a replay repeats
+  them), it brakes early and runs 10 % slow, or runs 1.5 m wide of the line through the corners there. Racecraft is the
+  same at every level (the user's choice). The level is recorded (`StartEntry::pace_level`, record version 13 when any car
+  is below Professional). Measured (2026-12-20, `levels.sh`: an opponent's mean lap, 6 circuits x 2 cars): Hard +1.5 %,
+  Normal +4.0 %, Easy +7.8 % on Professional. 16-car races, 6 circuits (sums of per car-lap): Professional walls 0.46,
+  car hits 8.4, passes 426; Hard 0.19, 5.8, 362; Normal 0.12, 4.2, 338; Easy 0.05, 4.1, 385; mixed 0.20, 8.0, 529.
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
   spin or crash (its state), its line bookkeeping. The Pace AI hands back to it in the pit lane, in recovery, more than 12 m off
   its path, and on dirt courses.

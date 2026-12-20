@@ -296,6 +296,7 @@ RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     e.grid_slot = 0;
     e.stop_tires = {};
     e.best_lap = 0;
+    e.pace_pm = 1000, e.pace_level = 3; // (practice finds the limit, whatever the level it races at)
     e.stay_out_lap = 1; // (practice never pits: it stays out on worn tyres, whatever the race's length makes the lap)
     for (size_t k = 1; k < e.tire_tune.size(); ++k) e.tire_tune[k] = {}; // (nor the stops' sets: only the set it starts on)
     ps.entries = {e};
@@ -436,6 +437,8 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         }
     const size_t n = cars_.size();
     sh->cars.resize(n);
+    sh->level.assign(n, 3);
+    for (size_t i = 0; i < n; ++i) sh->level[i] = std::min<u8>(s.entries[i].pace_level, 3);
     std::vector<size_t> learned;
     std::vector<std::shared_ptr<const PaceProfile>> limit(n); // the car's plan at its limit, as practice found it
     // the plans practised earlier this run (practice_cache), and the cars still to practise (each distinct car the AI drives)

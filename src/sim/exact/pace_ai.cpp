@@ -8,6 +8,7 @@
 #include "sim/exact/tick.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <map>
 #include <cstdio>
@@ -741,9 +742,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F ilim = apeak * F(0.5f);
     st.alpha_i = clampf(st.alpha_i + yerr * c.dt * F(0.5f) * knob(6), -ilim, ilim);
     F alpha = aff + st.alpha_i + yerr * d.yaw_gain * F(0.1f) * knob(0);
-    static bool once = false;
-    if (!once && std::getenv("GT3R_PACE_LOG")) {
-        once = true;
+    static std::atomic<bool> once{false}; // (practices run on several threads)
+    if (std::getenv("GT3R_PACE_LOG") && !once.exchange(true)) {
         std::fprintf(stderr, "pace: yaw gain %.3f peak slip %.3f lat %.2f k %.5f brake %.2f\n", d.yaw_gain.host(), apeak.host(),
                      prof.m.lat.host(), prof.m.lat_k.host(), prof.m.brake.host());
     }

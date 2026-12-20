@@ -15,6 +15,10 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <atomic>
+#include <condition_variable>
+#include <exception>
+#include <thread>
 #include <stdexcept>
 #include <type_traits>
 
@@ -293,6 +297,7 @@ RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     e.stop_tires = {};
     e.best_lap = 0;
     e.stay_out_lap = 1; // (practice never pits: it stays out on worn tyres, whatever the race's length makes the lap)
+    for (size_t k = 1; k < e.tire_tune.size(); ++k) e.tire_tune[k] = {}; // (nor the stops' sets: only the set it starts on)
     ps.entries = {e};
     ps.kind = Conductor::SinglePlayer;
     ps.session = {};
@@ -348,7 +353,7 @@ std::string practice_key(const RaceSetup& ps) {
 }
 
 std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, const PacePath& path, const Car& car,
-                                                PaceProgress* progress) {
+                                                std::atomic<int>* lap_now) {
     RaceSetup ps = practice_setup(s, i);
     auto sh = std::make_shared<PaceShared>();
     sh->path = path;
@@ -375,7 +380,7 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
     const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
     for (u32 k = 0; k < 60u * 60u * 40u && done < most; ++k) {
         pr.step(pads);
-        if (progress && g_pace_progress && k % 1500 == 0) progress->lap = done + 1, g_pace_progress(*progress);
+        if (lap_now) lap_now->store(done + 1, std::memory_order_relaxed);
         const Car& c = pr.cars()[0];
         if (c.laps == lap) continue;
         lap = c.laps;
@@ -437,6 +442,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     PracticeCache& cache = practice_cache();
     const std::string course_key = path_key(sh->path);
     std::vector<std::string> keys(n);
+    std::vector<size_t> todo; // (the cars to practise)
     PaceProgress progress;
     {
         std::lock_guard<std::mutex> lock(cache.m);
@@ -450,11 +456,70 @@ void ExactRace::pace_setup(const RaceSetup& s) {
             distinct.push_back(i);
             keys[i] = practice_key(practice_setup(s, i));
             if (auto it = cache.plans.find(keys[i]); it != cache.plans.end()) limit[i] = it->second, learned.push_back(i);
-            else ++progress.total;
+            else todo.push_back(i);
         }
+        progress.total = int(todo.size());
         progress.cars = int(n);
         for (size_t i = 0; i < n && progress.grid < 0; ++i)
             if (cars_[i].control == 0) progress.grid = int(s.entries[i].grid_slot);
+    }
+    // The practices, several at once (each car alone on its own copy of the race, so each plan is the one practising it
+    // alone gives: the race is the same whatever the threads). The hook is called on this thread while they run.
+    if (!todo.empty()) {
+        const char* env = std::getenv("GT3R_PACE_THREADS");
+        const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+        const size_t workers = std::min<size_t>(todo.size(), env ? size_t(std::max(1, std::atoi(env))) : std::clamp<size_t>(hw - 1, 1, 8));
+        std::vector<std::shared_ptr<const PaceProfile>> got(todo.size());
+        std::vector<std::atomic<int>> lap(todo.size());
+        std::vector<std::atomic<int>> running(todo.size()); // (1 while it practises)
+        for (size_t k = 0; k < todo.size(); ++k) lap[k] = 0, running[k] = 0;
+        std::atomic<size_t> next{0};
+        std::atomic<int> finished{0};
+        std::mutex m;
+        std::condition_variable cv;
+        std::exception_ptr failed;
+        auto work = [&] {
+            for (size_t k; (k = next.fetch_add(1)) < todo.size();) {
+                running[k] = 1;
+                try {
+                    got[k] = pace_practice(s, todo[k], sh->path, cars_[todo[k]], &lap[k]);
+                } catch (...) {
+                    std::lock_guard<std::mutex> lock(m);
+                    if (!failed) failed = std::current_exception();
+                }
+                running[k] = 0;
+                {
+                    std::lock_guard<std::mutex> lock(m);
+                    ++finished;
+                }
+                cv.notify_one();
+            }
+        };
+        std::vector<std::thread> pool;
+        for (size_t w = 0; w < workers && workers > 1; ++w) pool.emplace_back(work); // (this thread draws the progress)
+        if (workers == 1) work();
+        else {
+            std::unique_lock<std::mutex> lock(m);
+            while (finished.load() < int(todo.size())) {
+                progress.done = finished.load(), progress.entry = -1, progress.lap = 0;
+                for (size_t k = 0; k < todo.size() && progress.entry < 0; ++k)
+                    if (running[k]) progress.entry = int(todo[k]), progress.lap = lap[k];
+                if (g_pace_progress) {
+                    lock.unlock();
+                    g_pace_progress(progress);
+                    lock.lock();
+                }
+                cv.wait_for(lock, std::chrono::milliseconds(30));
+            }
+        }
+        for (std::thread& th : pool) th.join();
+        if (failed) std::rethrow_exception(failed);
+        progress.done = int(todo.size());
+        std::lock_guard<std::mutex> lock(cache.m);
+        for (size_t k = 0; k < todo.size(); ++k) {
+            limit[todo[k]] = got[k], learned.push_back(todo[k]);
+            if (cache.course == course_key) cache.plans[keys[todo[k]]] = got[k];
+        }
     }
     for (size_t i = 0; i < n; ++i) {
         const u16 pm = s.entries[i].pace_pm;
@@ -464,14 +529,6 @@ void ExactRace::pace_setup(const RaceSetup& s) {
                 limit[i] = limit[j];
                 break;
             }
-        if (!limit[i]) {
-            progress.entry = int(i), progress.lap = 0;
-            if (g_pace_progress) g_pace_progress(progress);
-            limit[i] = pace_practice(s, i, sh->path, cars_[i], &progress), learned.push_back(i);
-            ++progress.done;
-            std::lock_guard<std::mutex> lock(cache.m);
-            if (cache.course == course_key) cache.plans[keys[i]] = limit[i];
-        }
         // its pace: the corners' speeds and the braking at that share of the limit (a car with the same share shares it)
         for (size_t j = 0; j < i; ++j)
             if (limit[j] == limit[i] && s.entries[j].pace_pm == pm && sh->cars[j]) {

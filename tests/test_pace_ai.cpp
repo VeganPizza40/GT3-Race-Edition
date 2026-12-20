@@ -1,6 +1,7 @@
 // The Pace AI (sim/exact/pace_ai.h): a field of CPU cars it drives on a GT3 course practises, starts and laps, faster than
 // GT3's driver, without walls or pile-ups; and its replay record keeps each car's pace.
 
+#include <cstdlib>
 #include "test_framework.h"
 
 #include "disc/core_image.h"
@@ -179,6 +180,24 @@ TEST(pace_ai_replay_reuses_plans) {
             CHECK(a && b && a->v.size() == b->v.size());
             if (!a || !b) continue;
             bool same = a->v.size() == b->v.size();
+            for (size_t q = 0; same && q < a->v.size(); ++q) same = a->v[q].host() == b->v[q].host();
+            CHECK(same);
+        }
+    }
+    // practice one car at a time (GT3R_PACE_THREADS=1) gives the plans practice on several threads did
+    {
+        ex::clear_practice_cache();
+        setenv("GT3R_PACE_THREADS", "1", 1);
+        auto f1 = race::RaceField::create(*track, db, cfg, &err);
+        unsetenv("GT3R_PACE_THREADS");
+        CHECK(f1 != nullptr);
+        if (!f1) return;
+        const ex::PaceShared* p1 = race::exact_race_of(*f1)->pace();
+        for (size_t k = 1; k < 3; ++k) {
+            const ex::PaceProfile* a = p1->cars[k].get();
+            const ex::PaceProfile* b = r->pace()->cars[k].get();
+            CHECK(a && b && a != b);
+            bool same = a && b && a->v.size() == b->v.size();
             for (size_t q = 0; same && q < a->v.size(); ++q) same = a->v[q].host() == b->v[q].host();
             CHECK(same);
         }

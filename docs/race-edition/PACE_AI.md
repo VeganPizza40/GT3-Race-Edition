@@ -80,7 +80,10 @@ Mountain). Its replay straight after used to practise again; the race's plans no
 pace_ai_replay_reuses_plans). Every rebuild of the race (qualifying, free practice, settings applied,
 a restart) practised again too: the plans are now kept for the run of the game by what each practice drove (practice_setup:
 the car as raced, the course, the rules; not the session, which practice no longer sees), so each car practises once per
-weekend (sim::exact::clear_practice_cache forgets them). While the cars practise the race screen draws a loading screen between practice laps
+weekend (sim::exact::clear_practice_cache forgets them). Practice ignores what does not change its own run: the race's stay-out lap and
+the stops' tyre sets. The practices run several at once (up to 8 threads, one fewer than the cores; GT3R_PACE_THREADS=n),
+each car alone on its own copy of the race, so every plan is the one practising alone gives: 32 cars at Trial Mountain
+load in 8.8 s rather than 33 s, the same race either way (test pace_ai_replay_reuses_plans). While the cars practise the race screen draws a loading screen between practice laps
 (sim::exact::set_pace_progress, App::draw_interim, RaceScreen::render_practice; GT3R_INTERIM_SHOT=<png>:<n> saves one).
 
 Fast corners onto straights (the user, 2026-12-20: Trial Mountain's last chicane and first corner are flat out in a

@@ -194,7 +194,8 @@ void RaceScreen::resolve_launch() {
         race_classes_ = rq.classes;
         practice_minutes_ = rq.practice_minutes, qualifying_minutes_ = rq.qualifying ? rq.qualifying_minutes : 0;
         practice_done_ = qualifying_done_ = false;
-        auto_practice_ = practice_minutes_ > 0;
+        // (GT3R_AUTO_QUALIFY=1, tests: qualifying starts by itself from the race menu, as practice did)
+        auto_practice_ = practice_minutes_ > 0 || (rq.qualifying && SDL_getenv("GT3R_AUTO_QUALIFY"));
         race_free_tires_ = rq.free_tires && rq.tire_wear == 1;
         race_spec_ = {race::WearMode(rq.wear_mode), rq.laps, rq.lap_m > 0 ? rq.lap_m : 4000.0f, rq.course};
         player_plan_ = recommended_plan_ = {rq.tire_stage, rq.stop_stages};

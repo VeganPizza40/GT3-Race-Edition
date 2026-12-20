@@ -1518,6 +1518,7 @@ private:
     bool race_no_rubber_band_ = false;
     int race_tire_wear_ = -1; // (GameRequest::tire_wear)
     bool race_bop_ = false;   // (GameRequest::bop: Race Edition's balance of performance on every car with a class)
+    std::vector<ExactCarSource> balanced_opponent_sources();
     std::vector<std::pair<s16, u16>> theme_bop_; // a race by themes' balance (ballast kg, power per mille) by entry: 0 the player
     // Free tires (GameRequest::free_tires): the opponents' cars on their sets, the sets the player's car can take (the
     // SETTINGS panel's Tires row) and whether the player changed it there (the car is built again as the panel closes).

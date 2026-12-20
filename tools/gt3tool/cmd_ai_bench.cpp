@@ -182,7 +182,7 @@ int ai_bench(Disc& disc, const Args& a) {
     const int n = race->size();
     std::vector<CarStats> st(static_cast<size_t>(n));
     FILE* trace = opt.count("trace") ? std::fopen(opt["trace"].c_str(), "w") : nullptr;
-    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf,off,goal,pass,kind,line,pitbits\n");
+    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf,off,goal,pass,kind,line,pitbits,vz,pitchrate,rollrate\n");
 
     // passes: a pair of racing cars changing order within 30 m of each other (race distance: laps and the lap's metres)
     const double lap_m = race->course().ai.lap_length.host();
@@ -267,12 +267,12 @@ int ai_bench(Disc& disc, const Args& a) {
             }
             if (trace) {
                 const ex::PaceCar* pc = const_cast<ex::ExactRace*>(race)->pace_car(i);
-                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x,%.2f,%.2f,%d,%d,%d,%02x\n", i, step, c.f3e4.host(), c.pos.x.host(),
+                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x,%.2f,%.2f,%d,%d,%d,%02x,%.4f,%.4f,%.4f\n", i, step, c.f3e4.host(), c.pos.x.host(),
                              c.pos.y.host(), kmh, steer, c.throttle_pedal.host(), c.brake_pedal.host(), c.lat_g.host(), offw,
                              pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host(),
                              unsigned(c.w[0].surface & 15), unsigned(c.w[1].surface & 15), unsigned(c.w[2].surface & 15), unsigned(c.w[3].surface & 15),
                              pc ? pc->off.host() : 0.f, pc ? pc->off_goal.host() : 0.f, pc ? pc->pass_car : -1,
-                             int(c.driver_kind), int(c.ai.line), unsigned(c.x535));
+                             int(c.driver_kind), int(c.ai.line), unsigned(c.x535), c.vel.z.host(), c.pitch_rate.host(), c.roll_rate.host());
             }
         }
         if (started && lap_m > 0) {

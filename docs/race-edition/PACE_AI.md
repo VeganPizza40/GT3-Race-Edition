@@ -74,6 +74,12 @@ More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all P
 passes, contacts 1.65 -> 3.69; same level 23 -> 51, 1.55 -> 2.17. Many passes go both ways between cars with different
 strengths (straight against corner speed).
 
+Loading (2026-12-20): practice runs as the race is built (7.5 s for 23 cars at Autumn Ring Mini, 22 s at Trial
+Mountain). Its replay straight after used to practise again; the race's plans now ride on its in-memory record
+(RaceRecord::pace, never written) and the replay reuses them (a replay read from a file practises, as before; test
+pace_ai_replay_reuses_plans). While the cars practise the race screen draws a loading screen between practice laps
+(sim::exact::set_pace_progress, App::draw_interim, RaceScreen::render_practice; GT3R_INTERIM_SHOT=<png>:<n> saves one).
+
 Fast corners onto straights (the user, 2026-12-20: Trial Mountain's last chicane and first corner are flat out in a
 muscle car, the AI braking): the plan is learned on the line, and practice cuts a corner's speed when the car runs 1 m wide
 of it, though the road there has 15-20 m to spare and a straight follows. Forced flat out, the Charger ran 2.5-4 m wide and

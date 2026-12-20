@@ -264,6 +264,14 @@ ExactRace::ExactRace(const RaceSetup& s) {
 
 namespace {
 
+thread_local PaceProgressFn g_pace_progress;
+
+} // namespace
+
+void set_pace_progress(PaceProgressFn f) { g_pace_progress = std::move(f); }
+
+namespace {
+
 // Two entries with the same car as raced (its parts, settings and ballast): one plan serves both.
 bool same_car(const StartEntry& a, const StartEntry& b) {
     return a.eq.car == b.eq.car && a.eq.part == b.eq.part && a.eq.setting == b.eq.setting && a.ballast_kg == b.ballast_kg &&
@@ -272,7 +280,8 @@ bool same_car(const StartEntry& a, const StartEntry& b) {
 
 // Practice: entry i alone on the course, the Pace AI driving on its first guess at the car, its plan corrected after every lap
 // until two laps in a row go clean (at most 16 laps).
-std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, const PacePath& path, const Car& car) {
+std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, const PacePath& path, const Car& car,
+                                                PaceProgress* progress) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
     e.grid_slot = 0;
@@ -312,6 +321,7 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
     const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
     for (u32 k = 0; k < 60u * 60u * 40u && done < most; ++k) {
         pr.step(pads);
+        if (progress && g_pace_progress && k % 1500 == 0) progress->lap = done + 1, g_pace_progress(*progress);
         const Car& c = pr.cars()[0];
         if (c.laps == lap) continue;
         lap = c.laps;
@@ -369,6 +379,21 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     sh->cars.resize(n);
     std::vector<size_t> learned;
     std::vector<std::shared_ptr<const PaceProfile>> limit(n); // the car's plan at its limit, as practice found it
+    // (the cars to practise, for the progress hook: each distinct car the AI drives)
+    PaceProgress progress;
+    {
+        std::vector<size_t> distinct;
+        for (size_t i = 0; i < n; ++i) {
+            if (cars_[i].control == 0 || s.entries[i].pace_pm == 0) continue;
+            bool seen = false;
+            for (size_t j : distinct) seen = seen || same_car(s.entries[i], s.entries[j]);
+            if (!seen) distinct.push_back(i);
+        }
+        progress.total = int(distinct.size());
+        progress.cars = int(n);
+        for (size_t i = 0; i < n && progress.grid < 0; ++i)
+            if (cars_[i].control == 0) progress.grid = int(s.entries[i].grid_slot);
+    }
     for (size_t i = 0; i < n; ++i) {
         const u16 pm = s.entries[i].pace_pm;
         if (cars_[i].control == 0 || pm == 0) continue; // (a player's)
@@ -377,7 +402,12 @@ void ExactRace::pace_setup(const RaceSetup& s) {
                 limit[i] = limit[j];
                 break;
             }
-        if (!limit[i]) limit[i] = pace_practice(s, i, sh->path, cars_[i]), learned.push_back(i);
+        if (!limit[i]) {
+            progress.entry = int(i), progress.lap = 0;
+            if (g_pace_progress) g_pace_progress(progress);
+            limit[i] = pace_practice(s, i, sh->path, cars_[i], &progress), learned.push_back(i);
+            ++progress.done;
+        }
         // its pace: the corners' speeds and the braking at that share of the limit (a car with the same share shares it)
         for (size_t j = 0; j < i; ++j)
             if (limit[j] == limit[i] && s.entries[j].pace_pm == pm && sh->cars[j]) {
@@ -396,6 +426,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         pace_speeds(sh->path, *p, cars_[i].p.top_speed);
         sh->cars[i] = p;
     }
+    if (g_pace_progress) progress.entry = -1, progress.lap = 0, g_pace_progress(progress);
     pace_ = sh;
     pace_cars_.assign(n, {});
 }

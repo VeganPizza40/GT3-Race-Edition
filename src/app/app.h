@@ -207,6 +207,10 @@ public:
     bool windowless() const { return windowless_; }
     // The UI as laid out for the frame being drawn (the last one while screens update).
     const Ui& ui() const { return *ui_; }
+    // A frame drawn and shown now, from inside a screen's update (a long blocking load's loading screen): the window's events
+    // pumped (so the system does not take the game for hung), the UI laid out, `draw` drawn, presented. The main loop's
+    // frame goes on as before afterwards.
+    void draw_interim(const std::function<void(Ui&)>& draw);
     // Frames drawn so far (counted after each one).
     int frame() const { return frame_; }
     // Shared SDL_GPU device for 3D views; nullptr when running 2D-only.

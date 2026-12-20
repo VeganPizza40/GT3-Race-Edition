@@ -872,7 +872,7 @@ bool RaceScreen::build_vehicle(App& app) {
         }
         cfg.exact = std::move(o);
         std::string err;
-        field_ = RaceField::create(*track_, db_, cfg, &err);
+        field_ = create_field_shown(app, cfg, &err); // (the loading screen while the CPU drivers practise)
         if (field_) setup_multiclass(*field_); // (Race Edition)
         if (!field_) {
             if (replaying_) {

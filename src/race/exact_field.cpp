@@ -26,6 +26,8 @@ namespace gt3r::race {
 
 namespace {
 
+thread_local std::vector<std::string> g_building_labels; // (building_car_label)
+
 // The race pad (the player's race layout, buttons in GT3's type A meanings) as the device object holds it after its read:
 // the analog pad with pressure buttons (pad type 8), or the steering wheel's axes (the wheel on the stick's x at its full
 // resolution, as the GT Force's 10 bits; the pedals on Cross and Square).
@@ -522,17 +524,21 @@ public:
                                  : i >= first_remote_  ? remote_cars[size_t(i - first_remote_)] // (online: the car raced here)
                                                        : opps[size_t(i - first_opp)].label);
         rs.sparks = exact_spark_points(db, car_labels, opts_.spark_points); // (the models the screen draws)
+        g_building_labels = car_labels; // (the loading screen's names while the cars practise)
         try {
             race_ = std::make_unique<ex::ExactRace>(rs);
         } catch (const std::exception& e) {
+            g_building_labels.clear();
             if (error) *error = std::string("exact race: ") + e.what();
             return false;
         }
+        g_building_labels.clear();
         remote_.assign(cfg_.remote.size(), {});
         for (size_t j = 0; j < cfg_.remote.size(); ++j) race_->set_posed(first_remote_ + int(j), true);
         rs_ = rs;
         rec_ = std::make_shared<ex::RaceRecord>(ex::RaceRecord::of(rs, opts_.course));
         rec_->data = exact_data_fingerprint(db, rs.entries, opts_.course_bytes(), course_);
+        rec_->pace = race_->pace_shared(); // (its replay: no practice again)
         change({0, ex::RaceChange::StartCountdown});
         finish_build(db, rs, car_labels, n_opp, p1);
         return true;
@@ -592,6 +598,8 @@ public:
             rs.ghost_car = rs.entries.size() > 1 ? 1 : -1;
             rs.external_ghost = false;
         }
+        // (the race's own plans when it was this session's race: no practice again; the Analyzer's race has other cars)
+        if (r.pace && !analysed) rs.pace = std::const_pointer_cast<ex::PaceShared>(r.pace);
         try {
             race_ = std::make_unique<ex::ExactRace>(rs);
         } catch (const std::exception& e) {
@@ -1401,6 +1409,10 @@ std::optional<net::CarEntry> exact_player_entry(const RaceField& f) {
 
 sim::exact::PadFrame exact_pad_frame(const PadState& pad, const ExactHuman& h, const sim::exact::ProgramData& d) {
     return pad_frame(pad, h, d, ex::pad_constants(d));
+}
+
+std::string building_car_label(int entry) {
+    return entry >= 0 && size_t(entry) < g_building_labels.size() ? g_building_labels[size_t(entry)] : std::string();
 }
 
 std::shared_ptr<const sim::exact::RaceRecord> exact_recording(const RaceField& f) {

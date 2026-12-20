@@ -635,4 +635,125 @@ void RaceScreen::draw_sport_replay_bar(Ui& ui) {
     text_right(ui, FontFace::Heavy, v.s(24), x + w - v.s(26), y + v.s(45), clock_text(double(at) / 60.0), kAmber);
 }
 
+// The loading screen while the CPU drivers practise (the mockup approved 2026-12-20): the course and its still, the player's
+// car and grid place, the steps of the load and the practice's progress. Drawn between practice laps (App::draw_interim);
+// a load that is over within 0.4 s shows none.
+std::unique_ptr<RaceField> RaceScreen::create_field_shown(App& app, const FieldConfig& cfg, std::string* err) {
+    const u64 t0 = SDL_GetTicksNS();
+    u64 last = 0;
+    load_car_ = cfg.exact.player.car.label;
+    load_p_ = {};
+    sim::exact::set_pace_progress([&](const sim::exact::PaceProgress& p) {
+        const u64 now = SDL_GetTicksNS();
+        if (now - t0 < 400'000'000ull) return;
+        const bool new_car = p.entry != load_p_.entry || p.done != load_p_.done;
+        if (!new_car && now - last < 33'000'000ull) return; // (about 30 frames a second)
+        last = now;
+        if (new_car) {
+            const std::string l = p.entry >= 0 ? race::building_car_label(p.entry) : std::string();
+            load_name_ = !l.empty() ? car_display_name(l) : p.entry >= 0 ? "car " + std::to_string(p.entry + 1) : std::string();
+        }
+        load_p_ = p;
+        app.draw_interim([&](Ui& ui) { render_practice(app, ui); });
+    });
+    std::unique_ptr<RaceField> f = RaceField::create(*track_, db_, cfg, err);
+    sim::exact::set_pace_progress(nullptr);
+    return f;
+}
+
+void RaceScreen::render_practice(App& app, Ui& ui) {
+    SDL_Renderer* r = ui.renderer();
+    float ex = 0, ey = 0;
+    const View v = fit_view(ui, &ex, &ey);
+    const float W = ui.width(), H = ui.height();
+    // the backdrop: dark, warmer at the top left
+    ui.fill(0, 0, W, H, Color{6, 4, 4, 255});
+    quad(r, 0, 0, W, H, Color{48, 20, 12, 255}, Color{14, 8, 8, 255}, Color{6, 4, 4, 255}, Color{18, 9, 8, 255});
+    const sim::exact::PaceProgress& p = load_p_;
+    const std::string course = sport_course();
+    std::string sub = replaying_ ? "Replay" : "Race";
+    if (race_laps_ > 0) sub += " \xc2\xb7 " + std::to_string(race_laps_) + (race_laps_ == 1 ? " lap" : " laps");
+    if (p.cars > 0) sub += " \xc2\xb7 " + std::to_string(p.cars) + " cars";
+    heading(ui, v, upper(course.empty() ? std::string("Loading") : course), sub, 1);
+    const Color kGlass{18, 14, 15, 196};
+    if (!load_art_) load_art_ = std::make_unique<PickerArt>();
+    // the course's still
+    {
+        const float X = v.x(60), Y = v.y(300), w = v.s(840), ph = v.s(342);
+        if (load_art_->course_still(app, course_label_for_dirt_, SDL_FRect{X, Y, w, ph}, true))
+            load_art_->course_logo(app, course_label_for_dirt_, SDL_FRect{X + v.s(18), Y + ph - v.s(80), v.s(240), v.s(70)});
+        else ui.fill(X, Y, w, ph, Color{0, 0, 0, 120});
+        ui.fill(X, Y + ph, w, v.s(108), kGlass);
+        const std::string nm = course.empty() ? course_label_for_dirt_ : course;
+        Style ns;
+        ns.em = v.s(36), ns.color = kCream;
+        label(ui, X + w / 2 - text_w(ns, nm) / 2, Y + ph + v.s(52), nm, ns);
+        if (p.grid >= 0 && p.cars > 0) {
+            const int place = p.grid + 1;
+            const int m100 = place % 100, m10 = place % 10;
+            const char* th = m100 >= 11 && m100 <= 13 ? "TH" : m10 == 1 ? "ST" : m10 == 2 ? "ND" : m10 == 3 ? "RD" : "TH";
+            const std::string g = "YOU START " + std::to_string(place) + th + " OF " + std::to_string(p.cars);
+            const float gw = ui_font::width(FontFace::Wide, v.s(15), g);
+            ui.text_face(FontFace::Wide, v.s(15), X + w / 2 - gw / 2, Y + ph + v.s(88), g, kDim);
+        }
+    }
+    // the player's car
+    if (!load_car_.empty()) {
+        const float X = v.x(60), Y = v.y(780), w = v.s(840), h = v.s(165);
+        ui.fill(X, Y, w, h, kGlass);
+        poly(r, {{X + v.s(26), Y}, {X + v.s(170), Y}, {X + v.s(160), Y + v.s(28)}, {X + v.s(16), Y + v.s(28)}}, kRed);
+        ui.text_face(FontFace::Wide, v.s(15), X + v.s(36), Y + v.s(20), "YOUR CAR", Color{255, 255, 255});
+        Style cs;
+        cs.em = v.s(40), cs.color = kCream;
+        label(ui, X + v.s(30), Y + v.s(92), car_display_name(load_car_), cs);
+        load_art_->car_icon(app, load_car_, SDL_FRect{X + w - v.s(260), Y + v.s(22), v.s(240), v.s(126)});
+    }
+    // the load's steps
+    {
+        const float X = v.x(960), Y = v.y(300), w = v.s(900), row = v.s(69);
+        const char* steps[3] = {"Course and cars loaded", "CPU drivers practising", replaying_ ? "To the replay" : "To the grid"};
+        const int cur = p.done < p.total || p.total == 0 ? 1 : 2;
+        for (int i = 0; i < 3; ++i) {
+            const float y = Y + row * float(i);
+            ui.fill(X, y + row - 1, w, 1, kLine);
+            const float cx = X + v.s(16), cy = y + row / 2;
+            if (i < cur) ui.fill(cx - v.s(8), cy - v.s(8), v.s(16), v.s(16), Color{90, 210, 120});
+            else if (i == cur) {
+                ui.fill(cx - v.s(12), cy - v.s(12), v.s(24), v.s(24), Color{255, 86, 38, 60});
+                ui.fill(cx - v.s(8), cy - v.s(8), v.s(16), v.s(16), kRed);
+            } else ui.fill(cx - v.s(7), cy - v.s(7), v.s(14), v.s(14), Color{85, 85, 85});
+            ui.text_face(FontFace::Body, v.s(27), X + v.s(50), cy + v.s(10), steps[i], i == cur ? kInk : kFaint);
+        }
+    }
+    // the practice's progress
+    if (p.total > 0) {
+        const float X = v.x(960), Y = v.y(600), w = v.s(900);
+        Style ps;
+        ps.em = v.s(45), ps.color = kInk;
+        label(ui, X, Y + v.s(40), "Practice", ps);
+        Style cs = ps;
+        cs.color = kAmber;
+        const std::string cnt = std::to_string(std::min(p.done + (p.entry >= 0 ? 1 : 0), p.total)) + " / " + std::to_string(p.total);
+        label(ui, X + w - text_w(cs, cnt), Y + v.s(40), cnt, cs);
+        const float by = Y + v.s(66), bh = v.s(21), sk = bh * 0.36f;
+        const float frac = std::clamp((float(p.done) + (p.entry >= 0 ? std::min(float(p.lap), 8.0f) / 9.0f : 0.0f)) / float(p.total), 0.0f, 1.0f);
+        poly(r, {{X + sk, by}, {X + w + sk, by}, {X + w, by + bh}, {X, by + bh}}, Color{255, 255, 255, 20});
+        if (frac > 0) {
+            const float fw = w * frac;
+            quad(r, X + sk, by, fw, bh, kRedDeep, kRedHi, kRedHi, kRedDeep);
+            poly(r, {{X, by + bh}, {X + sk, by}, {X + sk, by + bh}}, kRedDeep); // (the slanted start)
+        }
+        if (p.entry >= 0 && !load_name_.empty()) {
+            const std::string what = "Learning the track: ";
+            const float ww = ui_font::width(FontFace::Body, v.s(25), what);
+            ui.text_face(FontFace::Body, v.s(25), X, by + bh + v.s(42), what, kDim);
+            std::string car = load_name_;
+            if (p.lap > 0) car += " \xc2\xb7 lap " + std::to_string(p.lap);
+            ui.text_face(FontFace::Body, v.s(25), X + ww, by + bh + v.s(42), car, kInk);
+        }
+    }
+    ui.text_face(FontFace::Body, v.s(22), v.x(60), v.y(1040 + ey),
+                 "Each CPU driver runs practice laps alone first, to learn its car's limits on this track.", kFaint);
+}
+
 } // namespace gt3r::race_screen

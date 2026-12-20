@@ -698,6 +698,27 @@ void App::set_gamma(float g) {
 
 // [video] gamma: from the window, the frame goes into the pass's target (render/gamma_pass.h),
 // which ends it over the window just before the present. At 1 the pass and its targets go.
+void App::draw_interim(const std::function<void(Ui&)>& draw) {
+    SDL_PumpEvents();
+    const Screen* shown = screens_.empty() ? nullptr : screens_.back().get();
+    layout_ui(shown && shown->adaptive_ui(), shown && shown->follows_aspect());
+    begin_gamma_frame();
+    ui_->clear();
+    draw(*ui_);
+    // GT3R_INTERIM_SHOT=<path>:<n>: the n-th such frame saved (checks of a loading screen)
+    static int interim = 0;
+    ++interim;
+    if (const char* e = SDL_getenv("GT3R_INTERIM_SHOT"); e && *e) {
+        std::string spec = e;
+        const size_t colon = spec.rfind(':');
+        if (colon != std::string::npos && std::atoi(spec.c_str() + colon + 1) == interim) save_screenshot(spec.substr(0, colon));
+    }
+    if (gamma_frame_) gamma_pass_->end(gamma_), gamma_frame_ = false;
+    if (windowless_) wait_for_gpu();
+    else SDL_RenderPresent(renderer_);
+    if (gpu_) gpu_->frame_presented();
+}
+
 void App::begin_gamma_frame() {
     gamma_frame_ = false;
     if (!gamma_available() || !render::gamma_changes(gamma_)) {

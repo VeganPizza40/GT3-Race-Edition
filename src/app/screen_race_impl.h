@@ -12,6 +12,7 @@
 #include "app/screen_touch_overlay.h"
 #include "app/screen_registry.h"
 #include "app/screen_online.h"
+#include "app/online_pickers.h"
 #include "app/screen_race.h"
 #include "menu/flow/game_hooks.h"
 #include "menu/flow/options.h"
@@ -36,6 +37,7 @@
 #include "race/scenery_fade.h"
 #include "race/tire_strategy.h"
 #include "race/exact_field.h"
+#include "sim/exact/race.h"
 #include "race/exact_setup.h"
 #include "race/car_sfx.h"
 #include "race/ghost.h"
@@ -827,6 +829,13 @@ private:
     void sport_cursor(Ui& ui, const sport::View& v, int key, float x, float y, float w, float h, bool yellow);
     std::string sport_course() const;
     std::string sport_summary() const;
+    // The loading screen while the CPU drivers practise (screen_race_sport.cpp; the mockup approved 2026-12-20): the field
+    // (RaceField::create) with it drawn between practice laps, from 0.4 s into the load.
+    std::unique_ptr<RaceField> create_field_shown(App& app, const FieldConfig& cfg, std::string* err);
+    void render_practice(App& app, Ui& ui);
+    std::unique_ptr<PickerArt> load_art_;
+    sim::exact::PaceProgress load_p_{};
+    std::string load_name_, load_car_;
     std::string sport_class(int car) const;
     std::string sport_row_name(const ResultRow& r);
     void draw_sport_menu(App& app, Ui& ui, const SDL_FRect& dst);

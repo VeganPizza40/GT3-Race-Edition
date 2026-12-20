@@ -105,3 +105,65 @@ TEST(pace_ai_record_keeps_pace) {
     CHECK(back.entries.size() == 2);
     CHECK(back.entries[0].pace_pm == 0 && back.entries[1].pace_pm == 950);
 }
+
+// A race's replay straight after it plays with the plans the race learned (no practice again), and to the same race; a replay
+// read back from its file (no plans with it) practises again, to the same race too.
+TEST(pace_ai_replay_reuses_plans) {
+    Disc* disc = test::test_disc();
+    if (!disc) SKIP("needs GT3R_DISC");
+    static data::CarDatabase db;
+    static bool loaded = db.load(disc->volume());
+    CHECK(loaded);
+    std::optional<Bytes> core = disc->volume().read_program();
+    auto data = std::make_shared<const ex::ProgramData>(ex::ProgramData::load(CoreImage::decode(*core)));
+    const Bytes file = disc->volume().read(*disc->volume().find("courses/US/laguna"));
+    Vfs vfs(&disc->volume());
+    auto track = race::make_track(vfs, file, "laguna");
+    race::FieldConfig cfg;
+    cfg.event = "ANST0001";
+    cfg.opponents = {"castrol_nsx_00", "rx7_lm_race_00"};
+    cfg.max_opponents = 2;
+    cfg.made_grid = true;
+    cfg.no_rubber_band = true;
+    cfg.pace_ai = true;
+    cfg.opponent_levels = {3, 1};
+    race::ExactFieldOptions o;
+    o.data = data;
+    o.course_file = std::make_shared<const Bytes>(file);
+    o.course = "laguna";
+    o.config = 3;
+    o.laps = 1;
+    o.player.car = {"castrol_nsx_00"};
+    cfg.exact = o;
+    std::string err;
+    auto field = race::RaceField::create(*track, db, cfg, &err);
+    CHECK(field != nullptr);
+    if (!field) return;
+    const ex::ExactRace* r = race::exact_race_of(*field);
+    CHECK(r->pace() != nullptr);
+    for (u32 step = 0; step < 60 * 40; ++step) field->player().step(sim::ControlInputs{}, 1.0 / 60.0);
+    CHECK(race::exact_close_recording(*field));
+    std::shared_ptr<const ex::RaceRecord> rec = race::exact_recording(*field);
+    CHECK(rec != nullptr && rec->pace != nullptr && rec->pace.get() == r->pace());
+    if (!rec) return;
+    const auto replay = [&](std::shared_ptr<const ex::RaceRecord> rr, const ex::PaceShared** pace) -> std::optional<bool> {
+        race::FieldConfig pc = cfg;
+        pc.exact.playback = rr;
+        std::unique_ptr<race::RaceField> play = race::RaceField::create(*track, db, pc, &err);
+        CHECK(play != nullptr);
+        if (!play) return std::nullopt;
+        *pace = race::exact_race_of(*play)->pace();
+        for (u32 k = 0; k < rr->frames; ++k) play->player().step({}, 1.0 / 60.0);
+        return race::exact_playback_matches(*play);
+    };
+    const ex::PaceShared* reused = nullptr;
+    const std::optional<bool> same = replay(rec, &reused);
+    CHECK(reused == r->pace());
+    CHECK(same && *same);
+    auto parsed = std::make_shared<const ex::RaceRecord>(ex::RaceRecord::parse(rec->serialize()));
+    CHECK(parsed->pace == nullptr);
+    const ex::PaceShared* fresh = nullptr;
+    const std::optional<bool> same2 = replay(parsed, &fresh);
+    CHECK(fresh != nullptr && fresh != r->pace());
+    CHECK(same2 && *same2);
+}

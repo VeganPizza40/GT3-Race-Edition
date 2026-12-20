@@ -73,6 +73,9 @@ bool exact_exit_finish(RaceField& f, bool top_speed_test);
 // Whether a field playing a record has played all its frames and ended on the recorded race (its hash); nullopt while it
 // plays, for a live field or another field.
 std::optional<bool> exact_playback_matches(const RaceField& f);
+// The car label of entry `entry` of the race being built now on this thread (RaceField::create: its grid, before its practice;
+// a replay's: none), for a loading screen; "" when there is none.
+std::string building_car_label(int entry);
 // The race's ghost car (a car flagged a ghost, F +0x3EA: ExactFieldOptions::ghost, the free run's), its state between the
 // last two steps at `alpha` and its geometry; false when the race has none or it is not drawn now (0x1E0668's draw mode: not
 // while the computer drives it, the flying start's run-up).

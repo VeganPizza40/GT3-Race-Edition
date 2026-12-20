@@ -100,6 +100,9 @@ struct RaceRecord {
     std::vector<Nested> nested;
     // ---- the end ----
     u64 final_hash = 0; // race_hash after the last frame (0 = none)
+    // (in memory only, never written: the Pace AI's plans the race learned in practice, so its replay straight after plays
+    // with them instead of practising again; practice gives the same plans for the same setup)
+    std::shared_ptr<const PaceShared> pace;
 
     // The setup as recorded, on these tables, cars and course (RaceSetup::data / db / course); `d` must have the record's
     // behaviour (ProgramData::set_behaviour).

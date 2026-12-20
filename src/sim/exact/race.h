@@ -39,6 +39,7 @@
 #include "sim/exact/tick.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -234,6 +235,7 @@ public:
     // Ours: car i's Pace AI state (null without the Pace AI).
     PaceCar* pace_car(int i) { return pace_ && size_t(i) < pace_cars_.size() ? &pace_cars_[size_t(i)] : nullptr; }
     const PaceShared* pace() const { return pace_.get(); }
+    std::shared_ptr<const PaceShared> pace_shared() const { return pace_; }
     int size() const { return int(cars_.size()); }
     std::span<const Car> cars() const { return cars_; }
     // The records, writable for the game's own changes between steps (an AI take-over: drive_on below).
@@ -383,5 +385,16 @@ private:
 // body axes, speeds, the road segment hint, the step length and time scale, the steering, pedals, gear and engine speed, the
 // pit-lane surface flag (F +0x535 bit 4). The race flow's fields (laps, sector, progress, finish, rank) stay the race's.
 void pose_motion(Car& dst, const Car& src);
+
+// The Pace AI's practice as a race is built (ExactRace's constructor, which practises each distinct car the AI drives
+// before the race): `done` of `total` cars practised, entry `entry` practising now (-1: none) on its lap `lap` (from 1).
+struct PaceProgress {
+    int done = 0, total = 0, entry = -1, lap = 0;
+    int cars = 0, grid = -1; // the race's cars; the player's grid slot (from 0; -1: no player)
+};
+// This thread's hook for it (null: none), called before each car's practice, every lap and often within one (for a loading
+// screen), and once at the end (done == total). The race is the same either way.
+using PaceProgressFn = std::function<void(const PaceProgress&)>;
+void set_pace_progress(PaceProgressFn f);
 
 } // namespace gt3r::sim::exact

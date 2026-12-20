@@ -53,6 +53,8 @@ struct CarStats {
     int reversals = 0;           // steering reversals of more than 2 degrees at over 60 km/h
     double err_sum = 0, err_max = 0; int err_n = 0;
     float steer_peak = 0;
+    // the brake lamps: presses, and flicks (a press after under 0.25 s off: the lamps blink)
+    int presses = 0, flicks = 0; u32 brake_off_at = 0; bool braking = false;
     int steer_dir = 0;
 };
 
@@ -177,6 +179,11 @@ int ai_bench(Disc& disc, const Args& a) {
                 continue;
             }
             if (!started) continue;
+            if (const bool b = c.brake_pedal.host() > 0.0f; b != s.braking) {
+                if (b) ++s.presses, s.flicks += step - s.brake_off_at < 15 ? 1 : 0;
+                else s.brake_off_at = step;
+                s.braking = b;
+            }
             if (c.driver_kind >= 2 && c.driver_kind <= 4 && s.pit_kind != c.driver_kind && opt.count("pits"))
                 std::printf("  pit: car %d step %u lap %d kind %d\n", i, step, int(c.laps), int(c.driver_kind));
             s.pit_kind = c.driver_kind;
@@ -250,7 +257,7 @@ int ai_bench(Disc& disc, const Args& a) {
 
     std::printf("%s: %d cars, %d laps, %u steps in %.1f s (%.0f steps/s)\n", course.c_str(), n, laps, step, secs, step / secs);
     double sum_best = 0, sum_mean = 0;
-    int counted = 0, walls = 0, carhits = 0, off = 0, crawl = 0, rev = 0, lapsum = 0;
+    int counted = 0, walls = 0, carhits = 0, off = 0, crawl = 0, rev = 0, lapsum = 0, flicks = 0;
     for (int i = 0; i < n; ++i) {
         const CarStats& s = st[size_t(i)];
         const ex::Car& c = race->cars()[size_t(i)];
@@ -259,10 +266,10 @@ int ai_bench(Disc& disc, const Args& a) {
         if (!s.laps.empty()) mean /= double(s.laps.size());
         std::printf("  car %2d %-24s laps", i, (i == 0 ? list[0] : list[size_t(i) % list.size()]).c_str());
         for (double l : s.laps) std::printf(" %.2f", l);
-        std::printf(" | best %.2f wall %d car %d off %.1fs crawl %.1fs rev %d err %.2f/%.1f%s\n", best, s.wall, s.car, s.off / 60.0,
-                    s.crawl / 60.0, s.reversals, s.err_n ? s.err_sum / s.err_n : 0.0, s.err_max, c.finished ? "" : " (not finished)");
+        std::printf(" | best %.2f wall %d car %d off %.1fs crawl %.1fs rev %d press %d flick %d err %.2f/%.1f%s\n", best, s.wall, s.car, s.off / 60.0,
+                    s.crawl / 60.0, s.reversals, s.presses, s.flicks, s.err_n ? s.err_sum / s.err_n : 0.0, s.err_max, c.finished ? "" : " (not finished)");
         if (!s.laps.empty()) sum_best += best, sum_mean += mean, ++counted;
-        walls += s.wall, carhits += s.car, off += s.off, crawl += s.crawl, rev += s.reversals, lapsum += int(s.laps.size());
+        flicks += s.flicks, walls += s.wall, carhits += s.car, off += s.off, crawl += s.crawl, rev += s.reversals, lapsum += int(s.laps.size());
     }
     {
         std::vector<int> ord(static_cast<size_t>(n));
@@ -276,9 +283,9 @@ int ai_bench(Disc& disc, const Args& a) {
         std::printf("\n");
     }
     const double cl = std::max(lapsum, 1);
-    std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f | passes %d\n",
+    std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f flick %.1f | passes %d\n",
                 course.c_str(), counted ? sum_best / counted : 0, counted ? sum_mean / counted : 0, walls / cl, carhits / cl,
-                off / 60.0 / cl, crawl / 60.0 / cl, rev / cl, passes);
+                off / 60.0 / cl, crawl / 60.0 / cl, rev / cl, flicks / cl, passes);
     return 0;
 }
 

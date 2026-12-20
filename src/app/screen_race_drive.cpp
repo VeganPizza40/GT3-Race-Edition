@@ -190,7 +190,7 @@ void RaceScreen::tick(App& app, const PadState& pad) {
     brake_lamps_.push(0, vehicle_->brake_pedal());
     if (p2) brake_lamps_.push(1, field_->second_brake());
     if (const RaceField* f = exact_field()) // (the opponents on the course: a race's, a free practice's)
-        for (int i = 0; i < f->opponents(); ++i) brake_lamps_.push(2 + size_t(i), f->opponent_brake(i));
+        for (int i = 0; i < f->opponents(); ++i) brake_lamps_.push(2 + size_t(i), f->opponent_brake(i), true);
     if (online_) online_before_step(dt);
     vehicle_->set_pad(live_pad);
     vehicle_->step(in, dt);

@@ -238,10 +238,17 @@ struct Perf {
 // [0] player, [1] player 2, [2 + i] opponent i.
 struct BrakeLamps {
     std::vector<std::array<u8, 4>> hist;
-    void push(size_t car, float brake) {
-        if (hist.size() <= car) hist.resize(car + 1, std::array<u8, 4>{});
+    // Ours: a CPU car's lamps stay lit 0.2 s after its brake comes off (`hold`), so a quick lift and press again under
+    // braking reads as one (the Pace AI's pedal can blink); the player's follow the pedal.
+    std::vector<u8> since; // frames since the brake came off
+    static constexpr u8 kHold = 12;
+    void push(size_t car, float brake, bool hold = false) {
+        if (hist.size() <= car) hist.resize(car + 1, std::array<u8, 4>{}), since.resize(car + 1, 255);
+        u8& s = since[car];
+        s = brake > 0 ? 0 : u8(std::min(255, s + 1));
+        const bool lit = s == 0 || (hold && s <= kHold);
         std::array<u8, 4>& h = hist[car];
-        h[0] = h[1], h[1] = h[2], h[2] = h[3], h[3] = brake > 0 ? 1 : 0;
+        h[0] = h[1], h[1] = h[2], h[2] = h[3], h[3] = lit ? 1 : 0;
     }
     bool now(size_t car) const { return car < hist.size() && hist[car][3] != 0; }
     float factor(size_t car) const {
@@ -249,7 +256,7 @@ struct BrakeLamps {
         const std::array<u8, 4>& h = hist[car];
         return float(h[0] + h[1] + h[2] + h[3]) / 4.0f;
     }
-    void clear() { hist.clear(); }
+    void clear() { hist.clear(), since.clear(); }
 };
 
 // A race started from the interactive menus (menu::flow::GameRequest).

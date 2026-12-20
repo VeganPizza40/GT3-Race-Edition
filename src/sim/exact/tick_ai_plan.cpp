@@ -260,7 +260,42 @@ F ai_lookahead(const Driver& d, F v) {
     return d.look_min + f * (d.look_max - d.look_min);
 }
 
+namespace {
+
+// (ours) The aim point in a squeezed pit lane (AiCourse::pit_path): `look` metres along the lane from its point nearest the
+// car, 5 at least and at most 0.6 s at the car's speed (8 m at least: the lane's bends are tight and the driver's steering
+// soft); false when the car is more than 15 m from it or the lane ends first (the race distance's then).
+bool pit_path_target(const Car& c, const AiCourse& k, F look, F& dx, F& dy) {
+    const std::vector<std::array<F, 2>>& p = k.pit_path;
+    size_t best = 0;
+    F bd = F(1e30f);
+    for (size_t i = 0; i < p.size(); ++i) {
+        const F ex = p[i][0] - c.pos.x, ey = p[i][1] - c.pos.y;
+        const F d2 = (ex * ex) + (ey * ey);
+        if (d2 < bd) bd = d2, best = i;
+    }
+    if (F(225.0f) < bd) return false;
+    F most = ee::abs(c.speed) * F(0.6f);
+    if (most < F(8.0f)) most = F(8.0f);
+    const F want = look < F(5.0f) ? F(5.0f) : most < look ? most : look;
+    F went = F(0.0f);
+    for (size_t i = best; i + 1 < p.size(); ++i) {
+        const F ex = p[i + 1][0] - p[i][0], ey = p[i + 1][1] - p[i][1];
+        went = went + ee::sqrt((ex * ex) + (ey * ey));
+        if (want <= went) {
+            dx = p[i + 1][0] - c.pos.x;
+            dy = p[i + 1][1] - c.pos.y;
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 F ai_target(const Car& c, const AiCourse& k, int line, int hint, F look, F& dx, F& dy, bool* missed) {
+    if (line == 3 && !k.pit_path.empty() && (c.driver_kind == 2 || c.driver_kind == 4) && pit_path_target(c, k, look, dx, dy))
+        return look;
     F x, y, h;
     for (int i = 0; i < 10; ++i) {
         const F s = c.f3e4 + look;

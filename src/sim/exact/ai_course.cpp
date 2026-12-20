@@ -86,6 +86,14 @@ bool AiCourse::evaluate(int line, int hint, F s, F& x, F& y, F& h) const {
     }
     const F t = num / den;
     const AiPoint &a = p[size_t(from)], &b = p[size_t(to)];
+    piece_point(line, from, to, t, x, y);
+    h = (t * (b.height - a.height)) + a.height;
+    return true;
+}
+
+void AiCourse::piece_point(int line, int from, int to, F t, F& x, F& y) const {
+    const std::vector<AiPoint>& p = lines[size_t(line)];
+    const AiPoint &a = p[size_t(from)], &b = p[size_t(to)];
     if (a.kind == 0) {
         x = (t * (b.x - a.x)) + a.x;
         y = (t * (b.y - a.y)) + a.y;
@@ -105,8 +113,6 @@ bool AiCourse::evaluate(int line, int hint, F s, F& x, F& y, F& h) const {
         x = cx - ee::sin(ang) * r;
         y = cy + ee::cos(ang) * r;
     }
-    h = (t * (b.height - a.height)) + a.height;
-    return true;
 }
 
 F ai_line_heading(const AiCourse& k, int line, int hint, F s) {

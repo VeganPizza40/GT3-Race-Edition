@@ -182,10 +182,21 @@ int ai_bench(Disc& disc, const Args& a) {
     const int n = race->size();
     std::vector<CarStats> st(static_cast<size_t>(n));
     FILE* trace = opt.count("trace") ? std::fopen(opt["trace"].c_str(), "w") : nullptr;
-    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf,off,goal,pass\n");
+    if (trace) std::fprintf(trace, "car,step,s,x,y,kmh,steer,throttle,brake,latg,off,e,alpha,idx,yaw,surf,off,goal,pass,kind,line,pitbits\n");
 
     // passes: a pair of racing cars changing order within 30 m of each other (race distance: laps and the lap's metres)
     const double lap_m = race->course().ai.lap_length.host();
+    if (opt.count("lines")) { // lines=1: every game line's points as the course setup made them (position, race distance)
+        const auto& k = race->course().ai;
+        for (size_t g = 0; g < k.lines.size(); ++g)
+            for (size_t j = 0; j < k.lines[g].size(); ++j) {
+                const auto& a = k.lines[g][j];
+                std::printf("  line %zu point %zu kind %d x %.2f y %.2f dist %.2f seg %d radius %.2f surface %d\n", g, j, int(a.kind),
+                            double(a.x.host()), double(a.y.host()), double(a.dist.host()), int(a.seg), double(a.radius.host()), int(a.surface));
+            }
+        for (size_t j = 0; j < k.pit_path.size(); ++j)
+            std::printf("  pit_path %zu x %.2f y %.2f\n", j, double(k.pit_path[j][0].host()), double(k.pit_path[j][1].host()));
+    }
     std::vector<double> prog(size_t(n), 0.0);
     std::vector<s8> order(size_t(n * n), 0);
     int passes = 0;
@@ -256,11 +267,12 @@ int ai_bench(Disc& disc, const Args& a) {
             }
             if (trace) {
                 const ex::PaceCar* pc = const_cast<ex::ExactRace*>(race)->pace_car(i);
-                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x,%.2f,%.2f,%d\n", i, step, c.f3e4.host(), c.pos.x.host(),
+                std::fprintf(trace, "%d,%u,%.2f,%.2f,%.2f,%.1f,%.3f,%.2f,%.2f,%.3f,%d,%.2f,%.4f,%d,%.4f,%x%x%x%x,%.2f,%.2f,%d,%d,%d,%02x\n", i, step, c.f3e4.host(), c.pos.x.host(),
                              c.pos.y.host(), kmh, steer, c.throttle_pedal.host(), c.brake_pedal.host(), c.lat_g.host(), offw,
                              pc ? pc->lat_err.host() : 0.f, pc ? pc->alpha.host() : 0.f, pc ? pc->idx : -1, c.yaw_rate.host(),
                              unsigned(c.w[0].surface & 15), unsigned(c.w[1].surface & 15), unsigned(c.w[2].surface & 15), unsigned(c.w[3].surface & 15),
-                             pc ? pc->off.host() : 0.f, pc ? pc->off_goal.host() : 0.f, pc ? pc->pass_car : -1);
+                             pc ? pc->off.host() : 0.f, pc ? pc->off_goal.host() : 0.f, pc ? pc->pass_car : -1,
+                             int(c.driver_kind), int(c.ai.line), unsigned(c.x535));
             }
         }
         if (started && lap_m > 0) {

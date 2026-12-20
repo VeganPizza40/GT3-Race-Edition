@@ -17,6 +17,9 @@ namespace gt3r::sim::exact {
 // `lines` null: the course file has no AI line section (K +4 null; no lines). The program's line fallback table and loading
 // order come from `d`.
 AiCourse ai_course_setup(const CourseQuery& course, const course::AiLines* lines, const ProgramData& d);
+// (ours) AiCourse::pit_path from lines 3 and 4 (their distances set): filled only where a piece of line 3's pit lane stretch
+// runs more than twice its chord and 10 m in race distance (no course of the disc's); ai_course_setup calls it last.
+void ai_pit_path_setup(AiCourse& k);
 // 0x1F8EC8: the road's height under physics (x, y) for query height h from segment `seg` (the hint follows a hit), 0 off the
 // road (miss set).
 F road_height(const CourseQuery& course, s32& seg, bool& miss, F x, F y, F h);

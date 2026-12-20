@@ -6,6 +6,8 @@
 #include "sim/exact/build_math.h"
 
 #include "base/ee_math.h"
+#include <algorithm>
+#include <cmath>
 #include "sim/exact/tick.h"
 
 namespace gt3r::sim::exact {
@@ -144,6 +146,49 @@ F road_height(const CourseQuery& q, s32& seg, bool& miss, F x, F y, F h) {
     return g.height;
 }
 
+void ai_pit_path_setup(AiCourse& k) {
+    k.pit_path.clear();
+    if (!k.pit_lines) return;
+    const std::vector<AiPoint>& p = k.lines[3];
+    const std::vector<AiPoint>& stop = k.lines[4];
+    const int n = int(p.size());
+    if (n < 3 || stop.size() < 6) return;
+    auto nearest = [&](const AiPoint& q) {
+        int best = 0;
+        float bd = 1e30f;
+        for (int i = 0; i < n; ++i) {
+            const float dx = (p[size_t(i)].x - q.x).host(), dy = (p[size_t(i)].y - q.y).host();
+            if (dx * dx + dy * dy < bd) bd = dx * dx + dy * dy, best = i;
+        }
+        return best;
+    };
+    const int i0 = nearest(stop.front()), i1 = nearest(stop.back());
+    const int m = ((i1 - i0) % n + n) % n;
+    if (m < 1) return;
+    const float lap = k.lap_length.host();
+    bool squeezed = false;
+    for (int j = 0; j < m; ++j) {
+        const AiPoint &a = p[size_t((i0 + j) % n)], &b = p[size_t((i0 + j + 1) % n)];
+        const float chord = std::sqrt(((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).host());
+        float dd = (b.dist - a.dist).host();
+        if (dd < -0.5f * lap) dd += lap;
+        if (dd > 2.0f * chord + 10.0f) squeezed = true;
+    }
+    if (!squeezed) return;
+    for (int j = 0; j < m; ++j) {
+        const int from = (i0 + j) % n, to = (from + 1) % n;
+        const float chord = std::sqrt(((p[size_t(to)].x - p[size_t(from)].x) * (p[size_t(to)].x - p[size_t(from)].x) +
+                                       (p[size_t(to)].y - p[size_t(from)].y) * (p[size_t(to)].y - p[size_t(from)].y)).host());
+        const int steps = std::max(1, int(std::ceil(chord)));
+        for (int q = 0; q < steps; ++q) {
+            F x, y;
+            k.piece_point(3, from, to, F(float(q) / float(steps)), x, y);
+            k.pit_path.push_back({x, y});
+        }
+    }
+    k.pit_path.push_back({p[size_t((i0 + m) % n)].x, p[size_t((i0 + m) % n)].y});
+}
+
 AiCourse ai_course_setup(const CourseQuery& q, const course::AiLines* lines, const ProgramData& d) {
     AiCourse k;
     k.behaviour = d.behaviour();
@@ -213,6 +258,7 @@ AiCourse ai_course_setup(const CourseQuery& q, const course::AiLines* lines, con
         }
     }
     k.pit_lines = !k.lines[3].empty() && !k.lines[4].empty();
+    ai_pit_path_setup(k);
     return k;
 }
 

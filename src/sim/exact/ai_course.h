@@ -35,6 +35,12 @@ struct AiCourse {
     // K +0x04 -> +0x08 + 4 k: game line k (file line k - 1) [ai §2.1]; empty: the slot is null (no line, or no points).
     std::array<std::vector<AiPoint>, 8> lines;
     bool pit_lines = false; // K +0x08: lines 3 and 4 are both present
+    // (ours) A pit lane whose race distance is squeezed: a mod course's lane round the inside of a hairpin of the track,
+    // where the track's checkpoints all but meet, so that a hundred metres of race distance pass in a few metres of lane.
+    // GT3's driver aims by race distance (ai_target) and runs off such a lane; there it aims along these points instead:
+    // line 3's pit lane stretch (from its point nearest the stop line's first to the one nearest its last), a point about
+    // every metre of the lane (physics frame). Empty on every course of the disc (ai_course_setup finds none squeezed).
+    std::vector<std::array<F, 2>> pit_path;
     // The program's table 0x2DA508: per requested line, the lines tried in order, -1 ending the row [ai §2.1].
     std::array<std::array<s8, 6>, 8> fallback{};
     Behaviour behaviour;    // the program's (its atan2f and, on 2002 Tokyo-Geneva, its folded constants: build_math.h)
@@ -51,6 +57,8 @@ struct AiCourse {
     // from point `hint`: straight segments interpolate, arcs turn about their centre [ai §2.3]. False when the span search
     // finds nothing; the outputs are then untouched (as in the program).
     bool evaluate(int line, int hint, F s, F& x, F& y, F& h) const;
+    // evaluate's position on the piece of line `line` from point `from` to point `to` at its share t (0 .. 1).
+    void piece_point(int line, int from, int to, F t, F& x, F& y) const;
     // 0x1FA368, the stop line's (line 4) evaluation: s wrapped into the lap and a lap added in its first half (as the
     // setup did to the line's distances), straight interpolation in the first span with dist(k) <= s < dist(k + 1) (a point
     // where none: the last span's start). Returns the span's first point, -1 outside the line (outputs untouched).

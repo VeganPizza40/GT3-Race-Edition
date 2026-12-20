@@ -2248,6 +2248,16 @@ screen, `screen_race_license.cpp` the flow. The rules (presentation §A):
 - **CPU cars** (ai §13): with wear on, a car is armed when the race sets "tires worn" and enters
   at its next pass of the stop line's first point (not on its last lap); then the same lane, stop
   and exit. "<car> Pitting in..." for every car.
+- **A mod course's pit lane** (ours, 2026-12-21): its converter writes lines 3 and 4 from the source track's pit
+  lane: the lane centred on the pit surface (flag 1), as long straights and tangent arcs (GT3's driver brakes only on
+  the piece before a bend), line 3 rolled to start past the start line as the disc's do, and carried 12 m past the
+  pit wall's end then onto the middle of the track. Where the lane runs round the inside of a hairpin of the track,
+  race distance runs far faster than the lane and GT3's driver (aiming at the line at progress + look) cut across:
+  `ai_pit_path_setup` keeps line 3's lane stretch as a path a point a metre (`AiCourse::pit_path`, when a piece's
+  distance runs more than twice its chord and 10 m), and `ai_target` aims along it for a car in the lane (driver
+  kinds 2 and 4; look 5 m to 0.6 x speed). No course of the disc's gets a path (all 30 checked). 12 cars, tyre wear
+  on: every stop completed on the three mod layouts, walls 0.04 / 0 / 0 a car-lap. `ai-bench lines=1` prints every
+  line's points and the path.
 
 ### Quick race tires and strategy (ours)
 

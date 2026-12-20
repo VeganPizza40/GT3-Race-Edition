@@ -7,6 +7,7 @@
 #include "race/arcade_car.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 
 namespace gt3r::race {
@@ -77,6 +78,15 @@ constexpr StageTuning kStageTuning[] = {
 // A set's life x its wear rate at a Professional CPU car's pace, per tire type, in kStintMetresAtRate1 (measured: a field of
 // twelve mixed cars on Trial Mountain; slower drivers slide less and make a set last longer: Easy about 1.6 times).
 float life_calibration(int stage) { return stage == 7 ? 1.37f : 1.32f; }
+// The tuned modes' wear over that (Realistic, Proportionate), so that a set lasts the mode's distance as raced today (measured
+// 2026-12-20: twelve GT500 cars on Trial Mountain, the Pace AI, the distance to the 0.91 at which a CPU car pits: at
+// life_calibration alone every set lasted about 1.46 times its distance, so at Motegi most of a 12-lap race's softs wore out
+// past its stay-out lap and never stopped; at 1.46 the soft, medium, hard and arcade sets all wear out within 3 % of it. GT3's
+// own driver slides less: its sets last about 5 % longer). GT3R_WEAR_SCALE: another, to measure.
+float tuned_wear_scale(int /*stage*/) {
+    static const float env = [] { const char* e = std::getenv("GT3R_WEAR_SCALE"); return e ? float(std::atof(e)) : 0.0f; }();
+    return env > 0 ? env : 1.46f;
+}
 // The measuring car's wear load term (sim::exact::tire_load_term: the RX-7 Type RZ): the modes scale each car's wear by it over
 // its own (TireTune::load_ref), so every car's sets last about the mode's distance (measured on Trial Mountain and Grand
 // Valley, ten race cars and six road cars on their arcade sets: as 1 / the load term within about 17 %; by the weight alone,
@@ -182,7 +192,7 @@ TireSet tire_set(const data::CarDatabase& db, const std::string& label, int stag
             const int laps = race.mode == WearMode::Proportionate ? std::min(race.laps, kProportionateMaxLaps) : race.laps;
             s.life_m = race.mode == WearMode::Realistic ? t->realistic_m : t->proportionate * float(laps) * race.lap_m;
             // The rate that wears the set out over that distance (from a fresh set's wear: without scrub-in, 0).
-            s.tune.wear = kStintMetresAtRate1 * life_calibration(stage) / s.wear_rate / std::max(s.life_m, 1.0f) *
+            s.tune.wear = kStintMetresAtRate1 * life_calibration(stage) * tuned_wear_scale(stage) / s.wear_rate / std::max(s.life_m, 1.0f) *
                           (kWearWorn - (scrub_in(race.mode) ? kWearFresh : 0.0f)) / (kWearWorn - kWearFresh) /
                           course_wear(race.course);
             s.tune.floor = t->floor;

@@ -3,6 +3,11 @@
 // the AI (sim/exact/pace_ai.h) against the program's.
 //
 //   ai-bench <course> <car>[,<car>...] [cars=N] [laps=L] [event=E] [ai=gt3|pace] [trace=<file.csv>] [mods=<dir>]
+//            [tires=<start>[,<stop>...] wearmode=prop|real lapm=<m>]
+//
+// tires=: every car on that tire plan (stages: 3 hard, 5 medium, 7 soft) with Quick race's tire wear at wearmode= (the
+// race's lap lapm= metres, as Quick race's plans take it), as the custom race tunes each car's sets; each lap's lowest
+// wheel wear grip follows its time ("@0.97"), and each car's stops are printed.
 //
 // The cars take the list in turn; the first is the player's, which the AI drives too. trace= writes every car's state each
 // step (car, step, lap distance, x, y, speed km/h, steering, throttle, brake, lateral g / mu, wheels off the road).
@@ -14,6 +19,7 @@
 #include "game/data/car_database.h"
 #include "race/backend.h"
 #include "race/exact_field.h"
+#include "race/tire_strategy.h"
 #include "sim/exact/program_data.h"
 #include "sim/exact/race.h"
 #include "vfs/vfs.h"
@@ -42,6 +48,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 
 struct CarStats {
     std::vector<double> laps;
+    std::vector<float> lap_grip; // (tires=) the lowest wheel's wear grip at each lap's end
     int lap_seen = -1;
     bool done = false;
     u32 finish_step = 0;
@@ -133,9 +140,36 @@ int ai_bench(Disc& disc, const Args& a) {
     o.kind = ex::Conductor::SinglePlayer;
     o.config = 3; // the AI drives the player's car too
     o.laps = laps;
-    if (opt.count("wear")) cfg.tire_wear = 1, o.wear_x = std::stoi(opt["wear"]);
     o.player.car = {list[0]};
     if (opt.count("bop")) class_bop(o.player.car);
+    if (opt.count("wear")) cfg.tire_wear = 1, o.wear_x = std::stoi(opt["wear"]);
+    if (opt.count("tires")) { // every car on a tire plan, tuned as Quick race's custom race tunes it
+        race::TirePlan plan;
+        const std::vector<std::string> st = split(opt["tires"], ',');
+        plan.start = std::stoi(st[0]);
+        for (size_t k = 1; k < st.size() && k <= 3; ++k) plan.stops[k - 1] = std::stoi(st[k]);
+        race::RaceSpec spec;
+        spec.mode = opt.count("wearmode") && opt["wearmode"] == "real" ? race::WearMode::Realistic : race::WearMode::Proportionate;
+        spec.laps = laps, spec.lap_m = opt.count("lapm") ? std::stof(opt["lapm"]) : 4000.0f, spec.course = course;
+        cfg.tire_wear = 1, cfg.tire_scrub_in = false;
+        auto on_plan = [&](race::ExactCarSource& s) {
+            std::optional<race::ExactCarSource> src = race::car_source_on_tires(db, s.label, plan.start, course);
+            if (!src) return;
+            src->stop_tires = race::stop_tire_parts(db, s.label, plan);
+            const race::PlanTuning t = race::plan_tuning(db, s.label, plan, spec);
+            src->tire_tune = t.tune, src->stay_out_lap = t.stay_out_lap;
+            src->ballast_kg = s.ballast_kg, src->power_pm = s.power_pm;
+            std::printf("  plan: %s wear x%.2f floor %.2f, stays out from lap %d\n", s.label.c_str(), double(t.tune[0].wear),
+                        double(t.tune[0].floor), int(t.stay_out_lap));
+            s = *src;
+        };
+        cfg.opponent_sources.resize(cfg.opponents.size());
+        for (size_t i = 0; i < cfg.opponents.size(); ++i) {
+            if (cfg.opponent_sources[i].label.empty()) cfg.opponent_sources[i].label = cfg.opponents[i];
+            on_plan(cfg.opponent_sources[i]);
+        }
+        on_plan(o.player.car);
+    }
     cfg.exact = o;
     std::string err;
     std::unique_ptr<race::RaceField> field = race::RaceField::create(*track, db, cfg, &err);
@@ -170,7 +204,12 @@ int ai_bench(Disc& disc, const Args& a) {
             if (s.done) continue;
             if (s.lap_seen < 0) s.lap_seen = c.laps, s.lap_start = step;
             if (c.laps != s.lap_seen) {
-                if (c.laps > s.lap_seen && s.lap_seen >= 1) s.laps.push_back((step - s.lap_start) / 60.0);
+                if (c.laps > s.lap_seen && s.lap_seen >= 1) {
+                    s.laps.push_back((step - s.lap_start) / 60.0);
+                    float g = 1;
+                    for (const auto& w : c.w) g = std::min(g, w.wear_grip.host());
+                    s.lap_grip.push_back(g);
+                }
                 s.lap_seen = c.laps, s.lap_start = step;
             }
             if (c.finished) {
@@ -184,7 +223,7 @@ int ai_bench(Disc& disc, const Args& a) {
                 else s.brake_off_at = step;
                 s.braking = b;
             }
-            if (c.driver_kind >= 2 && c.driver_kind <= 4 && s.pit_kind != c.driver_kind && opt.count("pits"))
+            if (c.driver_kind >= 2 && c.driver_kind <= 4 && s.pit_kind != c.driver_kind && (opt.count("pits") || opt.count("tires")))
                 std::printf("  pit: car %d step %u lap %d kind %d\n", i, step, int(c.laps), int(c.driver_kind));
             s.pit_kind = c.driver_kind;
             if (c.feedback != 0) {
@@ -265,7 +304,10 @@ int ai_bench(Disc& disc, const Args& a) {
         for (double l : s.laps) best = best == 0 ? l : std::min(best, l), mean += l;
         if (!s.laps.empty()) mean /= double(s.laps.size());
         std::printf("  car %2d %-24s laps", i, (i == 0 ? list[0] : list[size_t(i) % list.size()]).c_str());
-        for (double l : s.laps) std::printf(" %.2f", l);
+        for (size_t k = 0; k < s.laps.size(); ++k) {
+            std::printf(" %.2f", s.laps[k]);
+            if (opt.count("tires") && k < s.lap_grip.size()) std::printf("@%.3f", double(s.lap_grip[k]));
+        }
         std::printf(" | best %.2f wall %d car %d off %.1fs crawl %.1fs rev %d press %d flick %d err %.2f/%.1f%s\n", best, s.wall, s.car, s.off / 60.0,
                     s.crawl / 60.0, s.reversals, s.presses, s.flicks, s.err_n ? s.err_sum / s.err_n : 0.0, s.err_max, c.finished ? "" : " (not finished)");
         if (!s.laps.empty()) sum_best += best, sum_mean += mean, ++counted;

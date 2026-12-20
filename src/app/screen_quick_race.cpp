@@ -2980,18 +2980,15 @@ private:
 
     // --- the Weekend page (Race Edition): practice and qualifying before the race (screen_race_weekend.cpp) --------------
 
-    static constexpr int kPracticeMinutes[] = {0, 5, 10, 15, 20, 30, 45, 60};
+    // (the weekend's practice session was removed 2026-12-20, the user's call: qualifying, then the race)
     static constexpr int kQualifyingMinutes[] = {-1, 0, 5, 10, 15, 20, 30}; // (-1 off, 0 untimed)
-    static constexpr int kWeekendRows = 2;
+    static constexpr int kWeekendRows = 1;
     std::string weekend_summary() const {
         if (dirt_course(custom_.course)) return "Race only (dirt)";
-        std::string p = custom_.practice_minutes ? "P " + std::to_string(custom_.practice_minutes) + "'" : "";
-        std::string q = !custom_.qualifying ? "" : custom_.qualifying_minutes ? "Q " + std::to_string(custom_.qualifying_minutes) + "'" : "Q";
-        if (p.empty() && q.empty()) return "Race only";
-        return p + (p.empty() || q.empty() ? "" : " + ") + q + " + Race";
+        if (!custom_.qualifying) return "Race only";
+        return (custom_.qualifying_minutes ? "Q " + std::to_string(custom_.qualifying_minutes) + "'" : std::string("Q")) + " + Race";
     }
-    std::string weekend_value(int i) const {
-        if (i == 0) return custom_.practice_minutes ? std::to_string(custom_.practice_minutes) + " minutes" : "Off";
+    std::string weekend_value(int) const {
         if (!custom_.qualifying) return "Off";
         return custom_.qualifying_minutes ? std::to_string(custom_.qualifying_minutes) + " minutes" : "Untimed (GT3's)";
     }
@@ -3002,13 +2999,8 @@ private:
             return;
         }
         const int d = h < 0 ? -1 : 1;
-        if (i == 0) {
-            const int n = int(std::size(kPracticeMinutes));
-            int at = 0;
-            for (int k = 0; k < n; ++k)
-                if (kPracticeMinutes[k] == custom_.practice_minutes) at = k;
-            custom_.practice_minutes = kPracticeMinutes[(at + d + n) % n];
-        } else {
+        (void)i;
+        {
             const int n = int(std::size(kQualifyingMinutes)), cur = custom_.qualifying ? custom_.qualifying_minutes : -1;
             int at = 0;
             for (int k = 0; k < n; ++k)
@@ -3030,11 +3022,11 @@ private:
     }
     void render_weekend(App& app, Ui& ui) {
         const bool dirt = dirt_course(custom_.course);
-        std::vector<SubRow> rows = {{"Practice", dirt ? "Off" : weekend_value(0), dirt}, {"Qualifying", dirt ? "Off" : weekend_value(1), dirt}};
-        const std::string hint = dirt ? "GT3 has no practice on dirt: race only"
-                               : weekend_sel_ == 0 ? "Free laps with the whole field: learn the course and the car; no grid from it"
-                                                   : "Sets the grid by best laps. Untimed: as GT3\xe2\x80\x99s QUALIFY, until you leave it";
-        const UiRect box = render_sub(app, ui, "Weekend", dirt ? "GT3 has no practice on dirt: race only" : "The sessions before the race", rows,
+        std::vector<SubRow> rows = {{"Qualifying", dirt ? "Off" : weekend_value(0), dirt}};
+        const std::string hint = dirt ? "GT3 has no qualifying on dirt: race only"
+                                      : "Sets the grid by best laps. Untimed: as GT3\xe2\x80\x99s QUALIFY, until you leave it";
+        weekend_sel_ = 0;
+        const UiRect box = render_sub(app, ui, "Weekend", dirt ? "GT3 has no qualifying on dirt: race only" : "The session before the race", rows,
                                       weekend_sel_, hint);
         render_weekend_card(ui, box);
     }
@@ -3425,13 +3417,11 @@ private:
         using namespace sport;
         const View& v = sv_;
         const bool dirt = dirt_course(custom_.course);
-        const bool prac = !dirt && custom_.practice_minutes > 0, qual = !dirt && custom_.qualifying;
-        std::string big = dirt ? "Race only (dirt)" : "";
-        if (!dirt) big = std::string(prac ? "Practice \xc2\xb7 " : "") + (qual ? "Qualifying \xc2\xb7 " : "") + "Race";
-        if (!dirt && !prac && !qual) big = "Race only";
-        float y = sub_titles(ui, b, "The weekend, in order", big, dirt ? "GT3 has no practice on dirt." : "", false);
-        // Three arrows: practice, qualifying, the race; a skipped one dim, its name struck out.
-        const float x0 = b.x + 30, w = b.w - 60, ov = 22, aw = (w + 2 * ov) / 3, h = 150, tip = 30;
+        const bool qual = !dirt && custom_.qualifying;
+        std::string big = dirt ? "Race only (dirt)" : qual ? "Qualifying \xc2\xb7 Race" : "Race only";
+        float y = sub_titles(ui, b, "The weekend, in order", big, dirt ? "GT3 has no qualifying on dirt." : "", false);
+        // Two arrows: qualifying, the race; a skipped one dim, its name struck out.
+        const float x0 = b.x + 30, w = b.w - 60, ov = 22, aw = (w + ov) / 2, h = 150, tip = 30;
         auto session = [&](int k, const std::string& cap, const std::string& name, const std::string& line, int kind) { // 0 skipped, 1 on, 2 race
             const float X = x0 + float(k) * (aw - ov), Y = y;
             const float l = X, rgt = X + aw, mid = Y + h / 2, notch = k == 0 ? 0 : tip;
@@ -3454,22 +3444,20 @@ private:
         auto mins = [](int m) { return std::to_string(m) + " min"; };
         int n = 0;
         if (!dirt) {
-            session(0, "SESSION 1", "Practice", prac ? mins(custom_.practice_minutes) + " \xc2\xb7 whole field" : "Skipped", prac ? 1 : 0);
-            session(1, "SESSION 2", "Qualifying",
+            session(0, "SESSION 1", "Qualifying",
                     !qual ? "Skipped" : custom_.qualifying_minutes ? mins(custom_.qualifying_minutes) + " \xc2\xb7 sets the grid" : "Untimed \xc2\xb7 sets the grid",
                     qual ? 1 : 0);
-            n = 2;
+            n = 1;
         }
         session(n, "SESSION " + std::to_string(n + 1), "Race",
                 std::to_string(custom_.laps) + (custom_.laps == 1 ? " lap" : " laps") + (qual ? " \xc2\xb7 grid from qualifying" : " \xc2\xb7 grid from the setup"), 2);
         y += h + 40;
         // How it runs.
         std::vector<std::string> steps;
-        if (prac) steps.push_back("Practice starts when the race loads; leave it from the pause menu at any time.");
-        if (qual) steps.push_back("Then QUALIFY on the race menu: the grid by best laps (once).");
-        if ((prac && custom_.practice_minutes) || (qual && custom_.qualifying_minutes))
+        if (qual) steps.push_back("QUALIFY on the race menu: the grid by best laps (once).");
+        if (qual && custom_.qualifying_minutes)
             steps.push_back("A timed session ends at its flag: finish the lap you are on.");
-        steps.push_back(prac || qual ? "Then START: the race." : "START on the race menu: the race.");
+        steps.push_back(qual ? "Then START: the race." : "START on the race menu: the race.");
         for (size_t k = 0; k < steps.size(); ++k) {
             Style ks;
             ks.em = v.s(26), ks.color = kAmber;
@@ -3752,7 +3740,6 @@ private:
         {
             std::string steps;
             if (!champ_edit_) {
-                if (custom_.practice_minutes && !dirt_course(custom_.course)) steps += "PRACTICE \xc2\xb7 ";
                 if (custom_.qualifying && !dirt_course(custom_.course)) steps += "QUALIFY \xc2\xb7 ";
                 steps += "RACE";
             }
@@ -4253,7 +4240,7 @@ private:
         rq.time_speed = float(race::TimeOfDay::speed_value(custom_.tod_speed));
         rq.tire_wear = dirt_course(custom_.course) ? -1 : custom_.tire_wear ? 1 : 0; // (ours)
         rq.qualifying = custom_.qualifying && !dirt_course(custom_.course);
-        rq.practice_minutes = dirt_course(custom_.course) ? 0 : custom_.practice_minutes; // (Race Edition: the weekend)
+        rq.practice_minutes = 0; // (Race Edition: the weekend's practice session, removed 2026-12-20)
         rq.qualifying_minutes = custom_.qualifying_minutes;
         rq.bop = custom_.bop; // (Race Edition)
         if (multiclass_on()) rq.classes = multiclass_order(app);
@@ -4422,7 +4409,7 @@ private:
             if (s.start && champ_at_ >= 0) start_champ_round(app);
             return;
         }
-        if (has_custom_ && (s.page == "custom" || s.page == "tires" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
+        if (has_custom_ && (s.page == "custom" || s.page == "tires" || s.page == "weekend" || s.page == "classes" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
             run_custom_script(app, s);
             return;
         }

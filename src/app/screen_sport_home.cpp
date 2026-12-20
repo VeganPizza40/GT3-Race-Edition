@@ -1629,11 +1629,11 @@ private:
     void card_race(Ui& ui, float x, float w, float alpha) {
         if (item_ >= int(races_.size())) {
             card(ui, x, w, alpha, "NEW RACE", "Build a race",
-                 {{"Grid", "1 to 32 cars"}, {"Classes", "Up to 4 in one race"}, {"Weekend", "Practice and qualifying"}}, "BUILD A RACE");
+                 {{"Grid", "1 to 32 cars"}, {"Classes", "Up to 4 in one race"}, {"Weekend", "Qualifying"}}, "BUILD A RACE");
             return;
         }
         const RaceRow& rr = races_[size_t(item_)];
-        std::string weekend = rr.practice ? "Practice " + std::to_string(rr.practice) + " min" : "";
+        std::string weekend; // (no practice session: removed 2026-12-20)
         if (rr.qualifying >= 0)
             weekend += (weekend.empty() ? "" : " · ") + (rr.qualifying ? "Qualifying " + std::to_string(rr.qualifying) + " min" : std::string("Qualifying"));
         if (weekend.empty()) weekend = "Race only";

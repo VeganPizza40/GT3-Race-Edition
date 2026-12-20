@@ -14,6 +14,7 @@
 #include "app/screen_race.h"
 #include "app/screen_registry.h"
 #include "app/text_keyboard.h"
+#include "app/sport_look.h"
 #include "app/presence.h"
 #include "app/updates.h"
 
@@ -264,6 +265,7 @@ public:
     }
 
     void update(App& app, double dt) override {
+        frame_dt_ = dt;
         poll_folder_pick(app);
         poll_camera_file(app);
         if (!script_editor_.empty() && app.vfs()) { // (GT3R_CAMERA_EDITOR)
@@ -345,6 +347,10 @@ public:
 
     void render(App& app, Ui& ui) override {
         compute_layout(ui);
+        if (sport_) {
+            render_sport(app, ui);
+            return;
+        }
         const UiRect& S = ui.safe();
         const bool touch = ui.touch();
 
@@ -420,6 +426,7 @@ private:
         float bar_bottom = 20, tab_bottom = 40, desc_y = 318;
         float row_h = 18, heading_h = 18, preview_h = 110;
         float label_x = 24, val_x = 330, val_w = 288, slider_w = 200;
+        UiRect card, info; // the sport look's list card and the panel beside it
         bool short_names = false;
     };
     struct Press {
@@ -434,6 +441,34 @@ private:
         const UiRect& S = ui.safe();
         const bool touch = ui.touch();
         Layout& l = lay_;
+        sport_ = !touch;
+        if (sport_) { // Gran Turismo 3: Sport's look (the mockup approved 2026-12-20), in its 1920x1080 design space
+            float ex = 0, ey = 0;
+            const sport::View v = sport::fit_view(ui, &ex, &ey);
+            sv_ = v;
+            sport::Style ts;
+            ts.em = v.s(24);
+            float tx = 60;
+            l.short_names = false;
+            for (int t = 0; t < kTabCount; ++t) {
+                const float w = sport::text_w(ts, tab_name(t)) / v.k + 40;
+                l.tabs[t] = {v.x(tx), v.y(226), v.s(w), v.s(46)};
+                tx += w + 8;
+            }
+            l.back = {v.x(1920 + ex - 60 - 170), v.y(226), v.s(170), v.s(46)};
+            l.bar_bottom = l.tab_bottom = v.y(280);
+            const float cw = 1060 + ex * 0.6f, top = 296, bottom = 1080 + ey - 70;
+            l.card = {v.x(60), v.y(top), v.s(cw), v.s(bottom - top)};
+            l.info = {v.x(60 + cw + 28), v.y(top), v.s(1920 + ex - 60 - (60 + cw + 28)), v.s(bottom - top)};
+            l.list = {l.card.x, l.card.y + v.s(8), l.card.w, l.card.h - v.s(16)};
+            l.desc_y = ui.height();
+            l.row_h = v.s(46), l.heading_h = v.s(50), l.preview_h = v.s(170);
+            l.label_x = l.card.x + v.s(28);
+            l.val_x = std::floor(l.card.x + l.card.w * 0.55f);
+            l.val_w = l.card.right() - v.s(30) - l.val_x;
+            l.slider_w = l.val_w - v.s(160);
+            return;
+        }
         const float bar_h = touch ? 30.0f : 20.0f;
         l.bar_bottom = S.y + bar_h;
         l.back = {S.x + 6, S.y + (touch ? 3 : 2), std::max(touch ? 72.0f : 64.0f, ui.tab_width(back_label())),
@@ -1694,7 +1729,54 @@ private:
         confirm_.yes = nullptr;
     }
 
+    // The sport look's dialog: the page dimmed, a panel in the middle with `title` and `lines`, its height for `buttons`.
+    // Returns the panel's rectangle (design units).
+    UiRect sport_dialog(Ui& ui, std::string_view title, const std::vector<std::pair<std::string, Color>>& lines, bool buttons) {
+        using namespace sport;
+        const View& v = sv_;
+        ui.fill(0, 0, ui.width(), ui.height(), Color{6, 4, 4, 190});
+        const float W = 1000, H = 250 + float(lines.size()) * 36 + (buttons ? 90 : 0);
+        const float X = std::floor((v.w - W) / 2), Y = std::floor((v.h - H) / 2);
+        ui.fill(v.x(X - 2), v.y(Y - 2), v.s(W + 4), v.s(H + 4), Color{255, 255, 255, 20});
+        ui.fill(v.x(X), v.y(Y), v.s(W), v.s(H), Color{18, 14, 15, 242});
+        Style ts;
+        ts.em = v.s(46), ts.color = kCream;
+        label(ui, v.x(X + 60), v.y(Y + 88), title, ts);
+        const float s = 6 * 0.36f;
+        const float bw = std::min(text_w(ts, title) / v.k * 0.6f, 400.0f);
+        poly(ui.renderer(), {{v.x(X + 52 + s), v.y(Y + 102)}, {v.x(X + 52 + bw + s), v.y(Y + 102)}, {v.x(X + 52 + bw - s), v.y(Y + 108)},
+                             {v.x(X + 52 - s), v.y(Y + 108)}}, kRed);
+        float y = Y + 160;
+        for (const auto& [text, c] : lines) {
+            for (const std::string& line : wrap_face(FontFace::Body, v.s(24), text, v.s(W - 120)))
+                ui.text_face(FontFace::Body, v.s(24), v.x(X + 60), v.y(y), line, c), y += 36;
+        }
+        return {X, Y, W, H};
+    }
+    // A slanted button (design units in `d`), its rectangle in window units back.
+    UiRect sport_button(Ui& ui, UiRect d, std::string_view text, bool focus, bool main) {
+        using namespace sport;
+        const View& v = sv_;
+        const float s = d.h * 0.36f;
+        auto P = [&](float x, float y) { return SDL_FPoint{v.x(x), v.y(y)}; };
+        const Color fill = focus ? kRed : main ? Color{138, 32, 6, 230} : Color{255, 255, 255, 30};
+        poly(ui.renderer(), {P(d.x + s, d.y), P(d.x + d.w + s, d.y), P(d.x + d.w - s, d.y + d.h), P(d.x - s, d.y + d.h)}, fill);
+        Style bs;
+        bs.em = v.s(30), bs.color = focus ? Color{255, 255, 255} : kDim;
+        std::string up(text);
+        for (char& c : up) c = char(std::toupper(u8(c)));
+        label(ui, v.x(d.x + d.w / 2) - text_w(bs, up) / 2, v.y(d.y + d.h / 2 + 11), up, bs);
+        return {v.x(d.x), v.y(d.y), v.s(d.w), v.s(d.h)};
+    }
+
     void draw_confirm(Ui& ui) {
+        if (sport_) {
+            const UiRect d = sport_dialog(ui, "ARE YOU SURE?", {{confirm_.text, sport::kInk}}, true);
+            const float bw = 230, bh = 62, by = d.y + d.h - 104;
+            confirm_.replace_rect = sport_button(ui, {d.x + d.w - 60 - bw, by, bw, bh}, confirm_.yes_label, confirm_.replace, true);
+            confirm_.cancel_rect = sport_button(ui, {d.x + d.w - 60 - bw * 2 - 34, by, bw, bh}, "Cancel", !confirm_.replace, false);
+            return;
+        }
         const bool touch = ui.touch(); // (finger-sized buttons)
         const float w = std::min(440.0f, ui.width() - 24), h = touch ? 92.0f : 78.0f;
         const float x = std::floor((ui.width() - w) / 2), y = std::floor((ui.height() - h) / 2);
@@ -1783,7 +1865,26 @@ private:
         app.save_config();
     }
 
-    void draw_capture(const InputManager& in, Ui& ui) const {
+    void draw_capture(const InputManager& in, Ui& ui) {
+        if (sport_) {
+            const std::string left = "Cancels in " + std::to_string(int(std::ceil(std::max(0.0, capture_.timer)))) + "s (Esc, Back or a click: now)";
+            if (capture_.state == Capture::State::WaitRelease) {
+                sport_dialog(ui, "LET GO", {{"Release all inputs...", sport::kInk}}, false);
+            } else if (capture_.action >= 0) {
+                const std::vector<InputSource>& held = in.chord_so_far();
+                std::string so_far;
+                for (const InputSource& s : held) so_far += (so_far.empty() ? "" : " + ") + in.describe(capture_.player, s);
+                sport_dialog(ui, (capture_.append ? "ADD INPUTS: " : "INPUTS: ") + capture_.what,
+                             {{held.empty() ? "Hold them together, then let go" : so_far + "  (let go to finish)",
+                               held.empty() ? sport::kDim : sport::kAmber},
+                              {left, sport::kFaint}},
+                             false);
+            } else {
+                sport_dialog(ui, (capture_.append ? "ADD INPUT: " : "PRESS INPUT: ") + capture_.what,
+                             {{"Key, button, trigger, stick or wheel axis", sport::kDim}, {left, sport::kFaint}}, false);
+            }
+            return;
+        }
         const float w = 400, h = 70, x = std::floor((ui.width() - w) / 2), y = std::floor((ui.height() - h) / 2);
         ui.fill(x, y, w, h, colors::kPanel);
         ui.frame(x, y, w, h, colors::kAccent);
@@ -2060,6 +2161,11 @@ private:
     // screen at the top, clear of the screen keyboard.
     void draw_naming(Ui& ui) {
         Naming& n = naming_;
+        if (sport_) { // Gran Turismo 3: Sport's name box (the quick race's too)
+            n.keyboard.draw_sport(ui, "CAMERA NAME", "Its name in the camera list", n.text, "OK");
+            n.ok = n.keyboard.done_rect(), n.cancel = n.keyboard.cancel_rect(), n.clear = {}, n.field = {};
+            return;
+        }
         if (n.keyboard.is_open()) {
             n.keyboard.draw(ui, n.text);
             return;
@@ -2747,6 +2853,281 @@ private:
         }
     }
 
+    // Wraps `s` to `w` (window units) in `face` at `em`.
+    static std::vector<std::string> wrap_face(FontFace face, float em, const std::string& s, float w) {
+        std::vector<std::string> out;
+        std::string line, word;
+        auto flush_word = [&] {
+            if (word.empty()) return;
+            const std::string tryl = line.empty() ? word : line + " " + word;
+            if (!line.empty() && ui_font::width(face, em, tryl) > w) out.push_back(line), line = word;
+            else line = tryl;
+            word.clear();
+        };
+        for (char c : s) {
+            if (c == '\n') { flush_word(); out.push_back(line); line.clear(); }
+            else if (c == ' ') flush_word();
+            else word += c;
+        }
+        flush_word();
+        if (!line.empty()) out.push_back(line);
+        return out;
+    }
+
+    void render_sport(App& app, Ui& ui) {
+        using namespace sport;
+        g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+        const View& v = sv_;
+        SDL_Renderer* rr = ui.renderer();
+        if (!draw_backdrop(app, ui, frame_dt_, 4)) // (no home menu behind: a dark backdrop of its own)
+            quad(rr, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
+        ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 70});
+        sport::heading(ui, v, camera_page_ ? "CAMERA" : "SETTINGS", to_game_ ? "Back to the game with Triangle" : "", 1);
+
+        // The sections: a slanted red marker on the open one.
+        auto skew = [&](float x, float y, float w, float h, Color c) { // a slanted bar, window units
+            const float s = h * 0.36f;
+            poly(rr, {{x + s, y}, {x + w + s, y}, {x + w - s, y + h}, {x - s, y + h}}, c);
+        };
+        for (int t = 0; t < kTabCount; ++t) {
+            const UiRect& r = lay_.tabs[t];
+            const bool on = t == tab_;
+            if (on) skew(r.x, r.y, r.w, r.h, focus_tabs_ ? kRedHi : kRed);
+            Style ts;
+            ts.em = v.s(24), ts.color = on ? Color{255, 255, 255} : Color{150, 146, 142}, ts.shadow = on;
+            label(ui, r.x + (r.w - text_w(ts, tab_name(t))) / 2, r.y + v.s(32), tab_name(t), ts);
+        }
+        { // Back (a click), with the section keys' hint left of it
+            const UiRect& b = lay_.back;
+            const bool hot = press_.back && gesture_.active();
+            skew(b.x, b.y, b.w, b.h, Color{255, 255, 255, u8(hot ? 60 : 26)});
+            Style bs;
+            bs.em = v.s(22), bs.color = kInk, bs.shadow = false;
+            const std::string s = camera_page_ ? "\xe2\x80\xb9 Cameras" : "\xe2\x80\xb9 Back";
+            label(ui, b.x + (b.w - text_w(bs, s)) / 2, b.y + v.s(31), s, bs);
+            const std::string hint = Ui::prompts_keyboard() ? "{L1|Tab} Section" : "{L1} {R1} Section";
+            const float hw = ui_font::width(FontFace::Wide, v.s(15), hint);
+            ui.text_face(FontFace::Wide, v.s(15), b.x - v.s(24) - hw, b.y + v.s(29), hint, kFaint);
+        }
+
+        // The rows, in their card (scrolled).
+        const UiRect& C = lay_.card;
+        ui.fill(C.x - 1, C.y - 1, C.w + 2, C.h + 2, Color{255, 255, 255, 14});
+        ui.fill(C.x, C.y, C.w, C.h, Color{18, 14, 15, 205});
+        const int n = int(rows_.size());
+        const UiRect& L = lay_.list;
+        const float content = n ? row_top(n) : 0;
+        if (follow_sel_ && sel_ >= 0 && sel_ < n && !focus_tabs_) {
+            float top = row_top(sel_), bot = top + row_h(sel_);
+            if (sel_ > 0 && rows_[sel_ - 1].kind == Row::Kind::Heading) top = row_top(sel_ - 1);
+            if (top < scroll_) scroll_ = top;
+            if (bot > scroll_ + L.h) scroll_ = bot - L.h;
+        }
+        scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, content - L.h));
+        if (focus_tabs_) scroll_ = 0;
+        SDL_Rect clip{int(L.x - v.s(12)), int(L.y), int(std::ceil(L.w + v.s(12))), int(L.h)};
+        SDL_SetRenderClipRect(rr, &clip);
+        for (int i = 0; i < n; ++i) {
+            const float y = L.y + row_top(i) - scroll_;
+            if (y + row_h(i) < L.y || y > L.bottom()) continue;
+            draw_row_sport(app, ui, rows_[i], y, row_h(i), i == sel_ && !focus_tabs_, i == press_.row && gesture_.active());
+        }
+        SDL_SetRenderClipRect(rr, nullptr);
+        if (content > L.h) { // a thin scroll bar inside the card's right edge
+            const float th = std::max(v.s(40), L.h * L.h / content), ty = L.y + (L.h - th) * scroll_ / (content - L.h);
+            ui.fill(C.right() - v.s(8), L.y, v.s(3), L.h, Color{255, 255, 255, 16});
+            ui.fill(C.right() - v.s(8), ty, v.s(3), th, with_alpha(kRed, 0.8f));
+        }
+
+        // What the chosen setting does, beside the list.
+        const UiRect& I = lay_.info;
+        ui.fill(I.x - 1, I.y - 1, I.w + 2, I.h + 2, Color{255, 255, 255, 14});
+        ui.fill(I.x, I.y, I.w, I.h, Color{18, 14, 15, 205});
+        const Row* cur = !focus_tabs_ && sel_ >= 0 && sel_ < n ? &rows_[sel_] : nullptr;
+        std::string title = focus_tabs_ ? tab_name(tab_) : cur ? cur->label : tab_name(tab_);
+        std::string desc = note_left_ > 0 ? note_
+                         : focus_tabs_    ? "{Left/Right} Switch section    {Down} Its settings"
+                         : cur            ? cur->desc
+                                          : "";
+        const float ix = I.x + v.s(36), iw = I.w - v.s(72);
+        Style hs;
+        hs.em = v.s(38), hs.color = kCream;
+        float y = I.y + v.s(70);
+        for (const std::string& line : wrap_face(FontFace::Heavy, hs.em, title, iw)) label(ui, ix, y, line, hs), y += v.s(44);
+        skew(ix, y - v.s(28), v.s(170), v.s(6), kRed);
+        y += v.s(24);
+        for (const std::string& line : wrap_face(FontFace::Body, v.s(22), desc, iw)) {
+            if (y > I.bottom() - v.s(150)) break;
+            ui.text_face(FontFace::Body, v.s(22), ix, y, line, kDim), y += v.s(33);
+        }
+        if (cur && note_left_ <= 0) { // its value now, as the list's choice is shown
+            y += v.s(20);
+            auto opt = [&](const std::string& s, bool on) {
+                if (on) {
+                    ui.fill(ix, y, iw, v.s(46), Color{220, 58, 18, 32});
+                    ui.fill(ix, y, v.s(5), v.s(46), kRed);
+                }
+                ui.text_face(FontFace::Body, v.s(22), ix + v.s(22), y + v.s(31), s, on ? Color{255, 255, 255} : kFaint);
+                y += v.s(52);
+            };
+            switch (cur->kind) {
+            case Row::Kind::Toggle: opt("On", cur->on), opt("Off", !cur->on); break;
+            case Row::Kind::Choice:
+            case Row::Kind::Slider:
+                if (!cur->value.empty()) opt(cur->value, true);
+                break;
+            default: break;
+            }
+            if (cur->restart) ui.text_face(FontFace::Wide, v.s(15), ix, y + v.s(20), "TAKES EFFECT AFTER A RESTART", kAmber);
+        }
+
+        // The keys.
+        std::string keys = footer_hint();
+        for (size_t at; (at = keys.find("}: ")) != std::string::npos;) keys.replace(at, 3, "} ");
+        ui.text_face(FontFace::Wide, v.s(16), v.x(60), ui.height() - v.s(26), keys, Color{214, 210, 206});
+        if (capture_.state != Capture::State::Idle) draw_capture(app.input(), ui);
+        if (confirm_.active) draw_confirm(ui);
+        if (naming_.active) draw_naming(ui);
+    }
+
+    void draw_row_sport(App& app, Ui& ui, const Row& r, float y, float h, bool selected, bool pressed) {
+        using namespace sport;
+        const View& v = sv_;
+        SDL_Renderer* rr = ui.renderer();
+        const UiRect& C = lay_.card;
+        const float cy = y + h / 2, base = cy + v.s(8);
+        const float x0 = C.x, x1 = C.right() - v.s(14);
+        auto skew = [&](float x, float yy, float w, float hh, Color c) {
+            const float s = hh * 0.36f;
+            poly(rr, {{x + s, yy}, {x + w + s, yy}, {x + w - s, yy + hh}, {x - s, yy + hh}}, c);
+        };
+        if (r.kind == Row::Kind::Heading) {
+            std::string up = r.label;
+            for (char& c : up) c = char(std::toupper(u8(c)));
+            ui.text_face(FontFace::Wide, v.s(15), lay_.label_x, y + h - v.s(12), up, kFaint);
+            if (r.columns) {
+                ui.text_face(FontFace::Wide, v.s(15), lay_.val_x, y + h - v.s(12), "CONTROLLER", kFaint);
+                ui.text_face(FontFace::Wide, v.s(15), key_column_x() + v.s(14), y + h - v.s(12), "KEYBOARD", kFaint);
+            }
+            return;
+        }
+        if (r.kind == Row::Kind::Preview) {
+            ui.text_face(FontFace::Body, v.s(20), lay_.label_x, y + v.s(30), r.label, kDim);
+            const float px = lay_.val_x - v.s(80);
+            float ly = y + v.s(60);
+            for (const std::string& line :
+                 wrap_face(FontFace::Body, v.s(18), "Driving layout with these settings and your custom layout.", px - lay_.label_x - v.s(20)))
+                ui.text_face(FontFace::Body, v.s(18), lay_.label_x, ly, line, kFaint), ly += v.s(26);
+            const bool inside = y >= lay_.list.y - 0.5f && y + h <= lay_.list.bottom() + 0.5f;
+            app.touch().draw_preview(ui, {px, y + v.s(8), x1 - px, h - v.s(16)}, inside);
+            return;
+        }
+        ui.fill(x0 + v.s(14), y + h - 1, x1 - x0 - v.s(14), 1, Color{255, 255, 255, 15});
+        if (pressed) ui.fill(x0, y, C.w, h, Color{255, 255, 255, 22});
+        if (selected) {
+            ui.fill(x0, y, C.w, h, Color{220, 58, 18, 22});
+            skew(x0 - v.s(4), y + v.s(4), v.s(7), h - v.s(8), kRed);
+        }
+        const bool grey = !r.enabled || r.dim;
+        const Color dis{110, 106, 102};
+        Style ls;
+        ls.em = v.s(23), ls.shadow = false;
+        ls.color = r.kind == Row::Kind::Info ? kDim : grey ? dis : selected ? Color{255, 255, 255} : kInk;
+        const float meter_w = r.kind == Row::Kind::Binding ? v.s(90) : 0;
+        std::string lbl = r.label;
+        const float room = lay_.val_x - lay_.label_x - v.s(20) - meter_w;
+        while (lbl.size() > 1 && text_w(ls, lbl) > room) lbl.pop_back();
+        if (lbl.size() < r.label.size()) lbl += "...";
+        label(ui, lay_.label_x, base, lbl, ls);
+        if (r.restart && lay_.label_x + text_w(ls, lbl) + v.s(110) < lay_.val_x)
+            ui.text_face(FontFace::Wide, v.s(13), lay_.label_x + text_w(ls, lbl) + v.s(16), base - v.s(2), "RESTART", kAmber);
+
+        const float vx = lay_.val_x, vw = lay_.val_w;
+        const Color val = grey ? dis : selected ? kAmber : Color{238, 238, 238};
+        auto fit = [&](std::string s, float w, float em) {
+            if (ui_font::width(FontFace::Body, em, s) <= w) return s;
+            while (s.size() > 1 && ui_font::width(FontFace::Body, em, s + "...") > w) s.pop_back();
+            return s + "...";
+        };
+        const float vem = v.s(21);
+        switch (r.kind) {
+        case Row::Kind::Toggle: {
+            const float sw = v.s(58), sh = v.s(28), sx = vx + (vw - sw) / 2, sy = cy - sh / 2;
+            const Color track = r.on ? (grey ? Color{120, 50, 30} : kRed) : Color{58, 53, 51};
+            ui.fill_round(sx, sy, sw, sh, sh / 2, track);
+            if (selected) ui.frame_round(sx - 2, sy - 2, sw + 4, sh + 4, sh / 2 + 2, 1, kAmber);
+            ui.fill_circle(r.on ? sx + sw - sh / 2 : sx + sh / 2, cy, sh / 2 - v.s(5), r.on ? Color{255, 255, 255} : Color{141, 137, 133});
+            break;
+        }
+        case Row::Kind::Choice: {
+            const std::string s = fit(r.value, vw - v.s(70), vem);
+            const float w = ui_font::width(FontFace::Body, vem, s);
+            ui.text_face(FontFace::Body, vem, vx + (vw - w) / 2, base, s, val);
+            if (selected && !grey) {
+                ui.text_face(FontFace::Heavy, v.s(26), vx, base, "\xe2\x80\xb9", kRed);
+                const float aw = ui_font::width(FontFace::Heavy, v.s(26), "\xe2\x80\xba");
+                ui.text_face(FontFace::Heavy, v.s(26), vx + vw - aw, base, "\xe2\x80\xba", kRed);
+            }
+            break;
+        }
+        case Row::Kind::Slider: {
+            const float sh = v.s(6), sw = lay_.slider_w, f = std::clamp(r.frac, 0.0f, 1.0f);
+            ui.fill(vx, cy - sh / 2, sw, sh, Color{58, 53, 51});
+            ui.fill(vx, cy - sh / 2, sw * f, sh, grey ? Color{120, 50, 30} : kRed);
+            const float kx = vx + sw * f;
+            skew(kx - v.s(5), cy - v.s(13), v.s(10), v.s(26), selected ? kAmber : grey ? dis : kInk);
+            const float w = ui_font::width(FontFace::Body, vem, r.value);
+            ui.text_face(FontFace::Body, vem, vx + vw - w, base, r.value, val);
+            break;
+        }
+        case Row::Kind::Action:
+            if (r.field) { // a text box with its text, and what a click does
+                const float bh = h - v.s(10), by = cy - bh / 2;
+                ui.fill(vx, by, vw, bh, Color{255, 255, 255, 13});
+                ui.fill(vx, by + bh - v.s(3), vw, v.s(3), selected ? kRed : Color{255, 255, 255, 40});
+                const float ew = ui_font::width(FontFace::Wide, v.s(14), "RENAME");
+                ui.text_face(FontFace::Body, vem, vx + v.s(12), base, fit(r.value, vw - ew - v.s(40), vem), kInk);
+                ui.text_face(FontFace::Wide, v.s(14), vx + vw - v.s(10) - ew, base - v.s(2), "RENAME", selected ? kAmber : kFaint);
+                break;
+            }
+            ui.text_face(FontFace::Body, vem, vx, base, fit(r.value, vw - v.s(30), vem), r.enabled ? (selected ? kAmber : kDim) : kRedHi);
+            if (r.enabled && !r.dim) {
+                const float aw = ui_font::width(FontFace::Heavy, v.s(26), "\xe2\x80\xba");
+                ui.text_face(FontFace::Heavy, v.s(26), vx + vw - aw, base, "\xe2\x80\xba", selected ? kRed : kFaint);
+            }
+            break;
+        case Row::Kind::Info: {
+            const std::string s = fit(r.value, vw, vem);
+            ui.text_face(FontFace::Body, vem, vx + (vw - ui_font::width(FontFace::Body, vem, s)) / 2, base, s, kInk);
+            break;
+        }
+        case Row::Kind::Binding: {
+            const InputManager& in = app.input();
+            const PadState& pad = r.race ? in.race_pad(r.player) : in.pad(r.player);
+            const float mx = vx - meter_w, mw = v.s(66), mh = v.s(8), my = cy - mh / 2;
+            ui.fill(mx, my, mw, mh, Color{58, 53, 51});
+            if (r.action >= 0) {
+                if (in.action_held(r.player, PadAction(r.action))) ui.fill(mx, my, mw, mh, kAmber);
+            } else if (r.target.kind == PadTarget::Kind::Button) {
+                ui.fill(mx, my, mw * pad.press(r.target.button) / 255.0f, mh, pad.down(r.target.button) ? kAmber : kFaint);
+            } else {
+                const float a = std::clamp(pad.axis_f(r.target.axis), -1.0f, 1.0f), c = mx + mw / 2, w = mw / 2 * a;
+                ui.fill(w >= 0 ? c : c + w, my, std::fabs(w), mh, kRed);
+            }
+            const float kx = key_column_x();
+            auto column = [&](float x, float w, const std::string& text, bool active) {
+                const Color c = text.empty() ? kFaint : !r.enabled ? dis : selected && active ? kAmber : Color{238, 238, 238};
+                ui.text_face(FontFace::Body, v.s(19), x, base, fit(text.empty() ? "-" : text, w, v.s(19)), c);
+            };
+            column(vx, kx - vx - v.s(12), r.value, column_ == 0);
+            ui.fill(kx, y + v.s(10), 1, h - v.s(20), Color{255, 255, 255, 30});
+            column(kx + v.s(14), vx + vw - kx - v.s(14), r.keys, column_ == 1);
+            break;
+        }
+        default: break;
+        }
+    }
+
     void draw_row(App& app, Ui& ui, const Row& r, float y, float h, bool selected, bool pressed) {
         const UiRect& S = ui.safe();
         const bool touch = ui.touch();
@@ -2857,6 +3238,9 @@ private:
     }
 
     std::vector<Row> rows_;
+    bool sport_ = false; // drawn in Gran Turismo 3: Sport's look (not on a touch screen)
+    sport::View sv_;
+    double frame_dt_ = 0;
     int tab_ = 0;
     bool to_game_ = false;
     int focus_ = 0;        // make_settings_screen's focus, until the first build shows it

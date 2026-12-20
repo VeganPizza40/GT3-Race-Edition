@@ -138,6 +138,7 @@ struct Script {
     std::string event, car, page, course, race, save;
     int paint = -1, mt = -1, level = -1, laps = -1, place = -1, catchup = -1, order = -1, wear = -1, ctire = -1, wmode = -1, qualify = -1;
     int ocars = -1; // (ours) Opponents vehicle: 0 any, 1 same class, 2 same model
+    int naming = 0; // (tests) open the name box; 2 on the game's keys
     std::string classes;
     std::string champ; // (Race Edition: a championship by name or section; with start, its next round)
     std::vector<int> plan; // plan=<start>.<stop1>.<stop2>.<stop3> (tests): the player's tire plan
@@ -198,6 +199,7 @@ Script read_script(const char* text = nullptr) {
         else if (k == "race") s.race = v;
         else if (k == "champ") s.champ = v;
         else if (k == "save") s.save = v;
+        else if (k == "naming") s.naming = std::atoi(v.c_str());
         else if (k == "grid") {
             for (size_t at = 0; at <= v.size() && int(s.grid.size()) < OpponentGrid::kMaxCars;) {
                 size_t slash = std::min(v.find('/', at), v.size());
@@ -288,6 +290,10 @@ public:
     }
 
     void on_event(App& app, const SDL_Event& e) override {
+        // Which the player last used, a controller or the keyboard and mouse: a name is typed on the game's keys after a
+        // controller's press (a pad has no letters).
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) via_pad_ = true;
+        else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) via_pad_ = false;
         if (naming_) {
             name_event(app, e);
             return;
@@ -1494,7 +1500,7 @@ private:
         picker_sound(app, "ok");
         naming_ = true;
         name_text_ = race_name();
-        const bool ours = use_game_keyboard(app);
+        const bool ours = use_game_keyboard(app, via_pad_);
         start_text_input(app.window(), ours);
         if (ours) name_keyboard_.open("Save race as", "Save", false);
     }
@@ -1517,8 +1523,9 @@ private:
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.key != SDLK_UP && e.key.key != SDLK_DOWN && e.key.key != SDLK_LEFT &&
                 e.key.key != SDLK_RIGHT)
                 app.menu().suppress();
-        } else if (pointer_down(e, x, y)) { // (a click elsewhere finishes it)
-            end_naming(app, true);
+        } else if (pointer_down(e, x, y)) { // (the box's buttons; a click elsewhere finishes it)
+            const TextKeyboard::Result b = name_keyboard_.button_at(x, y);
+            end_naming(app, b != TextKeyboard::Result::Cancel);
             return;
         }
         if (const TextKeyboard::Result r = text_field_event(e, name_text_, !keyboard); r != TextKeyboard::Result::None)
@@ -1526,16 +1533,9 @@ private:
     }
 
     void render_naming(Ui& ui) {
-        if (name_keyboard_.is_open()) {
-            name_keyboard_.draw(ui, name_text_);
-            return;
-        }
-        const float x = 120, y = 70, w = 400, h = 52; // (above a phone's keyboard)
-        ui.fill_round(x - 2, y - 2, w + 4, h + 4, 6, colors::kOutline);
-        ui.fill_round(x, y, w, h, 5, colors::kPanel);
-        ui.text(x + 12, y + 10, "Save race as", colors::kAccent);
-        ui.text(x + 12, y + 30, Ui::elide(name_text_ + "_", w - 24), colors::kText);
-        ui.footer("Type a name, Enter to save, Esc to cancel (pad: up/down letter, right add, left delete, A save)");
+        // (Gran Turismo 3: Sport's name box)
+        name_keyboard_.draw_sport(ui, "SAVE RACE",
+                                  "Its name in the Custom Race list", name_text_, "Save");
     }
 
     // A custom race on the list's panel: the course's still, then the facts.
@@ -4480,6 +4480,7 @@ private:
             apply_opponent_cars(app);
         }
         if (!s.save.empty()) save_race(app, s.save);
+        if (s.naming) via_pad_ = s.naming == 2, begin_naming(app); // (tests: the name box; 2 with the game's keys, as a pad's)
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
         if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
         if (s.page == "weekend") page_ = Page::Weekend, weekend_sel_ = 0; // (tests: the Weekend page)
@@ -4565,6 +4566,7 @@ private:
     std::string saved_section_, saved_name_; // the saved race on the page ("" = none)
     bool delete_armed_ = false;
     bool naming_ = false;                    // typing a saved race's name
+    bool via_pad_ = false;                   // the last input was a controller's (the name typed on the game's keys)
     std::string name_text_;
     TextKeyboard name_keyboard_;             // in a headset, on a phone or tablet
     PointerInput name_pointer_;

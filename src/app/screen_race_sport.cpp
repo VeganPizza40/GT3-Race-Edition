@@ -75,6 +75,15 @@ bool RaceScreen::sport_menus() const {
     return field_ && !two_player_ && license_event_.empty() && !concept_menus() && !online_;
 }
 
+bool RaceScreen::sport_pause() const {
+    return !two_player_ && license_event_.empty() && !concept_menus() && !online_;
+}
+
+std::string RaceScreen::session_name() const {
+    if (!free_run_ || replaying_) return "";
+    return session_ == Session::Qualifying ? "Qualifying" : session_ == Session::Practice ? "Practice" : "Free run";
+}
+
 float RaceScreen::sport_dt() {
     const u64 now = SDL_GetTicksNS();
     const float dt = sport_ticks_ ? float(double(now - sport_ticks_) * 1e-9) : 0.0f;
@@ -493,6 +502,53 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         if (d.position > 0) sub += (sub.empty() ? "" : " \xc2\xb7 ") + std::to_string(d.position) + (d.position == 1 ? "st" : d.position == 2 ? "nd" : d.position == 3 ? "rd" : "th");
     }
     if (online_) sub = "The race goes on";
+    // A solo run (no race field): a time trial, practice, qualifying; its times under the list.
+    std::vector<std::pair<std::string, std::string>> stats;
+    if (!field_ && !replaying_ && !online_) {
+        const HudData d = const_cast<RaceScreen*>(this)->hud_data(0);
+        auto t = [](double s) {
+            if (s <= 0) return std::string("--'--.---");
+            const long long ms = std::llround(s * 1000);
+            char b[32];
+            std::snprintf(b, sizeof b, "%lld'%02lld.%03lld", ms / 60000, ms / 1000 % 60, ms % 1000);
+            return std::string(b);
+        };
+        const std::string session = session_name();
+        if (!session.empty()) {
+            sub = session;
+            if (session_limit_s_ > 0) {
+                const int left = std::max(0, int(session_limit_s_ - race_time_));
+                char b[32];
+                std::snprintf(b, sizeof b, " \xc2\xb7 %d:%02d left", left / 60, left % 60);
+                sub += b;
+            }
+        } else {
+            sub = "Time trial";
+            if (d.lap > 0) sub += " \xc2\xb7 Lap " + std::to_string(d.lap);
+        }
+        stats.push_back({session.empty() ? "Best lap" : "Your best", t(d.best_lap)});
+        stats.push_back({"Last lap", t(d.last_lap)});
+        // Qualifying: where its best lap puts the player on the grid so far, and the pole.
+        if (session_ == Session::Qualifying && solo_field_) {
+            const ExactBestLaps b = exact_best_laps(*solo_field_);
+            if (!b.car.empty()) {
+                size_t pole = 0;
+                for (size_t k = 1; k < b.car.size(); ++k) if (b.car[k] < b.car[pole]) pole = k;
+                if (b.car[0] != race::kPracticeNoTime) {
+                    int place = 1;
+                    for (size_t k = 1; k < b.car.size(); ++k) place += b.car[k] < b.car[0];
+                    stats.push_back({"Grid place", std::to_string(place) + (place == 1 ? "st" : place == 2 ? "nd" : place == 3 ? "rd" : "th") +
+                                                       " of " + std::to_string(b.car.size())});
+                }
+                if (b.car[pole] != race::kPracticeNoTime) {
+                    const std::string who = pole == 0 ? "You" : car_display_name(solo_field_->opponent_label(int(pole) - 1));
+                    stats.push_back({"Pole", t(double(b.car[pole]) / 1000.0) + " \xc2\xb7 " + who});
+                }
+            }
+        } else if (session.empty()) {
+            stats.push_back({"Laps", std::to_string(std::max(d.laps_recorded, 0))});
+        }
+    }
     heading(ui, v, title, sub, 1, kRed, Color{255, 225, 210}, 120);
     const std::vector<std::string> items = pause_items();
     const int n = int(items.size());
@@ -508,16 +564,36 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         std::string name = items[size_t(i)], value;
         if (name == "Camera") value = camera_.view_name();
         if (name == "Gearbox") value = controls_.config().automatic ? "AT" : "MT";
+        const bool off = name == "Try again" && retry_locked_; // (greyed after a record, as GT3's RETRY)
         Style ns;
         ns.em = v.s(28), ns.scale = on ? 1.08f : 1;
-        ns.color = on ? Color{255, 255, 255} : kCream;
+        ns.color = off ? kFaint : on ? Color{255, 255, 255} : kCream;
         label(ui, X + v.s(22), Y + v.s(38), name, ns);
         if (!value.empty()) text_right(ui, FontFace::Body, v.s(20), X + Wd - v.s(28), Y + v.s(36), value, on ? Color{255, 255, 255} : kInk);
         sport_rows_.push_back({X, Y, Wd, Hd});
     }
     const char* resume = replaying_ ? "{Circle} Resume" : "{Triangle} Resume";
     ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054), std::string("{Cross} Choose    ") + resume, Color{214, 210, 206});
-    draw_song(ui, true, v.y(top + kRow * float(n)) + v.s(30));
+    float below = top + kRow * float(n) + 30;
+    if (!stats.empty()) {
+        const float sx = X0 + 22, sw = W0 - 50, kStat = 40;
+        for (size_t i = 0; i < stats.size(); ++i) {
+            const float y = below + float(i) * kStat;
+            ui.fill(v.x(sx), v.y(y + kStat - 1), v.s(sw), v.s(1), kLine);
+            ui.text_face(FontFace::Body, v.s(20), v.x(sx), v.y(y + 28), stats[i].first, kDim);
+            const bool first = i == 0;
+            if (first) {
+                Style st;
+                st.em = v.s(26), st.color = kAmber;
+                const float w = text_w(st, stats[i].second);
+                label(ui, v.x(sx + sw) - w, v.y(y + 30), stats[i].second, st);
+            } else {
+                text_right(ui, FontFace::Body, v.s(20), v.x(sx + sw), v.y(y + 28), stats[i].second, kInk);
+            }
+        }
+        below += kStat * float(stats.size()) + 20;
+    }
+    draw_song(ui, true, v.y(below));
     if (replaying_) draw_sport_replay_bar(ui);
 }
 

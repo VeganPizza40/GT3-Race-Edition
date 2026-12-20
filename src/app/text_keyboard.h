@@ -43,6 +43,14 @@ public:
     Result update(const MenuInput& m, const std::vector<PointerInput::Action>& pointer, std::string& text);
     // Over the page, with its footer.
     void draw(Ui& ui, const std::string& text);
+    // Gran Turismo 3: Sport's name box (the mockup approved 2026-12-20): a panel in the middle over the dimmed page, `title`
+    // and `sub` above the text, the keys under it while the keyboard is open (a pad's, a touch screen's), else the done and
+    // cancel buttons alone (a real keyboard types). Works closed too: `done` names the finishing button then.
+    void draw_sport(Ui& ui, std::string_view title, std::string_view sub, const std::string& text, std::string_view done);
+    // Closed: the box's buttons under a click (draw_sport's): Done, Cancel or None.
+    Result button_at(float x, float y) const;
+    const UiRect& done_rect() const { return done_r_; }
+    const UiRect& cancel_rect() const { return cancel_r_; }
     // A key at (x, y) (Screen::clickable).
     bool clickable(float x, float y) const;
 
@@ -65,6 +73,7 @@ private:
     std::string title_, done_;
     std::vector<Cap> caps_;
     int focus_ = 0;
+    UiRect done_r_{}, cancel_r_{}; // draw_sport's buttons (closed: a real keyboard's)
 };
 
 // A text field typed without the keyboard above, from what a screen's on_event gets: a real keyboard and the system's screen

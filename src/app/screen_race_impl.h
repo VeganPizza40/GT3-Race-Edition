@@ -832,6 +832,11 @@ private:
     bool player_asm() const { return !aids_options_apply_ || asm_on_; }
     bool player_tcs() const { return !aids_options_apply_ || tcs_on_; }
     bool sport_menus() const;
+    // The pause list in the new look: every run sport_menus covers, and the solo runs too (time trials, practice and
+    // qualifying: no race field), so GT3's CONTINUE / EXIT window never shows.
+    bool sport_pause() const;
+    // A free run's session as its pause list names it: "Practice", "Qualifying", "Free run" ("" not a free run).
+    std::string session_name() const;
     float sport_dt();
     void sport_cursor(Ui& ui, const sport::View& v, int key, float x, float y, float w, float h, bool yellow);
     std::string sport_course() const;

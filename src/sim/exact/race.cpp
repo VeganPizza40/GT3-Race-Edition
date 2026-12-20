@@ -292,6 +292,7 @@ RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     e.grid_slot = 0;
     e.stop_tires = {};
     e.best_lap = 0;
+    e.stay_out_lap = 1; // (practice never pits: it stays out on worn tyres, whatever the race's length makes the lap)
     ps.entries = {e};
     ps.kind = Conductor::SinglePlayer;
     ps.session = {};

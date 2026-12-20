@@ -90,7 +90,8 @@ Flags: 0x01 marks the pit lane. The game counts the wheels on it. 0x02 marks a
 wet surface, found on route5 and r_route5 (not the `_dry` files) and the wet
 circle tests. 0x08 marks tunnels or covered sections and 0x10 marks stripes
 across the road and some zones (both are hypotheses). 0x04 appears only on 80
-triangles of L_testcourse1.
+triangles of L_testcourse1. Ours: 0x40 marks paved run-off past the track's edges on a mod
+course (none on the disc); only the Pace AI's racing line reads it, keeping off it (PACE_AI.md).
 
 ## Off the road mesh
 

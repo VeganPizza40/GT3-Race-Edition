@@ -19,7 +19,8 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 - **Racing line** (step 3). The main AI line (game line 6) sampled every metre of race distance, resampled every 2 m of its
   own length and smoothed (a jump in the line's race distances would read as a hairpin): the reference. At every point the
   road is probed sideways in 0.25 m steps with the course's own ground query (EE arithmetic) as far as it stays drivable
-  (tarmac, kerb, paved: materials 0, 1, 7, 8, 9; not the pit lane; within 2.5 m of the height, so no bridge or road below),
+  (tarmac, kerb, paved: materials 0, 1, 7, 8, 9; not the pit lane; not a triangle flagged 0x40, paved run-off past the
+  track's edges, which a mod course's converter may mark; within 2.5 m of the height, so no bridge or road below),
   and the walls within 4 m of that height that run along the road are found. The car's centre may go to 1.1 m from a
   tarmac edge, 1.65 m from a kerb's outer edge (kerbs cost grip: Midfield lost 2 s using them), 2.3 m from a wall; a
   point narrower than that (a pit lane's split) is left free. Within that corridor the least curving line (sum of squared
@@ -81,6 +82,13 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
 - EE arithmetic throughout (ee::F): the same on every host, so replays and online races' CPU cars agree.
 
 ## Results (2026-12-19, ai-bench)
+
+Run-off (2026-12-20, the user racing a mod course whose run-off is tarmac and whose walls do not collide): the line took
+the paved run-off as road (7 m past the track's edge out of a hairpin, the inside of a chicane cut across its painted
+kerbs). The probe now stops at road triangles flagged 0x40 (`kRunOffFlag`); the course's converter marks tarmac more than
+0.3 m and kerbs more than 1 m past its own track edges. 24 cars, 5 laps: time with the car's centre over 1 m past the edge
+9 s -> 0 a car-lap, no walls, car contacts 2.3 -> 1.8, passes 258 -> 164 (less room), the best lap 0.7 s slower. Courses
+without the flag are unchanged (the disc's have none).
 
 More aggressive (after the user's races, 2026-12-19): 24 mixed GT500 cars, all Professional, grid as listed, 9 courses
 (f24.sh): passes 246 -> 425, walls 0.06 -> 0.09, car contacts 2.4 -> 4.3 (GT3's driver 39.8). Mixed levels 64 -> 164

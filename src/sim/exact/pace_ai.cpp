@@ -65,16 +65,25 @@ void resample(std::vector<F>& xs, std::vector<F>& ys) {
     xs = std::move(ox), ys = std::move(oy);
 }
 
-// Whether the road under course point (x, -y) is drivable for the racing line: tarmac, kerb or paved (materials 0, 1, 7,
-// 8, 9), not the pit lane, within 2.5 m of height `h` (a bridge above or a road below is not); `seg` the query's segment
-// hint, updated. Sets h to the height found.
+// Ours: a road triangle's flag for paved run-off outside the track's edges (a mod course's: Spa's converter marks its
+// tarmac run-off with it). It stays drivable at tarmac grip; only the racing line keeps off it. Nothing else reads the bit.
+constexpr u8 kRunOffFlag = 0x40;
+
+// Whether a triangle counts as the racing line's road: tarmac, kerb or paved (materials 0, 1, 7, 8, 9), not the pit lane
+// and not marked run-off.
+bool line_road(u8 mat, u8 flags) {
+    return (mat == 0 || mat == 1 || mat == 7 || mat == 8 || mat == 9) && !(flags & (1 | kRunOffFlag));
+}
+
+// Whether the road under course point (x, -y) is drivable for the racing line (line_road) within 2.5 m of height `h`
+// (a bridge above or a road below is not); `seg` the query's segment hint, updated. Sets h to the height found.
 bool drivable(const CourseQuery& road, F x, F y, s32& seg, F& h, u8* material = nullptr) {
     Ground g;
     g.x = x, g.z = -y, g.h = h, g.seg = seg;
     road.ground(g);
     if (g.miss || g.seg < 0) return false;
     const u8 mat = g.material;
-    if (!(mat == 0 || mat == 1 || mat == 7 || mat == 8 || mat == 9) || (g.flags & 1)) return false;
+    if (!line_road(mat, g.flags)) return false;
     if (F(2.5f) < ee::abs(g.height - h)) return false;
     seg = g.seg, h = g.height;
     if (material) *material = mat;
@@ -110,8 +119,7 @@ void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const CourseQu
             road.ground(g);
             if (!g.miss && 0 <= g.seg) {
                 seg = g.seg, h = g.height, have_h = true;
-                const u8 mat = g.material;
-                on = (mat == 0 || mat == 1 || mat == 7 || mat == 8 || mat == 9) && !(g.flags & 1);
+                on = line_road(g.material, g.flags);
             }
         }
         if (!have_h) { lo[i] = hi[i] = kZero; continue; }

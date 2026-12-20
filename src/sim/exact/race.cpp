@@ -290,6 +290,16 @@ bool same_car(const StartEntry& a, const StartEntry& b) {
 // until two laps in a row go clean (at most 16 laps).
 // Practice's own race: entry i alone, on the race's course and rules. What the race is for (a race, its qualifying, free
 // practice, a replay) does not enter it, so every session of one race weekend practises alike (the practice cache).
+// Ours: the racing line's margin from a road edge for the car's centre (m), by course (its file's fingerprint): 1.1, or more
+// where the car's steady drift inside the line through long fast turns put its wheels on the infield grass (Super
+// Speedway: 1.4 keeps it on the tarmac, and no slower; everywhere 1.4 was 0.15 % slower a lap). GT3R_PACE_EDGE (dev) for all.
+double course_edge(u64 file_hash) {
+    switch (file_hash) {
+    case 0x22bcdbf959ff180eull: return 1.4; // super (Super Speedway, the US disc)
+    default: return 1.1;
+    }
+}
+
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
@@ -423,7 +433,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)
         const bool own = !(line && line[0] == '0');
         sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
-                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : 1.1)));
+                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_edge(course_->file_hash))));
     }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))

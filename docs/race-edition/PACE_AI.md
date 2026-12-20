@@ -69,6 +69,12 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   is below Professional). Measured (2026-12-20, `levels.sh`: an opponent's mean lap, 6 circuits x 2 cars): Hard +1.5 %,
   Normal +4.0 %, Easy +7.8 % on Professional. 16-car races, 6 circuits (sums of per car-lap): Professional walls 0.46,
   car hits 8.4, passes 426; Hard 0.19, 5.8, 362; Normal 0.12, 4.2, 338; Easy 0.05, 4.1, 385; mixed 0.20, 8.0, 529.
+- **Per course.** The line's margin from a road edge is 1.1 m for the car's centre, 1.4 m on Super Speedway (`course_edge`
+  in race.cpp, by the course file's fingerprint): through its long turns the car drifts a steady 0.5 m inside its line, and
+  at 1.1 m its inside wheels ran on the infield grass (1.2 s a lap); 1.4 m everywhere was 0.15 % slower a lap. On Super
+  Speedway (2026-12-20) the Pace AI laps 36.2 s solo (GT3's driver 38.9 s); 16 cars, 8 laps: car hits 0.62 per car-lap
+  (GT3's 1.58), passes 139 (198). Its lift and brake into turns 3-4 is real: GT3's driver slows more there (190 km/h, the
+  Pace AI 208).
 - **GT3's driver underneath.** It still runs every step: the start hold, the pit lane and stop line, the recovery after a
   spin or crash (its state), its line bookkeeping. The Pace AI hands back to it in the pit lane, in recovery, more than 12 m off
   its path, and on dirt courses.

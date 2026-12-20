@@ -481,6 +481,17 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
         }
         for (u32 i : idx)
             if (i >= pos.count) throw FormatError("glTF: index out of range");
+        // Only the vertices the primitive uses, in the order it first uses them: a file may share one vertex list among
+        // many primitives (export_glb writes a mesh's whole list once; a GT4 car's hundred shapes read it each), which
+        // copied whole for each would load a car's few thousand vertices a hundred times over.
+        std::vector<u32> used;
+        {
+            std::vector<u32> to(pos.count, ~0u);
+            for (u32& i : idx) {
+                if (to[i] == ~0u) to[i] = u32(used.size()), used.push_back(i);
+                i = to[i];
+            }
+        }
 
         const Value& mat = g.doc["materials"][size_t(prim["material"].integer(-1))];
         Role role = role_of(mat["name"].string());
@@ -510,7 +521,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
         Mat4 nm = world;
         nm.m[12] = nm.m[13] = nm.m[14] = 0;
         u32 first = u32(body.vertices.size());
-        for (size_t i = 0; i < pos.count; ++i) {
+        for (const u32 i : used) {
             scene::Vertex v;
             float p[3] = {pos.get(i, 0), pos.get(i, 1), pos.get(i, 2)}, q[3];
             world.point(p, q);

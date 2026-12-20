@@ -214,6 +214,49 @@ int gt4_car(Disc&, const Args& a) {
             }
         }
     std::printf("%zu window shapes\n", windows);
+    // GT4's reflections: a solid shape's texel alpha is how much it reflects (body paint, chrome, a grille), the
+    // environment drawn over it weighted by that alpha (GT4 Revisited: docs/formats/model.md). GT3's car reflection
+    // passes do the same when textured with the shape under them (gtm1 weighted_reflection: the texel is the weight), so
+    // each solid textured shape that reflects anywhere gets one: additive, environment-mapped, over the same triangles,
+    // with GT3's Fresnel-like rows (stronger at a glancing view); a shape cut out where its texels are empty too (there
+    // its alpha is near nothing: no reflection). Not windows (the loader adds glass its own), lenses, or blended shapes.
+    // (GT4's own reflection passes, untextured blends weighted in GT4 by the frame alpha the shape under them left, are
+    // left out: drawn by their own alpha they would cover the body whole)
+    for (scene::Mesh& mesh : m.meshes)
+        std::erase_if(mesh.primitives, [](const scene::Primitive& p) { return (p.flags & scene::kEnvironmentMap) != 0; });
+    // How strongly: 0.8 of the texel's alpha (GT4CAR_ENV, 0 .. 0.97, to try others)
+    const float env_w = std::getenv("GT4CAR_ENV") ? float(std::atof(std::getenv("GT4CAR_ENV"))) : 0.8f;
+    size_t reflecting = 0;
+    for (scene::Mesh& mesh : m.meshes) {
+        const size_t n = mesh.primitives.size();
+        for (size_t k = 0; k < n; ++k) {
+            const scene::Primitive p = mesh.primitives[k];
+            const u32 drawn = scene::kAlphaBlend | scene::kAdditive | scene::kMultiplyDest | scene::kGlass |
+                              scene::kEnvironmentMap;
+            if ((p.flags & drawn) || p.texture < 0 || is_lens(p) || !p.index_count) continue;
+            if (alpha(p.texture).second < 8) continue; // (reflects nowhere)
+            scene::Primitive e;
+            e.first_index = u32(mesh.indices.size());
+            e.index_count = p.index_count;
+            e.texture = p.texture;
+            e.flags = scene::kAdditive | scene::kEnvironmentMap | scene::kUnlit | scene::kNoDepthWrite | (p.flags & scene::kDoubleSided);
+            e.under_ref = -1; // (every texel's alpha is the weight)
+            e.env_rows = true;
+            for (int c = 0; c < 3; ++c) e.env_c0[c] = 1.0f, e.env_c1[c] = 0.8f; // 1 - 0.8 cos
+            for (u32 i = p.first_index; i < p.first_index + p.index_count; ++i) {
+                scene::Vertex v = mesh.vertices[mesh.indices[i]];
+                // (the weight in the vertex alpha: the pass adds the environment x Ad, Ad = vertex x texel alpha; at a
+                // full Ad GT3 skips the texel, as an earlier pass's, so it stays under 1)
+                const u8 w8 = u8(std::clamp(env_w, 0.0f, 0.97f) * 255.0f + 0.5f);
+                v.color = (u32(w8) << 24) | 0x00FFFFFFu;
+                mesh.indices.push_back(u32(mesh.vertices.size()));
+                mesh.vertices.push_back(v);
+            }
+            mesh.primitives.push_back(e);
+            ++reflecting;
+        }
+    }
+    std::printf("%zu reflecting shapes\n", reflecting);
     std::printf("over the lamps: %zu shapes cut out where empty, %zu blended (see-through everywhere)\n", cut, blended);
     m.compute_bounds();
     std::printf("%zu wheel parts left out, lifted %.3f m\n", dropped, double(lift));
@@ -221,6 +264,7 @@ int gt4_car(Disc&, const Args& a) {
                 gt4r::car::paint_count(pat));
     GlbExportOptions go;
     go.glass_by_flag = true;
+    go.reflections = true; // (the reflection passes above)
     const Bytes glb = export_glb(m, go);
     if (!write_host_file(out, glb)) {
         std::printf("cannot write %s\n", out.c_str());

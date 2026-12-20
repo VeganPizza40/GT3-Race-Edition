@@ -10,6 +10,7 @@
 #include "vfs/vfs.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -316,6 +317,12 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "cd") set_f(d.cd);
                 else if (key == "frontal_area_m2") set_f(d.frontal_area_m2);
                 else if (key == "ride_height_mm") set_u16(d.ride_height_mm);
+                else if (key == "wheel_room_mm") {
+                    int f = 0, r = 0;
+                    if (std::sscanf(v.c_str(), "%d %d", &f, &r) == 2 && f >= 0 && r >= 0 && f <= 400 && r <= 400)
+                        d.wheel_room_front_mm = u16(f), d.wheel_room_rear_mm = u16(r);
+                    else warn("[body] wheel_room_mm: want two sizes in mm, front and rear: " + v);
+                }
                 else if (key == "scale_suspension") d.scale_suspension = to_lower(v) != "no" && v != "0";
                 else if (key == "scale_brakes") d.scale_brakes = to_lower(v) != "no" && v != "0";
                 else known = false;
@@ -1129,6 +1136,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     m.wheel = def.wheel;
     m.driver_side = def.driver_side;
     m.model_lower = def.model_lower_mm * 0.001f;
+    m.wheel_room_front_mm = def.wheel_room_front_mm, m.wheel_room_rear_mm = def.wheel_room_rear_mm;
     if (def.lamps.any()) m.lamps = std::make_shared<const race::ModLamps>(def.lamps);
     {
         const std::array<std::string, kCarScenes> files = resolve_model_files(def);

@@ -301,6 +301,7 @@ private:
     std::array<BrakeRecord, 2> brake_records_{}; // GTCI +0x14 / +0x28
     // The wheels' sizes (WheelSpec, per axle): the tyre width and the bounding radius sqrt(R^2 + W^2 / 4).
     std::array<float, 2> wheel_width_{}, wheel_bound_{};
+    std::array<float, 2> wheel_room_{-1.0f, -1.0f}; // (ours) how far up into a mod body's arches a wheel is drawn, < 0 any
     u32 tyre_flags_ = 0, tyre_repeats_ = 1; // GTTR +0x14 / +0x10
     float tyre_shininess_ = 8;              // GTTR +0x18
     // The rim image's width (the blur's mip level) and the wheel's spinning image: the texture

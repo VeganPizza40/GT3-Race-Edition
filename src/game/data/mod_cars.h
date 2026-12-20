@@ -50,6 +50,9 @@ struct ModCarDef {
     std::optional<u8> front_weight_pct;
     std::optional<float> cd, frontal_area_m2;
     std::optional<u16> ride_height_mm;
+    // Ours: the room over the front and rear tyres in a body of its own's arches (mm): the wheels are drawn no further up
+    // into them than this, however far the springs compress (wheel_room_mm = front rear).
+    std::optional<u16> wheel_room_front_mm, wheel_room_rear_mm;
     bool scale_suspension = true; // springs/dampers/bars scaled by the weight ratio to the donor
     bool scale_brakes = true;     // brake torque scaled by the weight ratio to the donor
 

@@ -58,7 +58,7 @@ Each car has one paint: GT4 paints a car by patching its textures, where GT3's m
 
 ## The cars (2026-12-15)
 
-The four classic muscle cars, all **Road A, American Muscle**:
+The four classic muscle cars, **American Muscle** (classes and balance since 2026-12-20: see the last section):
 
 | Car | GT4 | Power | Weight | Balance |
 |---|---|---|---|---|
@@ -273,3 +273,38 @@ References as in the section before (same three courses, balance on).
   clean. The Z-tune spun on the 300ZX; on the Supra RZ it runs clean.
 - The S800 race car (98 HP, 660 kg) laps at Road D's pace, so it races there with the classics. The S800 road car is
   Road D's slowest even at 104 %; the Cien laps at the GT1 road cars' pace.
+
+## Reflections, arch room and the road cars against GT4 (2026-12-20)
+
+- **Reflections.** GT4 weights a solid shape's reflection by its texel alpha (body paint, chrome, a grille). `gt4-car`
+  drops GT4's own reflection passes (untextured blends weighted by a frame alpha GT3 has no way to give: drawn by their
+  own alpha they turned the body white) and gives each solid textured shape whose texture reflects anywhere (alpha 8 or
+  more) a GT3-style pass: additive, environment-mapped, with GT3's Fresnel rows, textured with the shape's own texture
+  so each texel's alpha is its weight. The pass's strength, 0.8, is in its vertex alpha (GT3 skips a texel at full
+  weight, so it stays under 0.97); `GT4CAR_ENV` tries others.
+- **Loading.** GT4's glbs share one vertex list among a mesh's primitives; the glTF loader now keeps only the vertices
+  each primitive uses (a car body was 450-890k vertices loaded, now about 10k).
+- **Arch room.** GT4's GT500 bodies leave 4-30 mm over the tyre, and GT3's springs compress further than that under
+  load, so the Motul Z's tyres came up through its arches. `make_gt4_cars.py` measures each body's room over the
+  front and rear tyres (the lowest bodywork over the tread within 12 cm of the axle, less 5 mm) and writes it as
+  `[body] wheel_room_mm = <front> <rear>` where either is under 100 mm; the race draws the wheels no further up than
+  that (the springs and the driving are unchanged).
+- **Road cars against GT4.** Twenty GT4 road cars timed by each game's own computer driver on Tsukuba, Autumn Ring and
+  Fuji, each car's pace against the field's in its own game: the six muscle cars ran 1.3-2.2 % quicker against the
+  field than in GT4 (the Mustang Cobra R's tyres and suspension corner better than a 1970 car's), the 350Z 4 % and
+  the M3 2.5 % slower. So the muscle cars got 94 % street-tyre grip (`grip=94`) and the class file's 40 kg / 92 %;
+  the three GT4 places with the Mustang GT and SC430 (Superbird, Camaro '69, GTO) moved to Road B; the 350Z and M3
+  got 104 % power. Within 1 % of GT4's places now, except the 350Z (still 2.8 % slow at the limit).
+
+| Car | Class | GT4 place (field 1.000) | Ours, before | Ours, after | GT3 tracks, after |
+|---|---|---|---|---|---|
+| Corvette '69 | Road A | 1.013 | -1.4 % | +0.9 % | 1.007 |
+| Chevelle SS 454 | Road A | 1.018 | -2.0 % | +0.2 % | 1.004 |
+| Charger Super Bee | Road A | 1.018 | -1.4 % | +0.7 % | 1.010 |
+| Superbird | Road B | 1.027 | -1.7 % | -0.2 % | 1.003 |
+| Camaro SS '69 | Road B | 1.037 | -1.3 % | +0.9 % | 1.027 |
+| GTO | Road B | 1.043 | -2.2 % | +0.3 % | 1.024 |
+| 350Z | Road A | 0.986 | +4.0 % | +2.8 % | 0.995 |
+| M3 | Road A | 0.988 | +2.5 % | +0.8 % | 0.984 |
+
+(GT3 tracks: Trial Mountain, Laguna Seca, Midfield against the median road car; Road A 0.948-1.009, Road B 1.007-1.067.)

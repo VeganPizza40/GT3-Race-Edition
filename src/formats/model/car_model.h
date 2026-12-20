@@ -84,6 +84,9 @@ struct CarBodyMod {
     std::optional<std::array<float, 3>> livery_paint;
     std::string wheel;                         // a rim to fit by default (wheel/<label>), empty = the car file's
     std::shared_ptr<const race::ModLamps> lamps; // a glTF body's lamp glows in place of the car file's ([lamps])
+    // A glTF body's room over the front and rear tyres (m, < 0 none): the wheels drawn no further up into its arches
+    // (ModCar wheel_room_*_mm)
+    std::array<float, 2> wheel_room{-1.0f, -1.0f};
     bool active() const { return fit || glb; }
 };
 

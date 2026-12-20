@@ -412,6 +412,7 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan car_file, const std::stri
     CarModelOptions opt;
     opt.cache = &cache;
     opt.body_mod = body_mod;
+    wheel_room_ = body_mod.glb ? body_mod.wheel_room : std::array<float, 2>{-1.0f, -1.0f};
     opt.wheel_override = wheel_file;
     opt.showroom_car = showroom_car;
     opt.showroom_wheel = showroom_wheel;
@@ -859,7 +860,10 @@ void CarVisual::add_body_items(std::vector<render::DrawItem>& items, const sim::
         // plus the suspension travel from the static pose (+ = compressed: up into the arch;
         // airborne = max droop). The body mesh is lifted by the ride height (see body_lift).
         render::Vec3 c = wheel_center_[k];
-        c.y = sw.rest_center.y + (w.suspension - sw.static_suspension);
+        float up = w.suspension - sw.static_suspension;
+        // (ours: a mod body's arches have only so much room over the tyre: the wheel is drawn no further up into them)
+        if (const float room = wheel_room_[k >> 1]; room >= 0 && up > room) up = room;
+        c.y = sw.rest_center.y + up;
         // GT3 turns a wheel by its steering (and half a turn for a right wheel: ours are built
         // turned), then by its camber about the z axis of that frame (so the other way round in
         // ours for a right wheel), then by its spin.

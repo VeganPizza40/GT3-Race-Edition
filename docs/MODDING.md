@@ -409,6 +409,8 @@ frontal_area_m2 = 2.6
 ride_height_mm = 140           ; optional (stock suspension setting)
 scale_suspension = yes         ; springs, dampers and bars scaled by axle load vs the donor
 scale_brakes = yes             ; brake torque scaled by weight vs the donor
+; wheel_room_mm = 35 40        ; optional, a glTF body: room over the front and rear tyres in its arches; the wheels are
+                               ; drawn no further up than this however far the springs compress
 
 [powertrain]
 type = electric                ; electric | engine

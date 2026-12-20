@@ -20,22 +20,22 @@ import subprocess
 import sys
 
 MOD = "gt4_cars"
-VERSION = "1.6"
+VERSION = "1.7"
 
 # label (GT4's) -> what GT4's database lacks. The GT3 label is GT4's with "_gt4" (as its courses'). Donor: the Mustang SVT
 # Cobra R (on the Camaro SS the Chevelle spun at Laguna Seca every lap: docs/race-edition/GT4_CARS.md).
 CARS = {
     "chevelle_ss_454_ls6_70": dict(
-        maker="Chevrolet", name="Chevelle SS 454", donor="mustang_svt_cobrar_00", cd=0.45, area=2.05, paint=0,
+        maker="Chevrolet", name="Chevelle SS 454", donor="mustang_svt_cobrar_00", grip=94, cd=0.45, area=2.05, paint=0,
         ref=dict(zero_to_60_s=6.1, quarter_mile_s=13.8, top_speed_kmh=210)),
     "roadrunner_superbird_70": dict(
-        maker="Plymouth", name="Superbird", donor="mustang_svt_cobrar_00", cd=0.30, area=2.15, paint=0,
+        maker="Plymouth", name="Superbird", donor="mustang_svt_cobrar_00", grip=94, cd=0.30, area=2.15, paint=0,
         ref=dict(zero_to_60_s=5.5, quarter_mile_s=14.3, top_speed_kmh=240)),
     "charger_superbee_426_hemi_71": dict(
-        maker="Dodge", name="Charger Super Bee 426 Hemi", donor="mustang_svt_cobrar_00", cd=0.44, area=2.10, paint=0,
+        maker="Dodge", name="Charger Super Bee 426 Hemi", donor="mustang_svt_cobrar_00", grip=94, cd=0.44, area=2.10, paint=0,
         ref=dict(zero_to_60_s=5.7, quarter_mile_s=13.7, top_speed_kmh=220)),
     "pontiac_gto_389_348_64": dict(
-        maker="Pontiac", name="Tempest Le Mans GTO", donor="mustang_svt_cobrar_00", cd=0.46, area=2.00, paint=0,
+        maker="Pontiac", name="Tempest Le Mans GTO", donor="mustang_svt_cobrar_00", grip=94, cd=0.46, area=2.00, paint=0,
         ref=dict(zero_to_60_s=6.6, quarter_mile_s=14.8, top_speed_kmh=195)),
 }
 
@@ -147,8 +147,8 @@ CARS.update({
     "europa_special_71": dict(_ROAD, donor="elise_190_00", maker="Lotus", name="Europa Special", cd=0.33, area=1.55),
     "spider_duetto_66": dict(_ROAD, donor="roadster_rs_00", maker="Alfa Romeo", name="Spider 1600 Duetto", cd=0.42, area=1.70),
     "corvette_convertible_54": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Corvette Convertible (C1)", cd=0.48, area=1.85),
-    "corvette_l46_350_69": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Corvette Stingray L46 350 (C3)", cd=0.42, area=1.85),
-    "camaro_ss_69": dict(_ROAD, donor="mustang_svt_cobrar_00", maker="Chevrolet", name="Camaro SS '69", cd=0.45, area=2.00),
+    "corvette_l46_350_69": dict(_ROAD, donor="mustang_svt_cobrar_00", grip=94, maker="Chevrolet", name="Corvette Stingray L46 350 (C3)", cd=0.42, area=1.85),
+    "camaro_ss_69": dict(_ROAD, donor="mustang_svt_cobrar_00", grip=94, maker="Chevrolet", name="Camaro SS '69", cd=0.45, area=2.00),
 })
 
 # Road cars of 1987-2005 GT3 never had, on the GT3 car nearest each; the Cadillac Cien and Audi's Le Mans quattro are show
@@ -265,6 +265,46 @@ def lamps(gt4tool, disc, label):
     return "\n".join(out)
 
 
+def wheel_room(glb, ini_text):
+    """The room over the front and rear tyres in a body's arches (mm), from its race model: the lowest point of the body
+    over each tyre's tread (within 12 cm of the axle along the car) less the tyre's top, the body standing on the ground
+    as built. The game draws the wheels no further up into the arches than this ([body] wheel_room_mm), where the springs
+    compress further (the Motul Z's tyres came up through its arches' tops). Bodywork over the tyre (a spat) gives none."""
+    import json, struct
+    d = open(glb, "rb").read()
+    n = struct.unpack("<I", d[12:16])[0]
+    j = json.loads(d[20:20 + n])
+    b = d[20 + n + 8:]
+    pts = []
+    for me in j["meshes"]:
+        for p in me["primitives"]:
+            if "environmentMap" in json.dumps(j["materials"][p["material"]].get("extras", {})):
+                continue
+            a = j["accessors"][p["attributes"]["POSITION"]]
+            bv = j["bufferViews"][a["bufferView"]]
+            off, st = bv.get("byteOffset", 0) + a.get("byteOffset", 0), bv.get("byteStride", 12)
+            ia = j["accessors"][p["indices"]]
+            ib = j["bufferViews"][ia["bufferView"]]
+            io = ib.get("byteOffset", 0) + ia.get("byteOffset", 0)
+            fmt = {5121: "B", 5123: "H", 5125: "I"}[ia["componentType"]]
+            sz = struct.calcsize(fmt)
+            for i in set(struct.unpack_from("<" + fmt, b, io + k * sz)[0] for k in range(ia["count"])):
+                pts.append(struct.unpack_from("<3f", b, off + i * st))
+    num = lambda k: float(re.search(k + r" = ([\d.]+)", ini_text)[1]) / 1000
+    wb, tracks = num("wheelbase_mm"), (num("front_track_mm"), num("rear_track_mm"))
+    out = []
+    for axle, key in ((0, "front"), (1, "rear")):
+        m = re.search(key + r" = (\d+)/(\d+)R(\d+)", ini_text)
+        width, radius = int(m[1]) / 1000, (int(m[3]) * 25.4 / 2 + int(m[1]) * int(m[2]) / 100) / 1000
+        z, x = (wb / 2 if axle == 0 else -wb / 2), tracks[axle] / 2  # (glTF: the nose towards +z)
+        over = [p[1] for p in pts if abs(abs(p[0]) - x) < width / 2 - 0.03 and abs(p[2] - z) < 0.12 and p[1] > radius]
+        room = round((min(over) - 2 * radius) * 1000) if over else 999
+        # (bodywork already below the tyre's top as built is an inner liner or a spat the tyre is drawn through anyway,
+        # not an arch's top: no limit)
+        out.append(max(0, room - 5) if room >= 0 else 999)  # (a little in hand)
+    return out
+
+
 def ride_heights(gt4tool, disc):
     """Every car's stock ride height (SUSPENSION +0x04 front, +0x0A rear, mm) by its label: GT4's body frame has y = 0 at
     the body's underside at this height (GT4 Revisited's docs/formats/model.md "Frame"), GT3's at the ground."""
@@ -372,7 +412,7 @@ final_drive = {final}
 [tires]
 front = {sp['Tires, front']}
 rear = {sp['Tires, rear']}
-
+{f"grip_pct = {extra['grip']}" + chr(10) if extra.get('grip') else ''}
 [model]
 race = models/{gt3}.glb
 menu = models/{gt3}_menu.glb
@@ -430,9 +470,13 @@ priority = 5
             run(gt3tool, "gt4-wheel", gt3disc, gt4disc, model, os.path.join(root, "models", out), sp["Tires, front"], folder)
         with open(os.path.join(root, "wheels", rim + ".ini"), "w") as f:
             f.write(f"[wheel]\nlabel = {rim}\nfor_sale = no\nrace = models/{rim}.glb\nmenu = models/{rim}_menu.glb\n")
+        text = car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim, sim(gt4tool, gt4disc, label),
+                        model_size(os.path.join(root, "models", gt3 + "_menu.glb")))
+        room = wheel_room(os.path.join(root, "models", gt3 + ".glb"), text)
+        if min(room) < 100:  # (roomy arches need no limit)
+            text = text.replace("scale_brakes = yes\n", f"scale_brakes = yes\nwheel_room_mm = {min(room[0], 400)} {min(room[1], 400)}\n", 1)
         with open(os.path.join(root, "cars", gt3 + ".ini"), "w") as f:
-            f.write(car_file(label, extra, sp, pts, limit, lamps(gt4tool, gt4disc, label), ride, rim, sim(gt4tool, gt4disc, label),
-                             model_size(os.path.join(root, "models", gt3 + "_menu.glb"))))
+            f.write(text)
         if extra["maker"] in MAKERS:
             makers_needed.add(extra["maker"])
         print(f"{gt3}: {sp['Power']}, {sp['Weight']}, model {model}, {model_size(os.path.join(root, 'models', gt3 + '_menu.glb'))}")

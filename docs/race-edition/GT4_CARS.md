@@ -191,7 +191,7 @@ of each class in the same runs, then again with the balance on:
 | AMEMIYA ASPARADRINK RX-7 '04 | `amemiya_aspara_rx7_04` | RAZO Silvia | GT300 | 91.29 | 40 kg, 94 % | 92.68 |
 | ASL ARTA Garaiya '03 | `arta_garaiya_03` | Apex MR-S | GT300 | 90.99 | 40 kg, 93 % | 92.70 |
 | CUSCO SUBARU ADVAN IMPREZA '03 | `cusco_impreza_03` | RAZO Silvia | GT300 | 90.91 | 40 kg, 92 % | 92.84 |
-| BMW 320i Touring Car '03 | `_320i_etcc_03` | CLK DTM car | GT300 (theme Touring Cars) | 98.91 | 104 % | 97.94 |
+| BMW 320i Touring Car '03 | `_320i_etcc_03` | CLK DTM car | BMW 320i Cup (was GT300 to 2026-12-20) | 98.91 | 104 % | 97.94 |
 | Nissan FALKEN GT-R Race Car '04 | `falken_gtr_nur_04` | Impreza LM race car | Touring Cars | 88.21 | 104 % | 87.82 |
 | Cizeta V16T '94 | `cizeta_v16t_94` | XJ220 road car | Road X | 88.97 | 40 kg, 92 % | 89.59 |
 | RUF CTR "Yellow Bird" '87 | `ctr_87` | 911 GT3 | Road X | 89.80 | 40 kg, 92 % | 91.34 |

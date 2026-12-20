@@ -55,14 +55,14 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 | Race | **Le Mans Prototypes & GT1** | 5 | 1.2–2.4 | Le Mans 1991–99 |
 | Race | **GT500** | 13 | 1.7–2.4 | JGTC GT500 2000 + GT3's LM race cars |
 | Race | **GT2 / GTS** | 9 | 1.7–2.9 | FIA GT / ALMS GTS |
-| Race | **GT300** | 4 | 3.3–3.9 | JGTC GT300 |
+| Race | **GT300** | 3 | 3.3–3.9 | JGTC GT300 |
 | Race | **Touring Cars** | 6 | 2.2–2.3 | DTM 2000 / ITC / V8 Supercars |
 | Race | **Classic Racers** | 4 | 2.0–5.2 | GT40s, Cobra, Stratos |
 | Race | **Formula Classic** | 6 | 0.6–0.8 | F1 1986–94 |
 | Rally | **WRC** | 10 | 3.2–4.1 | WRC 1999–2001 |
 | Rally | **Group B** | 0 + 5 | 1.9–2.7 | GT4's Group B cars only (GT4_CARS.md) |
 | Rally | **Historic Rally** | 2 | 3.5–3.7 | Delta Integrale, Stratos Rally |
-| One-make | **Beetle Cup**, **Lupo Cup** | 1 + 1 | — | VW one-make cups |
+| One-make | **Beetle Cup**, **Lupo Cup**, **S2000 Cup**, **BMW 320i Cup** | 1 + 1 + 1 + 0 + 1 | — | VW one-make cups; the Spoon S2000 and GT4's 320i, 5–6% off GT300 at their power cap (2026-12-20) |
 | — | **Unlimited** | 1 | 0.8 | Pikes Peak Escudo |
 
 ## Themes (road cars) by performance class
@@ -282,7 +282,6 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 ### GT300
 4 cars
 
-- **GT300** · Spoon S2000 Race Car(J) (2000) · FR · 315 PS · 1050 kg · 3.33 kg/PS  ·  BoP 104% power  `spoon_s2000_race_00`
 - **GT300** · TOYOTA SuperAutoBacs APEX MR-S (2000) · MR · 300 PS · 1125 kg · 3.75 kg/PS  ·  BoP +40 kg, 95% power  `mrs_autobacs_00`
 - **GT300** · NISSAN C-WEST RAZO SILVIA (2001) · FR · 300 PS · 1150 kg · 3.83 kg/PS  ·  BoP +25 kg, 98% power  `razo_silvia_01`
 - **GT300** · Renault Clio Sport Race Car (2000) · MR · 298 PS · 1150 kg · 3.86 kg/PS  ·  BoP 104% power  `clio_sport_race_00`
@@ -328,6 +327,12 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 1 cars
 
 - **Lupo Cup** · Volkswagen Lupo Cup car (2000) · FF · 125 PS · 840 kg · 6.72 kg/PS  `lupo_cup_00`
+### One-make: S2000 Cup
+1 cars
+
+- **S2000 Cup** · Spoon S2000 Race Car(J) (2000) · FR · 315 PS · 1050 kg · 3.33 kg/PS  `spoon_s2000_race_00`
+### One-make: BMW 320i Cup
+0 cars + GT4's BMW 320i Touring Car `_320i_etcc_03_gt4` (GT4_CARS.md)
 ### Unlimited
 1 cars
 

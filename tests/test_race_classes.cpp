@@ -14,7 +14,7 @@ namespace ex = gt3r::sim::exact;
 
 TEST(race_classes_builtin) {
     const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
-    CHECK(rc.classes().size() == 20); // (Group B: GT4 mod cars only)
+    CHECK(rc.classes().size() == 22); // (Group B and the BMW 320i Cup: GT4 mod cars only)
     CHECK(rc.themes().size() == 12);
     CHECK(rc.car_count() >= 230); // 188 cars and their copies
     std::set<std::string> used;

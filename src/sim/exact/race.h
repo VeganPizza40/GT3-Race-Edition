@@ -396,5 +396,8 @@ struct PaceProgress {
 // screen), and once at the end (done == total). The race is the same either way.
 using PaceProgressFn = std::function<void(const PaceProgress&)>;
 void set_pace_progress(PaceProgressFn f);
+// The plans practice found this run of the game are kept (by what each practice drove: the car as raced, the course, the
+// race's rules) and a rebuild of the race takes them; this forgets them (tests: practice again).
+void clear_practice_cache();
 
 } // namespace gt3r::sim::exact

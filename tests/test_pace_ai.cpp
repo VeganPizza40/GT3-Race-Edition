@@ -160,6 +160,31 @@ TEST(pace_ai_replay_reuses_plans) {
     const std::optional<bool> same = replay(rec, &reused);
     CHECK(reused == r->pace());
     CHECK(same && *same);
+    // a rebuild of the race (another session of its weekend, its settings changed): the plans practised before, no practice
+    {
+        race::FieldConfig again = cfg;
+        again.exact.laps = 3;
+        int practised = 0;
+        ex::set_pace_progress([&](const ex::PaceProgress& p) { practised = std::max(practised, p.total); });
+        auto f2 = race::RaceField::create(*track, db, again, &err);
+        ex::set_pace_progress(nullptr);
+        CHECK(f2 != nullptr);
+        if (!f2) return;
+        const ex::PaceShared* p2 = race::exact_race_of(*f2)->pace();
+        CHECK(p2 != nullptr && p2 != r->pace());
+        CHECK(practised == 0);
+        for (size_t k = 1; k < 3; ++k) {
+            const ex::PaceProfile* a = p2->cars[k].get();
+            const ex::PaceProfile* b = r->pace()->cars[k].get();
+            CHECK(a && b && a->v.size() == b->v.size());
+            if (!a || !b) continue;
+            bool same = a->v.size() == b->v.size();
+            for (size_t q = 0; same && q < a->v.size(); ++q) same = a->v[q].host() == b->v[q].host();
+            CHECK(same);
+        }
+    }
+    // a replay read from its file, practice forgotten: it practises again, alike
+    ex::clear_practice_cache();
     auto parsed = std::make_shared<const ex::RaceRecord>(ex::RaceRecord::parse(rec->serialize()));
     CHECK(parsed->pace == nullptr);
     const ex::PaceShared* fresh = nullptr;

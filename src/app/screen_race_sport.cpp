@@ -326,7 +326,9 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
     else if (lab == "Qualifying tires") help = qualifying_done_ ? "Qualifying is over" : "The set you qualify on: fresh, and only for qualifying";
     else if (lab == "Recommended strategy") help = "The plan a CPU driver of that style takes. OFF: your own";
     else if (lab == "Start tires") help = "The set you start the race on";
-    else if (lab.rfind("Pit stop", 0) == 0) help = "The set fitted at that stop (\xe2\x80\x94: the same again)";
+    else if (lab.rfind("Pit stop", 0) == 0)
+        help = race::two_compound_plans(race_spec_) ? "The set fitted at that stop (\xe2\x80\x94: the same again). Two compounds in the race"
+                                                    : "The set fitted at that stop (\xe2\x80\x94: the same again)";
     else if (lab == "Camera") help = "Where you watch from. Select changes it while driving";
     else if (lab == "Music") help = "The race songs";
     else if (lab == "Vibration") help = "The pad's rumble";

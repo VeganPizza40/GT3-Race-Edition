@@ -2254,8 +2254,11 @@ screen, `screen_race_license.cpp` the flow. The rules (presentation §A):
 A custom race's *Tires* row (below Qualifying, no arrows) opens a page: *Tire wear* (off / on), *Controlled tires*
 and *Wear rate* (both greyed without wear; config `tire_wear`, `controlled_tires`, `wear_rate =
 realistic|proportionate|original`). Controlled: every car on its arcade set (road `arc_normal` or racing
-`arc_racing`). Free: each car picks from the sets GT Mode fits it, Stock, Sports, Racing Hard, Medium, Soft (stages
-0, 1, 3, 5, 7), with up to three planned stops (`race/tire_strategy.{h,cpp}`).
+`arc_racing`). Free: each car picks from the sets GT Mode fits it, Racing Hard, Medium, Soft (stages 3, 5, 7; Stock
+and Sports were dropped 2026-12-20, never used), with up to three planned stops (`race/tire_strategy.{h,cpp}`). In a
+Proportionate race the player's own plan (Recommended strategy OFF) uses two compounds too
+(`race::plan_uses_two_compounds`): a pit stop skips the choices that would leave it on one, and a new start that does
+moves pit stop 1 onto another compound.
 
 - **Wear rates** (`race::WearMode`): *Realistic*: a set lasts a distance, soft 20 km, medium 50, hard 80, Stock and
   Sports 120, Controlled 65. *Proportionate*: a share of the race (soft 50 %, medium 70 %, hard 90 %, Stock and

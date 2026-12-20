@@ -76,9 +76,9 @@ TireSet tire_set(const data::CarDatabase& db, const std::string& label, int stag
 // The sets car `label` can race on with free tire choice (game::race_tire_types of kChoiceStages; an arcade car: its base
 // car's), in stage order.
 std::vector<TireSet> race_tire_sets(const data::CarDatabase& db, const std::string& label, const RaceSpec& race);
-// The tire types Quick race's free choice offers (its SETTINGS): Stock, Sports, Racing Hard, Racing Medium, Racing Soft
-// (GT3's own stock, sports, hard, medium and soft sets).
-constexpr std::array<int, 5> kChoiceStages = {0, 1, 3, 5, 7};
+// The tire types Quick race's free choice offers (its SETTINGS): Racing Hard, Racing Medium, Racing Soft (GT3's own hard,
+// medium and soft sets; stock and sports were dropped 2026-12-20, never the better plan).
+constexpr std::array<int, 3> kChoiceStages = {3, 5, 7};
 // "Stock", "Sports", "Racing Hard", "Racing Medium", "Racing Soft" (another stage: game::tire_type_name's).
 std::string tire_choice_name(int stage);
 // The HUD's short name of car `label`'s set `stage`: S, SP, RH, RM, RS; AR / AC the arcade road / racing tire ("" unknown).
@@ -126,6 +126,9 @@ StrategyLeaning strategy_leaning(int slot, const std::string& course, const Race
 TirePlan leaning_plan(const std::vector<RankedPlan>& ranked, StrategyLeaning l);
 // Whether the plans of race `race` use two compounds when they stop (best_tire_plan).
 inline bool two_compound_plans(const RaceSpec& race) { return race.mode == WearMode::Proportionate; }
+// Whether `plan` (a player's own) keeps that rule: its start and named stops are at least two compounds. (Proportionate wears
+// every set out, so every plan stops.) A car with a single set keeps it whatever.
+bool plan_uses_two_compounds(const TirePlan& plan);
 // The front and rear tyre parts car `label`'s planned stops fit ({0, 0}: an open stop), for its race entry.
 std::array<std::array<u64, 2>, 3> stop_tire_parts(const data::CarDatabase& db, const std::string& label, const TirePlan& plan);
 // What a car on `plan` in race `race` takes to its race entry: its sets' tunes (start and each stop's; an open stop keeps

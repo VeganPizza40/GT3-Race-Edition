@@ -609,8 +609,22 @@ void RaceScreen::change_option(App& app, int row, int dir) {
             if (n == 0) return;
             int& v = slot == 0 ? player_plan_.start : player_plan_.stops[size_t(slot - 1)];
             int i = int(std::find(choices.begin(), choices.end(), v) - choices.begin());
-            i = i < n ? (i + (dir < 0 ? -1 : 1) + n) % n : 0;
-            v = choices[size_t(i)];
+            // Proportionate: the plan uses two compounds (race::plan_uses_two_compounds). A stop skips the choices that would
+            // leave it on one; a new start that does moves the first stop onto another compound.
+            const bool two = race::two_compound_plans(race_spec_) && player_tire_sets_.size() >= 2;
+            for (int tries = 0; tries < n; ++tries) {
+                i = i < n ? (i + (dir < 0 ? -1 : 1) + n) % n : 0;
+                v = choices[size_t(i)];
+                if (!two || slot == 0 || race::plan_uses_two_compounds(player_plan_)) break;
+            }
+            if (two && !race::plan_uses_two_compounds(player_plan_)) {
+                for (const race::TireSet& t : player_tire_sets_)
+                    if (t.stage != player_plan_.start) {
+                        player_plan_.stops[0] = t.stage;
+                        break;
+                    }
+                toast("Two compounds: pit stop 1 now fits " + race::tire_choice_name(player_plan_.stops[0]));
+            }
             player_tires_changed_ = true;
             return;
         }

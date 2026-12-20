@@ -148,14 +148,16 @@ TEST(tire_strategy_sets_disc) {
     CHECK(db.load(vfs));
     race::RaceSpec realistic;
     realistic.mode = race::WearMode::Realistic, realistic.laps = 10, realistic.lap_m = 4000;
-    // A road car: free choice's five (Stock, Sports, Racing Hard, Medium, Soft); not the others nor the arcade's.
+    // A road car: free choice's three (Racing Hard, Medium, Soft); not Stock or Sports (dropped), the others nor the arcade's.
     const std::vector<race::TireSet> road = race::race_tire_sets(db, "rx7_rz_00", realistic);
-    CHECK(has(road, 0) && has(road, 1) && has(road, 3) && has(road, 5) && has(road, 7));
-    CHECK(!has(road, 2) && !has(road, 8) && !has(road, 9) && !has(road, 10) && !has(road, 11));
+    CHECK(road.size() == 3 && has(road, 3) && has(road, 5) && has(road, 7));
+    CHECK(!has(road, 0) && !has(road, 1) && !has(road, 2) && !has(road, 8) && !has(road, 9) && !has(road, 10) && !has(road, 11));
+    // (Stock and Sports themselves, as a car's sets, still)
+    const race::TireSet sports = race::tire_set(db, "rx7_rz_00", 1, realistic), stock = race::tire_set(db, "rx7_rz_00", 0, realistic);
     for (const race::TireSet& s : road) CHECK(s.mu > 1.0f && s.mu < 2.2f);
     // Realistic: the softs last 20 km, the mediums 50, the hards 80 (their wear rates scaled to it); the hards' worn grip
     // nearly as good as new; the softer the set, the more grip.
-    const race::TireSet *rs = find(road, 7), *rm = find(road, 5), *rh = find(road, 3), *sp = find(road, 1), *st = find(road, 0);
+    const race::TireSet *rs = find(road, 7), *rm = find(road, 5), *rh = find(road, 3), *sp = &sports, *st = &stock;
     CHECK(rs && rm && rh && sp && st);
     if (rs && rm && rh && sp && st) {
         CHECK(rs->life_m == 20000 && rm->life_m == 50000 && rh->life_m == 80000 && sp->life_m == 120000);
@@ -202,4 +204,17 @@ TEST(tire_strategy_sets_disc) {
         CHECK(eh->part[size_t(data::TableId::RearTire)] == db::id_hash("rt_rx7_rz_00_d"));
     }
     CHECK(!race::car_source_on_tires(db, "no_such_car", 3, "trialmt"));
+}
+
+TEST(tire_strategy_two_compound_plans) {
+    // Proportionate's rule for a player's own plan: the start and the named stops at least two compounds.
+    race::TirePlan p;
+    p.start = 7;
+    CHECK(!race::plan_uses_two_compounds(p)); // (every stop the same again)
+    p.stops = {7, -1, -1};
+    CHECK(!race::plan_uses_two_compounds(p));
+    p.stops = {-1, 5, -1};
+    CHECK(race::plan_uses_two_compounds(p));
+    p.stops = {7, 7, 3};
+    CHECK(race::plan_uses_two_compounds(p));
 }

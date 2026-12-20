@@ -224,6 +224,12 @@ int stay_out_laps(const TireSet& set, const TireSet& next, float lap_m) {
     return r;
 }
 
+bool plan_uses_two_compounds(const TirePlan& plan) {
+    for (int s : plan.stops)
+        if (s >= 0 && s != plan.start) return true;
+    return false;
+}
+
 std::string tire_choice_name(int stage) {
     switch (stage) {
     case 0: return "Stock";

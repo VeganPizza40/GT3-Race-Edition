@@ -3,6 +3,7 @@
 #include "game/data/car_database.h"
 #include "sim/exact/race_inputs.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace gt3r {
@@ -78,8 +79,25 @@ int OpponentGrid::place_in(const IniDocument& cfg, const std::string& section) {
 
 void OpponentGrid::fill(App& app, const std::vector<std::string>& entries, int fallback, int count) {
     if (count_ <= 0) count_ = std::clamp(count, min_, kMaxCars);
+    // A saved car no longer among the cars (its mod switched off): one of the grid's other cars in its place, at its level,
+    // so the field stays the one chosen (its class) rather than the event's.
+    std::vector<std::string> kept;
+    for (int k = 0; k < count_; ++k)
+        if (const Car& c = cars_[size_t(k)]; c.car >= 0 && std::find(kept.begin(), kept.end(), c.label) == kept.end())
+            kept.push_back(c.label);
+    size_t next = 0;
     for (int k = 0; k < kMaxCars; ++k) {
         if (cars_[size_t(k)].car >= 0) continue;
+        if (!cars_[size_t(k)].label.empty() && !kept.empty()) {
+            Car c;
+            c.label = kept[next++ % kept.size()];
+            c.skill = cars_[size_t(k)].skill;
+            set_place(k, c);
+            if (cars_[size_t(k)].car >= 0) {
+                cars_[size_t(k)].paint = k % paint_count(app, cars_[size_t(k)].car);
+                continue;
+            }
+        }
         Car c;
         if (!entries.empty()) c.label = entries[size_t(k) % entries.size()];
         set_place(k, c);

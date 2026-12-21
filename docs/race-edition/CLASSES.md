@@ -52,10 +52,10 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 | Road | **Road B** (sports) | 36 | pace 1.00–1.06 | fastest first: S2000 Type V(J), 3000GT VR-4, SILVIA SPEC R AERO(J) … MR2 G-Limited(J), 240SX Fastback Type X(J) |
 | Road | **Road C** (light sports) | 15 | pace 1.06–1.12 | fastest first: 156 2.5 V6 24V, 328ci, MR-S S EDITION(J) … Mazda MX-5 Miata 1.8 RS(J), Mazda MX-5 Miata(J) |
 | Road | **Road D** (city & kei) | 10 | pace 1.12–1.22 | fastest first: STORIA X4(J), VITZ RS 1.5(J), Mazda MX-5 Miata(J) … Mini Cooper 1.3i, ALTO WORKS |
-| Race | **Le Mans Prototypes & GT1** | 5 | 1.2–2.4 | Le Mans 1991–99 |
+| Race | **Le Mans Prototypes & GT1** | 3 | 1.2–2.4 | Le Mans 1991–99 |
 | Race | **GT500** | 13 | 1.7–2.4 | JGTC GT500 2000 + GT3's LM race cars |
-| Race | **GT2 / GTS** | 7 | 1.7–2.9 | FIA GT / ALMS GTS |
-| Race | **GT2 / GTS B** | 2 | — | GT2 / GTS cars off that class's pace |
+| Race | **GT2 / GTS** | 8 | 1.7–2.9 | FIA GT / ALMS GTS |
+| Race | **GT2 / GTS B** | 3 | — | GT2 / GTS cars off that class's pace |
 | Race | **GT300** | 3 | 3.3–3.9 | JGTC GT300 |
 | Race | **Touring Cars** | 6 | 2.2–2.3 | DTM 2000 / ITC / V8 Supercars |
 | Race | **Classic Racers** | 4 | 2.0–5.2 | GT40s, Cobra, Stratos |
@@ -245,13 +245,11 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **Formula Classic** · F094/H (1994) · MR · 802 PS · 540 kg · 0.67 kg/PS  ·  BoP +40 kg, 93% power  `williams_fw16b`
 - **Formula Classic** · F688/S (1988) · MR · 801 PS · 540 kg · 0.67 kg/PS  ·  BoP 104% power  `mclaren_mp4_4`
 ### Le Mans Prototypes & GT1
-5 cars
+3 cars
 
 - **Le Mans Prototypes & GT1** · TOYOTA GT-ONE Race Car(TS020) (1999) · MR · 608 PS · 900 kg · 1.48 kg/PS  `gt_one_race_99`
 - **Le Mans Prototypes & GT1** · NISSAN R390 GT1 LM Race Car (1998) · MR · 550 PS · 900 kg · 1.64 kg/PS  `r390_race_98`
 - **Le Mans Prototypes & GT1** · MAZDA 787B (1991) · MR · 700 PS · 830 kg · 1.19 kg/PS  ·  BoP +10 kg, 98.5% power  `_787b_91`
-- **Le Mans Prototypes & GT1** · Panoz Esperante GTR-1 (1998) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP 104% power  `panoz_esperante_race_98`
-- **Le Mans Prototypes & GT1** · Jaguar XJ220 Race Car (1992) · MR · 550 PS · 1320 kg · 2.40 kg/PS  ·  BoP 104% power  `xj220_gt_race_00`
 ### GT500
 13 cars
 
@@ -269,7 +267,7 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **GT500** · SUBARU IMPREZA LM Race Car (—) · 4WD · 580 PS · 1150 kg · 1.98 kg/PS  ·  BoP +10 kg, 99% power  `impreza_lm_race_00`
 - **GT500** · MITSUBISHI FTO LM Race Car (—) · 4WD · 576 PS · 980 kg · 1.70 kg/PS  ·  BoP +40 kg, 93.5% power  `fto_lm_race_00`
 ### GT2 / GTS
-7 cars
+8 cars
 
 - **GT2 / GTS** · Chrysler Viper GTS-R Team Oreca (2000) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP +40 kg, 97% power  `viper_gtsr_oreca_00`
 - **GT2 / GTS** · Dodge Viper GTS-R Team Oreca (2000) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP +40 kg, 97% power  `dodge_viper_gtsr_oreca_00`
@@ -278,11 +276,13 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **GT2 / GTS** · Pagani Zonda Race Car (—) · MR · 661 PS · 1150 kg · 1.74 kg/PS  ·  BoP +40 kg, 92% power  `zonda_race_00`
 - **GT2 / GTS** · Chevrolet Camaro Race Car (—) · FR · 601 PS · 1160 kg · 1.93 kg/PS  ·  BoP 103.5% power  `camaro_race_00`
 - **GT2 / GTS** · DIABLO (2000) · MR · 600 PS · 1200 kg · 2.00 kg/PS  ·  BoP +40 kg, 95% power  `diablo_gt_00`
+- **GT2 / GTS** · Panoz Esperante GTR-1 (1998) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP 104% power  `panoz_esperante_race_98`  (from Le Mans Prototypes & GT1, 2026-12-21: 10% off that class's pace)
 ### GT2 / GTS B
-2 cars (and from GT4 the BMW M3 GTR, +40 kg, 92% power, and the Amuse S2000 GT1, +40 kg, 97% power, 3.6% off the GT500 pace at 104%): the GT2 / GTS cars 4–8% off that class's pace at 104% power, moved to a class of their own (2026-12-21; within 1% of each other on Trial Mountain, Grand Valley, Laguna Seca, Seattle and Suzuka)
+3 cars (and from GT4 the BMW M3 GTR, +40 kg, 92% power, and the Amuse S2000 GT1, +40 kg, 97% power, 3.6% off the GT500 pace at 104%): the GT2 / GTS cars 4–8% off that class's pace at 104% power, moved to a class of their own (2026-12-21; within 1% of each other on Trial Mountain, Grand Valley, Laguna Seca, Seattle and Suzuka)
 
 - **GT2 / GTS B** · Lister Storm V12 Race Car (1999) · FR · 602 PS · 1438 kg · 2.39 kg/PS  ·  BoP +40 kg, 94% power  `storm_v12_race_00`
 - **GT2 / GTS B** · Dodge Viper GTSR Concept (2000) · FR · 505 PS · 1475 kg · 2.92 kg/PS  ·  BoP 104% power  `viper_gtsr_00`
+- **GT2 / GTS B** · Jaguar XJ220 Race Car (1992) · MR · 550 PS · 1320 kg · 2.40 kg/PS  ·  BoP +40 kg, 93% power  `xj220_gt_race_00`  (from Le Mans Prototypes & GT1, 2026-12-21: 12% off that class's pace)
 ### GT300
 4 cars
 

@@ -980,6 +980,78 @@ int mark_overlays(scene::Model& m) {
     return n;
 }
 
+// GT4's visibility lists (Vls0, the same layout as GT3's: formats/course/visibility.h) for the converted scenery, with
+// `always` added to every node list. GT4 keeps a coarse copy of much of its ground (32-pixel grass and tarmac, rough
+// edges) on the fine one's surface and lists it only for its far view points; drawn everywhere, it covered the fine
+// ground in patches (Suzuka's straight, run-offs and 130R: tarmac where there was grass and sand). Empty when `src` is no
+// Vls0 or does not read.
+static Bytes vis_lists(ByteSpan src, const std::vector<u16>& always) {
+    auto rd = [&](size_t o, size_t n) { return o <= src.size() && src.size() - o >= n; };
+    if (!rd(0, 0x30) || std::memcmp(src.data(), "Vls0", 4) != 0) return {};
+    u16 nx, nz;
+    u32 cells_at;
+    std::memcpy(&nx, src.data() + 0x10, 2), std::memcpy(&nz, src.data() + 0x12, 2), std::memcpy(&cells_at, src.data() + 0x14, 4);
+    if (!nx || !nz || !rd(cells_at, size_t(nx) * nz * 4)) return {};
+    auto u32_at = [&](size_t o) {
+        u32 v;
+        std::memcpy(&v, src.data() + o, 4);
+        return v;
+    };
+    // the points (by their offset), the lists (by theirs), and each cell's points
+    std::map<u32, size_t> point_of, list_of;
+    std::vector<std::array<u32, 4>> points; // list index, x, y, z (bits)
+    std::vector<std::vector<u16>> lists;
+    std::vector<std::vector<u32>> cells(size_t(nx) * nz);
+    for (size_t c = 0; c < cells.size(); ++c) {
+        for (size_t q = u32_at(cells_at + 4 * c);; q += 4) {
+            if (!rd(q, 4)) return {};
+            const u32 po = u32_at(q);
+            if (!po) break;
+            if (!point_of.count(po)) {
+                if (!rd(po, 16)) return {};
+                const u32 lo = u32_at(po);
+                if (!list_of.count(lo)) {
+                    if (!rd(lo, 2)) return {};
+                    u16 n;
+                    std::memcpy(&n, src.data() + lo, 2);
+                    if (!rd(lo + 2, size_t(n) * 2)) return {};
+                    std::vector<u16> l(n);
+                    std::memcpy(l.data(), src.data() + lo + 2, size_t(n) * 2);
+                    for (u16 a : always)
+                        if (std::find(l.begin(), l.end(), a) == l.end()) l.push_back(a);
+                    list_of[lo] = lists.size();
+                    lists.push_back(std::move(l));
+                }
+                point_of[po] = points.size();
+                points.push_back({u32(list_of[lo]), u32_at(po + 4), u32_at(po + 8), u32_at(po + 12)});
+            }
+            cells[c].push_back(u32(point_of[po]));
+        }
+    }
+    // written again: the header, the lists, the points, each cell's points, the cells' table
+    Bytes out(src.begin(), src.begin() + 0x30);
+    std::vector<u32> list_at, point_at, cell_at;
+    for (const std::vector<u16>& l : lists) {
+        list_at.push_back(u32(out.size()));
+        push<u16>(out, u16(l.size()));
+        for (u16 a : l) push<u16>(out, a);
+    }
+    while (out.size() % 16) out.push_back(0);
+    for (const auto& p : points) {
+        point_at.push_back(u32(out.size()));
+        push<u32>(out, list_at[p[0]]), push<u32>(out, p[1]), push<u32>(out, p[2]), push<u32>(out, p[3]);
+    }
+    for (const std::vector<u32>& c : cells) {
+        cell_at.push_back(u32(out.size()));
+        for (u32 p : c) push<u32>(out, point_at[p]);
+        push<u32>(out, 0);
+    }
+    put<u32>(out, 0x14, u32(out.size()));
+    for (u32 o : cell_at) push<u32>(out, o);
+    while (out.size() % 16) out.push_back(0);
+    return out;
+}
+
 // --- The drivers' lines, and a line editor's changes ------------------------------------------------------------------
 
 namespace {
@@ -1208,6 +1280,16 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     // slot 1, the backdrop in 22, the sky in 21, the cars' reflection picture's scenery and sky in 5 and 23, the
     // mirror's sky in 24. Each a .glb of one layer (a course's glTF slot loads its "scenery" layer).
     std::map<int, Bytes> models;
+    u32 world_models = 0; // slot 1's node count
+    std::vector<u16> after_nodes;
+    {
+        const ByteSpan w = file.section(data, gc::kSlotWorld);
+        if (w.size() >= 0x18 && std::memcmp(w.data(), "MDLS", 4) == 0) {
+            u16 n;
+            std::memcpy(&n, w.data() + 0x16, 2); // (the model set's header: mdls::read_header)
+            world_models = n;
+        }
+    }
     if (opt.scenery) {
         struct Part {
             int slot;
@@ -1233,6 +1315,16 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             holder.name = "animated";
             if (p.slot == 1) o.animated = &animated, o.animated_textures = &holder.textures;
             scene::Model m = gc::build_course_model(data, o, "scenery", &cluts);
+            if (p.slot == 1) {
+                // What is drawn after the cars (GT4's slot 17, with lists of its own) numbered past the race view's nodes,
+                // and listed for every view point below: GT4's lists for slot 1 name slot 1's nodes only.
+                for (scene::Mesh& mesh : m.meshes)
+                    if (mesh.name.rfind("after/", 0) == 0 && 0 <= mesh.node) {
+                        mesh.node += int(world_models);
+                        if (std::find(after_nodes.begin(), after_nodes.end(), u16(mesh.node)) == after_nodes.end())
+                            after_nodes.push_back(u16(mesh.node));
+                    }
+            }
             if (p.slot == 1) LOG_INFO("GT4 course %s: %d primitives drawn over others' surfaces", name.c_str(), mark_overlays(m));
             if (m.meshes.empty() && p.slot != 1) continue;
             GlbExportOptions eo;
@@ -1251,6 +1343,13 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
             if (st) st->scenery_meshes += m.meshes.size(), st->glb_bytes += models[p.slot].size();
         }
     }
+
+    // The race view's lists (2), the mirror's (3), a two-player half's (4) and its mirror's (7): GT4's, in the same slots.
+    if (opt.scenery && models.count(1))
+        for (int s : {2, 3, 4, 7}) {
+            Bytes v = vis_lists(file.section(data, s), after_nodes);
+            if (!v.empty()) models[s] = std::move(v);
+        }
 
     // the file: slot 1 straight after the table, then the others each on 64 bytes
     std::map<int, Bytes> donor_secs;

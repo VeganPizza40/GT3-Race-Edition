@@ -84,6 +84,6 @@ Bytes game_logo_png(const std::string& disc_path);
 std::string course_pictures(const CourseEntry& e, const std::string& disc_path, const std::string& cache_dir);
 
 // The converter's version: a cached course made by another is made again.
-constexpr int kConverterVersion = 28;
+constexpr int kConverterVersion = 29;
 
 } // namespace gt3r::gt4

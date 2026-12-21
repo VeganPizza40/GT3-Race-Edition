@@ -345,6 +345,24 @@ TEST(gltf_layers) {
     CHECK(!load_glb(glb, o).meshes.empty());
 }
 
+// The course reader (one mesh per primitive) keeps each mesh's scenery node: a course's visibility lists (Vls0) name
+// the nodes to draw, so a converted GT4 course with its lists drew nothing when they were lost.
+TEST(gltf_course_reader_keeps_nodes) {
+    scene::Model m = every_field();
+    scene::Mesh other = m.meshes[0];
+    other.name = "scenery/node12";
+    other.node = 12;
+    m.meshes.push_back(other);
+    const Bytes glb = export_glb_layers({{&m, "scenery"}}, everything());
+    GlbOptions go;
+    go.course = true;
+    go.reflections = false;
+    const scene::Model back = load_glb(glb, go);
+    std::set<int> nodes;
+    for (const scene::Mesh& me : back.meshes) nodes.insert(me.node);
+    CHECK((nodes == std::set<int>{-1, 7, 12})); // (every_field's LOD 1 mesh has none)
+}
+
 TEST(gltf_road_reflection_settings_ini) {
     course::RoadReflectionSettings s;
     s.mode = 0x58, s.width = 32, s.height = 48, s.blur = 4, s.tint = {0.5f, 0.25f, 1}, s.gain = 0.9f;

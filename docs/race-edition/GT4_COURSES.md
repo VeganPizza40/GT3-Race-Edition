@@ -260,6 +260,15 @@ arc 36 m to 13.5, so it is taken slower): road cars 175 times off to 106, GT500 
 arcs' shape and fewer cuts went (133-220 times off); the corners only slower, none (183, 220); the first chicane's apex
 moved as well, more times off (144, 172).
 
+**GT4's visibility lists (converter version 29).** GT4 keeps a coarse copy of much of its ground (32-pixel grass and
+tarmac textures, rough edges) on the fine ground's surface, and its lists (Vls0, slots 2-4 and 7: GT3's layout, in the
+same frame) name it only for far view points. With no lists the converted courses drew every node from everywhere,
+and the coarse copy covered the fine one in patches: Suzuka's straight, run-offs and Esses showed blurred tarmac over
+the grass, sand and kerbs. The converter now writes GT4's lists into the same slots (what is drawn after the cars,
+slot 17, numbered past slot 1's nodes and listed everywhere), and the course reader keeps each glTF mesh's node
+(`extras.gt3r.node`), which the lists draw by. Checked on every GT4 course: at road points within 12 m of the route,
+the listed nodes cover the ground under the car (Suzuka's unlisted ground is the East course's link, off the route).
+
 ## What carries over, and what does not
 
 - GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass): copied as they are.

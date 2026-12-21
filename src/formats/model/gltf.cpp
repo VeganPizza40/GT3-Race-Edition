@@ -461,6 +461,10 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
     scene::Mesh body, env;
     body.name = "body";
     env.name = "body_env";
+    // Each of body's primitives' scenery node (extras.gt3r.node of the glTF node it came from; -1: none): a course's
+    // meshes keep it below, for its visibility lists (formats/course/visibility.h).
+    std::vector<int> prim_node;
+    int cur_node = -1;
     // One primitive per (material) run; vertices transformed into GT3 axes.
     auto add_primitive = [&](const Value& prim, const Mat4& world) {
         int mode = prim.has("mode") ? prim["mode"].integer() : 4;
@@ -605,7 +609,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
             p = state;
             p.first_index = first_index, p.index_count = count, p.texture = tex;
         }
-        if (p.index_count) body.primitives.push_back(p);
+        if (p.index_count) body.primitives.push_back(p), prim_node.push_back(cur_node);
         if (parts && p.index_count) {
             part.primitive = body.primitives.size() - 1;
             part.first = first, part.count = u32(body.vertices.size()) - first;
@@ -649,8 +653,11 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
             node["scale"][2].number(1) == 0)
             return;
         Mat4 world = parent * node_matrix(node);
-        if (node.has("mesh"))
+        if (node.has("mesh")) {
+            cur_node = node["extras"]["gt3r"]["node"].integer(-1);
             for (const Value& prim : g.doc["meshes"][size_t(node["mesh"].integer())]["primitives"].items()) add_primitive(prim, world);
+            cur_node = -1;
+        }
         for (const Value& c : node["children"].items()) visit(c.integer(), world, depth + 1);
     };
     // The roots of the layer asked for: by default those outside any layer and the "scenery" layer.
@@ -716,9 +723,11 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
     if (opt.livery && parts) apply_livery(model, body, *parts, opt);
     if (opt.course) {
         // One mesh per primitive, holding only its own vertices.
-        for (const scene::Primitive& p : body.primitives) {
+        for (size_t pi = 0; pi < body.primitives.size(); ++pi) {
+            const scene::Primitive& p = body.primitives[pi];
             scene::Mesh m;
             m.name = body.name + "/" + std::to_string(model.meshes.size());
+            m.node = pi < prim_node.size() ? prim_node[pi] : -1;
             std::unordered_map<u32, u32> remap;
             for (u32 k = p.first_index; k < p.first_index + p.index_count; ++k) {
                 u32 i = body.indices[k];

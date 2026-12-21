@@ -63,6 +63,7 @@ struct RaceCourse {
     std::unique_ptr<CourseQuery> query;                // the race's progress, grid, sectors
     std::unique_ptr<sim::CourseCollision> collision;   // the collision step's walls
     AiCourse ai;                                       // the AI course object (ai_course_setup)
+    double pace_edge = 0; // ours: the course file's own racing-line edge margin (slot 47 pace_edge=; 0: course_edge's)
     u64 file_hash = 0; // record_hash (base/bytes.h) of the file's bytes: the race records' data fingerprint (race/exact_setup.h)
 
     // From the course file's bytes; throws std::runtime_error when it has no road block.

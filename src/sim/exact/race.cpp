@@ -131,6 +131,24 @@ std::shared_ptr<const RaceCourse> RaceCourse::load(ByteSpan file, const ProgramD
     c->query = std::make_unique<CourseQuery>(c->road);
     c->collision = std::make_unique<sim::CourseCollision>(c->road);
     c->ai = ai_course_setup(*c->query, c->has_lines ? &c->lines : nullptr, d);
+    // Ours: a mod course's settings (slot 47: "GT3R", then key=value lines). pace_edge: the racing line's edge margin.
+    const ByteSpan tuning = cf.section(file, course::kSlotTuning);
+    if (tuning.size() > 4 && std::memcmp(tuning.data(), "GT3R", 4) == 0) {
+        const std::string text(reinterpret_cast<const char*>(tuning.data()) + 4, tuning.size() - 4);
+        size_t at = 0;
+        while (at < text.size()) {
+            size_t end = text.find('\n', at);
+            if (end == std::string::npos) end = text.size();
+            const std::string line = text.substr(at, end - at);
+            at = end + 1;
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            if (line.substr(0, eq) == "pace_edge") {
+                const double v = std::atof(line.c_str() + eq + 1);
+                if (0.5 <= v && v <= 4.0) c->pace_edge = v;
+            }
+        }
+    }
     return c;
 }
 
@@ -433,7 +451,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)
         const bool own = !(line && line[0] == '0');
         sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
-                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_edge(course_->file_hash))));
+                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash))));
     }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))

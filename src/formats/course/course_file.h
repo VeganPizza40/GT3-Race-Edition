@@ -64,6 +64,7 @@ enum Slot : int {
     kSlotCourseMap = 33,
     kSlotReplayCameras = 34,
     kSlotDriverSets = 37, // 37..40
+    kSlotTuning = 47,     // ours: a mod course's settings, "GT3R" then key=value lines (race.cpp RaceCourse::load)
     kSlotCount = 48,
 };
 

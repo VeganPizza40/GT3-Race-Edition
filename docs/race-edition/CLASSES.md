@@ -54,7 +54,8 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 | Road | **Road D** (city & kei) | 10 | pace 1.12–1.22 | fastest first: STORIA X4(J), VITZ RS 1.5(J), Mazda MX-5 Miata(J) … Mini Cooper 1.3i, ALTO WORKS |
 | Race | **Le Mans Prototypes & GT1** | 5 | 1.2–2.4 | Le Mans 1991–99 |
 | Race | **GT500** | 13 | 1.7–2.4 | JGTC GT500 2000 + GT3's LM race cars |
-| Race | **GT2 / GTS** | 9 | 1.7–2.9 | FIA GT / ALMS GTS |
+| Race | **GT2 / GTS** | 7 | 1.7–2.9 | FIA GT / ALMS GTS |
+| Race | **GT2 / GTS B** | 2 | — | GT2 / GTS cars off that class's pace |
 | Race | **GT300** | 3 | 3.3–3.9 | JGTC GT300 |
 | Race | **Touring Cars** | 6 | 2.2–2.3 | DTM 2000 / ITC / V8 Supercars |
 | Race | **Classic Racers** | 4 | 2.0–5.2 | GT40s, Cobra, Stratos |
@@ -268,17 +269,20 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **GT500** · SUBARU IMPREZA LM Race Car (—) · 4WD · 580 PS · 1150 kg · 1.98 kg/PS  ·  BoP +10 kg, 99% power  `impreza_lm_race_00`
 - **GT500** · MITSUBISHI FTO LM Race Car (—) · 4WD · 576 PS · 980 kg · 1.70 kg/PS  ·  BoP +40 kg, 93.5% power  `fto_lm_race_00`
 ### GT2 / GTS
-9 cars
+7 cars
 
 - **GT2 / GTS** · Chrysler Viper GTS-R Team Oreca (2000) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP +40 kg, 97% power  `viper_gtsr_oreca_00`
 - **GT2 / GTS** · Dodge Viper GTS-R Team Oreca (2000) · FR · 597 PS · 1150 kg · 1.93 kg/PS  ·  BoP +40 kg, 97% power  `dodge_viper_gtsr_oreca_00`
 - **GT2 / GTS** · Chevrolet Corvette C5R (2000) · FR · 629 PS · 1139 kg · 1.81 kg/PS  `corvette_cr5_00`
-- **GT2 / GTS** · Lister Storm V12 Race Car (1999) · FR · 602 PS · 1438 kg · 2.39 kg/PS  ·  BoP 104% power  `storm_v12_race_00`
 - **GT2 / GTS** · Gillet Vertigo Race Car (1997) · FR · 425 PS · 803 kg · 1.89 kg/PS  ·  BoP 104% power  `vertigo_97`
 - **GT2 / GTS** · Pagani Zonda Race Car (—) · MR · 661 PS · 1150 kg · 1.74 kg/PS  ·  BoP +40 kg, 92% power  `zonda_race_00`
 - **GT2 / GTS** · Chevrolet Camaro Race Car (—) · FR · 601 PS · 1160 kg · 1.93 kg/PS  ·  BoP 103.5% power  `camaro_race_00`
 - **GT2 / GTS** · DIABLO (2000) · MR · 600 PS · 1200 kg · 2.00 kg/PS  ·  BoP +40 kg, 95% power  `diablo_gt_00`
-- **GT2 / GTS** · Dodge Viper GTSR Concept (2000) · FR · 505 PS · 1475 kg · 2.92 kg/PS  ·  BoP 104% power  `viper_gtsr_00`
+### GT2 / GTS B
+2 cars (and GT4's BMW M3 GTR, +40 kg, 92% power): the GT2 / GTS cars 4–8% off that class's pace at 104% power, moved to a class of their own (2026-12-21; within 1% of each other on Trial Mountain, Grand Valley, Laguna Seca, Seattle and Suzuka)
+
+- **GT2 / GTS B** · Lister Storm V12 Race Car (1999) · FR · 602 PS · 1438 kg · 2.39 kg/PS  ·  BoP +40 kg, 94% power  `storm_v12_race_00`
+- **GT2 / GTS B** · Dodge Viper GTSR Concept (2000) · FR · 505 PS · 1475 kg · 2.92 kg/PS  ·  BoP 104% power  `viper_gtsr_00`
 ### GT300
 4 cars
 

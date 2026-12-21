@@ -606,6 +606,7 @@ private:
     void update_quick_menu_items();
     bool dirt_course() const;
     void open_prerace_menu(App& app);
+    void race_again(App& app); // (Restart, the result menu's START)
     void open_quick_menu(App& app);
     void update_quick_menu(App& app, double dt);
     std::vector<OptionRow> option_rows() const;

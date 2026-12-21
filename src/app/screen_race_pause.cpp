@@ -145,7 +145,7 @@ void RaceScreen::pause_result(App& app, PauseMenu::Result r) {
         // GT3 tears the race down and sets it up again: the paused music stops (music §2.4) and
         // the new run starts its own cues (resumed, a fail jingle played over the whole retry).
         if (online_) toast("Online races cannot be restarted");
-        else music_.stop(app.audio()), restart();
+        else music_.stop(app.audio()), race_again(app);
         break;
     case PauseMenu::Result::ReplayOptions: // GT3's REPLAY OPTIONS panel (replay_panel1/2.pmb)
         if (!replay_opts_loaded_)
@@ -173,7 +173,7 @@ void RaceScreen::pause_more_choose(App& app) {
     if (it == "Resume" || it == "Resume replay") {
         if (!(replaying_ && player_.done())) paused_ = false;
     } else if (it == "Restart") {
-        restart();
+        race_again(app);
     } else if (it == "Try again") {
         if (retry_locked_) quick_sounds_.play(app.audio().voices(), "disable"); // (a record: greyed until the next run)
         else pause_result(app, PauseMenu::Result::Retry);

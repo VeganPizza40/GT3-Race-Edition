@@ -329,6 +329,16 @@ void RaceScreen::open_prerace_menu(App& app) {
     start_menu_backdrop(true);
 }
 
+// The race from its start again. Ours, free tires: by way of the race menu, to choose the tires and stops anew; the grid, its
+// qualifying times and the plan last chosen are kept.
+void RaceScreen::race_again(App& app) {
+    restart();
+    if (race_free_tires_ && race_mode_ && field_ && !online_ && !two_player_ && menu_before_run()) {
+        LOG_INFO("Race: restarted; the race menu first (free tires)");
+        open_prerace_menu(app);
+    }
+}
+
 void RaceScreen::open_quick_menu(App& app) {
     prerace_ = false;
     finish_menu_shown_ = true;
@@ -406,6 +416,10 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
     }
     switch (act) {
     case QmAction::Start:
+        if (!prerace_ && race_free_tires_ && field_) { // (the result menu's: the race menu first)
+            race_again(app);
+            break;
+        }
         quick_ = false;
         prerace_ = false;
         if (scripted_choice && preset_.retry >= 0 && preset_.scripted_starts++ > 0) preset_.autodrive = false, preset_.script.clear();

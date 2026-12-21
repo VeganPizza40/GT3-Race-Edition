@@ -296,8 +296,8 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
             for (s32 gy = ee::to_int(ly / cell) - 2; gy <= ee::to_int(hy / cell) + 2; ++gy) grid[{gx, gy}].push_back(si);
     }
     // The nearest wall on either side of point (x, y) heading (tx, ty), within `range` (with a height: walls within 4 m of it,
-    // not a bridge's above or a road's below).
-    auto wall_gaps = [&](F x, F y, F tx, F ty, F range, F& left, F& right, const F* height) {
+    // not a bridge's above or a road's below; and with `along`, only walls running along the road).
+    auto wall_gaps = [&](F x, F y, F tx, F ty, F range, F& left, F& right, const F* height, bool along = true) {
         left = range, right = range;
         const auto it = grid.find({ee::to_int(x / cell), ee::to_int(y / cell)});
         if (it == grid.end()) return;
@@ -308,7 +308,7 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
             const F l2 = dx * dx + dy * dy;
             // (with a height, the racing line's corridor: only walls along the road, not one's end across it, as a pit
             // lane's divider has)
-            if (height && kZero < l2 && sqr(dx * tx + dy * ty) < F(0.16f) * l2) continue;
+            if (height && along && kZero < l2 && sqr(dx * tx + dy * ty) < F(0.16f) * l2) continue;
             F u = l2 == kZero ? kZero : ((x - g.ax) * dx + (y - g.ay) * dy) / l2;
             u = clampf(u, kZero, kOne);
             const F qx = g.ax + dx * u - x, qy = g.ay + dy * u - y;
@@ -325,13 +325,26 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
     // Off the walls: each point's nearest wall on either side (within 12 m), and the shift that leaves `clear` to it.
     {
         std::vector<F> shift(m);
+        // (with the road: the line's height, so a wall of a road below or a bridge above does not count, as for the corridor;
+        // Suzuka's 130R passes over two walls 6 m down, and pushing off them bent the line into kinks the cars braked and
+        // swerved for. A wall's end across the road still counts here: the line keeps clear of a pit divider's nose.)
+        s32 gseg = -1;
+        F gh = kZero;
+        bool have_h = false;
         for (size_t i = 0; i < m; ++i) {
             const size_t j = (i + 1) % m, h = (i + m - 1) % m;
             F tx = xs[j] - xs[h], ty = ys[j] - ys[h];
             const F tl = ee::sqrt(tx * tx + ty * ty);
             tx = tx / tl, ty = ty / tl;
+            bool on = false;
+            if (road) {
+                Ground g;
+                g.x = xs[i], g.z = -ys[i], g.h = gh, g.seg = gseg;
+                road->ground(g);
+                if (!g.miss && 0 <= g.seg) gseg = g.seg, gh = g.height, have_h = on = true;
+            }
             F left, right;
-            wall_gaps(xs[i], ys[i], tx, ty, F(12.0f), left, right, nullptr);
+            wall_gaps(xs[i], ys[i], tx, ty, F(12.0f), left, right, on && have_h ? &gh : nullptr, false);
             F s = kZero;
             if (left < clear) s = s - (clear - left);
             if (right < clear) s = s + (clear - right);

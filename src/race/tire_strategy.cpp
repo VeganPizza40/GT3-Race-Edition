@@ -72,7 +72,7 @@ constexpr StageTuning kStageTuning[] = {
                                               // race to win); worn, nearly as good as new (staying out pays)
     {5, 90000, 0.7f, 1.004f, 0, 1.0149f},    // Racing Medium: 1.5 s behind the softs (102.5 s)
     {7, 50000, 0.5f, 1.0f, 0, 1.0f},         // Racing Soft (101.0 s)
-    {10, 175000, 0.9f, 0, 0.84f, 1.029f},    // the arcade set (Controlled tires): slower than the hard and longer lived
+    {10, 175000, 0.9f, 0, 0.84f, 1.0075f},   // the arcade set (Controlled tires): between the soft and the medium, longest lived
                                              // (grip 0: controlled_mu, whatever its compound's)
 };
 // A set's life x its wear rate at a Professional CPU car's pace, per tire type, in kStintMetresAtRate1 (measured: a field of
@@ -98,10 +98,9 @@ constexpr float kLoadTermRef = 9244.0f;
 // curves give more for their grip than the racing sets'; the racing set, arc_racing, at 1.58 a Calsonic GT-R between its
 // medium's 85.1 to 85.75 s and hard's 85.7 to 86.1).
 constexpr float kControlledRoadMu = 1.35f, kControlledRacingMu = 1.58f;
-// GT3 original keeps those. Realistic and Proportionate (2026-12-21, asked for): less grip than a hard, about 0.7 % a lap slower
-// (measured with the Pace AI, fresh sets, against each car's hards: nine road cars on Trial Mountain, Grand Valley and
-// Laguna Seca, five race cars on some of them; at the old 1.35 the road cars were 3.7 to 5.4 % slower than their hards).
-constexpr float kTunedControlledRoadMu = 1.525f, kTunedControlledRacingMu = 1.533f;
+// GT3 original keeps those. Realistic and Proportionate (2026-12-21, asked for): a lap time half way between each car's softs'
+// and mediums' (measured with the Pace AI, fresh sets: five road and five race cars on Trial Mountain and Laguna Seca).
+constexpr float kTunedControlledRoadMu = 1.644f, kTunedControlledRacingMu = 1.64f;
 
 // Each course's tyre wear per metre over Trial Mountain's (measured: eight GT500 cars, Professional, Controlled tyres,
 // Proportionate, wear per lap over laps 1-6, the plans' distances by the course's own lap; the mean of the eight within

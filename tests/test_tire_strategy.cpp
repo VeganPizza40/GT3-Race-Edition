@@ -174,13 +174,13 @@ TEST(tire_strategy_sets_disc) {
     orig.mode = race::WearMode::Original;
     const race::TireSet os = race::tire_set(db, "rx7_rz_00", 7, orig);
     CHECK(os.tune.wear == 1 && os.tune.floor == 0 && os.wear_start < 0 && os.life_m > 0);
-    // Controlled tires: the arcade set lasts longer than a hard and is slower; the road set's grip and the racing set's each
+    // Controlled tires: the arcade set lasts longer than a hard, its pace between the soft's and the medium's; the road set's grip and the racing set's each
     // their own; GT3 original keeps the old grip. Proportionate: worn at nine tenths of the race, and no car stops.
     const race::TireSet a10 = race::tire_set(db, "rx7_rz_00", 10, realistic);
-    CHECK(a10.stage == 10 && a10.life_m == 175000 && std::fabs(a10.mu - 1.525f) < 1e-3f);
+    CHECK(a10.stage == 10 && a10.life_m == 175000 && std::fabs(a10.mu - 1.644f) < 1e-3f);
     const race::TireSet c10 = race::tire_set(db, "calsonic_gtr_00", 10, realistic);
-    CHECK(c10.stage == 10 && c10.life_m == 175000 && std::fabs(c10.mu - 1.533f) < 1e-3f);
-    if (rh) CHECK(a10.life_m > rh->life_m && a10.pace > rh->pace);
+    CHECK(c10.stage == 10 && c10.life_m == 175000 && std::fabs(c10.mu - 1.64f) < 1e-3f);
+    if (rh) CHECK(a10.life_m > rh->life_m && a10.pace < rh->pace);
     CHECK(std::fabs(race::tire_set(db, "rx7_rz_00", 10, orig).mu - 1.35f) < 1e-3f);
     race::TirePlan controlled;
     controlled.start = 10;

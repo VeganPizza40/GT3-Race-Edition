@@ -130,8 +130,10 @@ drifts towards the line at 0.8 m/s while no car is within 3.8 m on that side, 14
 the first braking zone (85 % rule, as `rejoin_end`). Cars on the line hold their place too, or the line carries them into their
 neighbours. A slot out past the road's edge joins the lane along the edge at once. 16 GT500 cars, off -> on, the slowest car at 3 s:
 Laguna Seca 67 -> 82 km/h, Grand Valley 69 -> 84, Suzuka 76 -> 84. Contacts in the first corners and the rest of lap 1 are up on
-some courses (more cars side by side). Known: with 32 cars on Trial Mountain slot 31 (car 30) starts against the wall, 14 m off
-the line, and loses about 8 s; it did before.
+some courses (more cars side by side). From the
+grid the Pace AI drives a car up to 25 m from the line (12 m otherwise): on Trial Mountain slot 31 of 32 is 14 m off it, and GT3's
+driver, which had it, crept for 8 s. Checked on 85 courses with 32 cars (`ai-bench secs=28`): no car left standing on tarmac but in
+the queues of Capri's and Assisi's narrow streets.
 
 Lapped cars (2026-12-21; GT3R_PACE_LAPPING=0 turns it off, to compare): a car with one a lap or more ahead within 30 m behind
 starts no pass of its own, moves 1.5 m off the line away from that car's side and lifts 3 % once it is within 10 m. The car lapping

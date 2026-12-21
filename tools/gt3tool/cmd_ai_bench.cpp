@@ -207,7 +207,7 @@ int ai_bench(Disc& disc, const Args& a) {
     int lappings = 0, lap_steps = 0, lap_held = 0;
     std::vector<int> lap_times;
     const auto t0 = std::chrono::steady_clock::now();
-    const u32 limit = u32(60 * 60 * std::max(laps, 1) * 4); // 4 minutes a lap at most
+    const u32 limit = opt.count("secs") ? u32(std::stoi(opt["secs"])) * 60 : u32(60 * 60 * std::max(laps, 1) * 4); // (secs=: stop then, to look at the start) // 4 minutes a lap at most
     u32 step = 0, started = 0;
     for (; step < limit; ++step) {
         field->player().step(sim::ControlInputs{}, 1.0 / 60.0);

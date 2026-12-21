@@ -3078,7 +3078,7 @@ private:
                                               : "Choose your tyres and pit stops with SETTING on the race menu";
         if (!tires_free_choice_allowed()) return "With tyre wear only";
         switch (race::WearMode(custom_.wear_mode)) {
-        case race::WearMode::Realistic: return custom_.controlled_tires ? "A set lasts about 175 km: longer than hards, with a little less grip"
+        case race::WearMode::Realistic: return custom_.controlled_tires ? "A set lasts about 175 km: longer than hards, with grip between softs and mediums"
                                                                                  : "Softs last about 50 km, mediums 90 km, hards 140 km";
         case race::WearMode::Proportionate:
             return custom_.controlled_tires ? "One set for the whole race, worn out over its last tenth (races of up to 30 laps)"

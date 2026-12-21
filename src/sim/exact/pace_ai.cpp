@@ -818,7 +818,9 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F e = p0.tx * ry - p0.ty * rx; // left of the path positive
     st.lat_err = e;
     st.near = st.idx;
-    if (F(12.0f) < ee::abs(e)) { // far off the line: GT3's driver finds its way back
+    // Far off the line: GT3's driver finds its way back. From the grid this one drives from further out: a full field's last
+    // slots can be 14 m from the line, where GT3's driver crept at 3 km/h for 8 s.
+    if ((st.launch != 0 && st.seen.empty() && c.laps <= 1 ? F(25.0f) : F(12.0f)) < ee::abs(e)) {
         st.idx = -1, st.off = st.off_goal = kZero, st.pass_car = -1, st.pass_side = 0;
         return false;
     }

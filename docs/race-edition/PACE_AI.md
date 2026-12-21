@@ -123,6 +123,16 @@ corner before); the ones that pulled out never drew alongside. Scored on the two
 0.43 and contacts 11.5 unchanged; same level: 88 -> 161 passes, walls 0.27 -> 0.66, contacts 5.1 -> 8.5. Tried and
 dropped: corner-to-corner pace variation and later braking when attacking (both fewer passes).
 
+Off the start (2026-12-21; GT3R_PACE_LAUNCH=0 turns it off, to compare): every car used to steer for the line at once, the grid
+squeezing into one file within 3 s and the boxed-in cars lifting. Now each keeps its grid slot's place across the road (`lane_at`:
+the line itself crosses the road, so an offset from it would not do; the road's width the median over 60 m each way) for 1.5 s, then
+drifts towards the line at 0.8 m/s while no car is within 3.8 m on that side, 14 m ahead or 10 m behind (more when closing), until
+the first braking zone (85 % rule, as `rejoin_end`). Cars on the line hold their place too, or the line carries them into their
+neighbours. A slot out past the road's edge joins the lane along the edge at once. 16 GT500 cars, off -> on, the slowest car at 3 s:
+Laguna Seca 67 -> 82 km/h, Grand Valley 69 -> 84, Suzuka 76 -> 84. Contacts in the first corners and the rest of lap 1 are up on
+some courses (more cars side by side). Known: with 32 cars on Trial Mountain slot 31 (car 30) starts against the wall, 14 m off
+the line, and loses about 8 s; it did before.
+
 Lapped cars (2026-12-21; GT3R_PACE_LAPPING=0 turns it off, to compare): a car with one a lap or more ahead within 30 m behind
 starts no pass of its own, moves 1.5 m off the line away from that car's side and lifts 3 % once it is within 10 m. The car lapping
 it goes for the pass at once, from 18 m back (12 m otherwise), and tries again after 0.5 s (2 s). `laps_car`: the race distance

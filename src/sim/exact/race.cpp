@@ -456,10 +456,10 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))
         if (FILE* o = std::fopen(f, "w")) {
-            std::fprintf(o, "i,x,y,len,kappa\n");
+            std::fprintf(o, "i,x,y,len,kappa,room_l,room_r\n");
             for (size_t i = 0; i < sh->path.p.size(); ++i) {
                 const PacePoint& q = sh->path.p[i];
-                std::fprintf(o, "%zu,%.3f,%.3f,%.3f,%.5f\n", i, q.x.host(), q.y.host(), q.len.host(), q.kappa.host());
+                std::fprintf(o, "%zu,%.3f,%.3f,%.3f,%.5f,%.2f,%.2f\n", i, q.x.host(), q.y.host(), q.len.host(), q.kappa.host(), q.room_l.host(), q.room_r.host());
             }
             std::fclose(o);
         }

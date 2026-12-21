@@ -523,6 +523,19 @@ void room_ahead(const PacePath& path, size_t i, s32 count, F& left, F& right) {
     }
 }
 
+// The room either side of the path around point i, as the road runs: the median over 60 m each way (a pit lane's mouth or a
+// run-off opens it for 20 to 40 m).
+void road_about(const PacePath& path, size_t i, F& left, F& right) {
+    std::array<F, 31> l, r;
+    for (size_t k = 0; k < l.size(); ++k) {
+        const PacePoint& p = path.p[path.wrap(s64(i) + (s64(k) - 15) * 2)];
+        l[k] = p.room_l, r[k] = p.room_r;
+    }
+    const auto less = [](F a, F b) { return a < b; };
+    std::nth_element(l.begin(), l.begin() + 15, l.end(), less), std::nth_element(r.begin(), r.begin() + 15, r.end(), less);
+    left = l[15], right = r[15];
+}
+
 // Whether `a` is a lap or more ahead of `b` in the race, `ds` metres ahead of it on the road (behind: negative): the race
 // distance between them less that is whole laps.
 bool laps_car(const Car& a, const Car& b, F ds, F lap) {
@@ -552,11 +565,20 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     const bool race_laps = lapping_on && st.seen.empty();
     s32 lapper = -1;
     F l_ds = kZero, l_lat = kZero;
+    // (off the start: a car in the way between this one's lane and the line)
+    const F inward = kZero < st.lane ? F(-1.0f) : F(1.0f);
+    bool lane_shut = false;
     F lo = F(-99.0f), hi = F(99.0f); // what the cars beside leave
     for (size_t k = 0; k < cars.size() && k < all.size(); ++k) {
         if (k == me) continue;
         F ds, lat;
         if (!locate(path, cars, all, k, i0, ds, lat)) continue;
+        if (st.launch == 1) { // (beside, or no proper gap: 14 m ahead or 10 m behind, more when closing)
+            const F side = (lat - st.off) * inward, dv = cars[k].speed - c.speed;
+            if (kZero < side && side < F(3.8f) && -(F(10.0f) + ee::max(kZero, dv) * kTwo) < ds &&
+                ds < F(14.0f) + ee::max(kZero, -dv) * F(3.0f))
+                lane_shut = true;
+        }
         if (race_laps && F(-30.0f) < ds && ds < F(3.0f) && (lapper < 0 || l_ds < ds) && c.speed < cars[k].speed + F(3.0f) &&
             laps_car(cars[k], c, ds, path.lap))
             lapper = s32(k), l_ds = ds, l_lat = lat;
@@ -677,6 +699,25 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
             if (F(-10.0f) < l_ds) st.give = 1;
         }
     }
+    // Off the start: the lane it started in, its place across the road (the line itself crosses it), straight on for 1.5 s, then over towards the line at 0.8 m/s while nothing is in
+    // the way there; from the lane a pass took it to, after one.
+    if (st.launch == 1) {
+        st.launch_t = st.launch_t + c.dt;
+        F left, right;
+        road_about(path, i0, left, right);
+        const F width = ee::max(left + right, F(3.0f));
+        if (0 <= st.pass_car) st.lane = st.off;
+        else {
+            const F most = kTwo * c.dt, step = F(0.8f) * c.dt;
+            if (kZero <= st.lane_at) st.lane = clampf(st.lane_at * width - right, st.lane - most, st.lane + most);
+            if (F(1.5f) < st.launch_t && !lane_shut) st.lane = ee::abs(st.lane) <= step ? kZero : st.lane + inward * step;
+            // (at most half a metre over from the car itself: it must be able to stop when something comes there)
+            const F in_most = st.off * inward + kHalf;
+            if (in_most < st.lane * inward && st.lane * inward <= kZero) st.lane = in_most * inward;
+            goal = st.lane;
+        }
+        st.lane_at = clampf((st.lane + right) / width, kZero, kOne);
+    }
     // The room it may use now: no more than it can give back, at 1.8 m/s sideways, before the road narrows (the next 3 s).
     F rl = F(99.0f), rr = F(99.0f), dist = kZero;
     const F vv = ee::max(av, F(5.0f));
@@ -698,7 +739,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     else goal = st.off; // (between two: hold the line it has)
     rl = ee::max(rl, kZero), rr = ee::max(rr, kZero);
     goal = clampf(goal, -rr, rl);
-    const F cap = st.rejoin != 0 ? F(12.0f) : F(6.0f);
+    const F cap = st.rejoin != 0 || st.launch == 1 ? F(12.0f) : F(6.0f);
     goal = clampf(goal, -cap, cap); // (never far off the line: the car follows it well only near it)
     st.off_goal = goal;
     // Towards it smoothly: a sideways speed that grows with the car's (faster when a car beside crowds it), reached and
@@ -715,11 +756,13 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     const F was_v = st.off_v;
     st.off_v = st.off_v + clampf(want_v - st.off_v, -dv, dv);
     const F next = st.off + st.off_v * c.dt;
+    // (off the start: in from a grid slot wider than the room smoothly, as its goal has it, not at once)
+    if (st.launch == 1) rl = ee::max(rl, st.off), rr = ee::max(rr, -st.off);
     st.off = clampf(next, -rr, rl);
     if (st.off != next) st.off_v = kZero;
     st.off_a = (st.off_v - was_v) / c.dt;
     // the car itself further out than the room here (it follows its offset a little behind): the offset pulled in by that
-    {
+    if (st.launch != 1) {
         F nl, nr;
         room_ahead(path, i0, 8, nl, nr);
         const F keep = F(0.6f);
@@ -805,6 +848,34 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         s64 dj = s64(st.rejoin_end) - s64(i0);
         if (dj < 0) dj += s64(n);
         if (s64(n) / 2 < dj) st.rejoin = 0; // (there)
+    }
+    // Off the start: the lane of its grid slot, until the first braking zone (where the plan first falls below 85 % of the most
+    // it reached since here, within 2 km). On the line too it keeps its place when the line crosses the
+    // road towards a car beside it. GT3R_PACE_LAUNCH=0: onto the line at once, to compare.
+    if (st.launch == 2) {
+        static const bool launch_on = !(std::getenv("GT3R_PACE_LAUNCH") && std::getenv("GT3R_PACE_LAUNCH")[0] == '0');
+        st.launch = 0;
+        if (launch_on && st.seen.empty() && st.rejoin == 0 && c.laps <= 1) {
+            F top = prof.v[i0], dist = kZero;
+            for (s32 k = 1; k < 4000 && dist < F(2000.0f); ++k) {
+                const size_t j = path.wrap(s64(i0) + k);
+                top = ee::max(top, prof.v[j]);
+                if (prof.v[j] < top * F(0.85f)) {
+                    st.launch_end = s32(j);
+                    break;
+                }
+                dist = dist + path.p[j].len;
+            }
+            // (a slot out past the road's edge, a full grid's last ones: the lane along the edge over the next 80 m, at once)
+            F rl, rr;
+            room_ahead(path, i0, 40, rl, rr);
+            if (0 <= st.launch_end) st.launch = 1, st.lane = st.off = st.off_goal = clampf(e, -rr, rl), st.off_v = kZero, st.launch_t = kZero, st.lane_at = F(-1.0f);
+        }
+    }
+    if (st.launch == 1) {
+        s64 dj = s64(st.launch_end) - s64(i0);
+        if (dj < 0) dj += s64(n);
+        if (s64(n) / 2 < dj) st.launch = 0; // (there)
     }
     racecraft(c, st, sh, cars, all, i0, e, av);
     const F e_r = e - st.off; // the offset from the line the car is driving

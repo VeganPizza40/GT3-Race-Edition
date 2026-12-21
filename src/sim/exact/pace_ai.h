@@ -99,6 +99,11 @@ struct PaceCar {
     s8 rejoin = 0;
     u8 left_pits = 0;
     s32 rejoin_end = -1;
+    // Off the start: 2 before the car first drives, 1 while it keeps the lane it started in (lane, its offset from the path;
+    // lane_at, its place across the road: 0 the right edge, 1 the left), drifting onto the line when there is room, until the path point where the first braking zone starts; then 0.
+    u8 launch = 2;
+    s32 launch_end = -1;
+    F lane, lane_at, launch_t;
     // Easy and Normal's mistakes: the laps it has run past the path's start, and the slip it is making in this stretch of
     // it (0 none, 1 braking early and slow through the corner, 2 running wide out of it).
     u16 lap = 0;

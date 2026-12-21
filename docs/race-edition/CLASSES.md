@@ -279,7 +279,7 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **GT2 / GTS** · Chevrolet Camaro Race Car (—) · FR · 601 PS · 1160 kg · 1.93 kg/PS  ·  BoP 103.5% power  `camaro_race_00`
 - **GT2 / GTS** · DIABLO (2000) · MR · 600 PS · 1200 kg · 2.00 kg/PS  ·  BoP +40 kg, 95% power  `diablo_gt_00`
 ### GT2 / GTS B
-2 cars (and GT4's BMW M3 GTR, +40 kg, 92% power): the GT2 / GTS cars 4–8% off that class's pace at 104% power, moved to a class of their own (2026-12-21; within 1% of each other on Trial Mountain, Grand Valley, Laguna Seca, Seattle and Suzuka)
+2 cars (and from GT4 the BMW M3 GTR, +40 kg, 92% power, and the Amuse S2000 GT1, +40 kg, 97% power, 3.6% off the GT500 pace at 104%): the GT2 / GTS cars 4–8% off that class's pace at 104% power, moved to a class of their own (2026-12-21; within 1% of each other on Trial Mountain, Grand Valley, Laguna Seca, Seattle and Suzuka)
 
 - **GT2 / GTS B** · Lister Storm V12 Race Car (1999) · FR · 602 PS · 1438 kg · 2.39 kg/PS  ·  BoP +40 kg, 94% power  `storm_v12_race_00`
 - **GT2 / GTS B** · Dodge Viper GTSR Concept (2000) · FR · 505 PS · 1475 kg · 2.92 kg/PS  ·  BoP 104% power  `viper_gtsr_00`

@@ -34,11 +34,11 @@ void RaceScreen::start_free_run(App& app) {
     // Gran Turismo 3: Sport: qualifying on SETTING's qualifying set, fresh (the race's plan back on after it).
     const bool qualifying = launch_.request.qualifying && (practice_minutes_ <= 0 || practice_done_) && !qualifying_done_;
     if (qualifying && race_free_tires_ && !player_tire_sets_.empty()) {
-        race::TirePlan q;
-        q.start = qual_stage();
-        LOG_INFO("Race: qualifying on %s", race::tire_choice_name(q.start).c_str());
-        fit_tires(app, q);
+        qual_plan_ = race::TirePlan{};
+        qual_plan_.start = qual_stage();
         qual_fitted_ = true;
+        LOG_INFO("Race: qualifying on %s", race::tire_choice_name(qual_plan_.start).c_str());
+        fit_tires(app);
     }
     free_run_ = true;
     quick_ = prerace_ = false;
@@ -73,7 +73,7 @@ void RaceScreen::end_free_run(App& app) {
     race_mode_ = true;
     if (qual_fitted_) { // (qualifying's set off: the race's plan)
         qual_fitted_ = false;
-        fit_tires(app, player_plan_);
+        fit_tires(app);
         player_tires_changed_ = false;
     }
     restart();
@@ -689,12 +689,9 @@ void RaceScreen::apply_player_tires(App& app) {
     toast("Settings applied");
 }
 
-// The player's car built on `plan` (Gran Turismo 3: Sport: qualifying's set), the opponents on theirs; the player's plan kept.
-void RaceScreen::fit_tires(App& app, const race::TirePlan& plan) {
-    const race::TirePlan keep = player_plan_;
-    player_plan_ = plan;
+// The player's car built on the plan it is on (Gran Turismo 3: Sport: qualifying's set, or the race's), the opponents on theirs.
+void RaceScreen::fit_tires(App& app) {
     set_tire_sources(courses_[size_t(course_sel_)].label);
-    player_plan_ = keep;
     build_vehicle(app);
 }
 
@@ -721,9 +718,9 @@ void RaceScreen::set_tire_sources(const std::string& course) {
             if (st >= 0) s += ", then " + race::tire_choice_name(st);
         return s;
     };
-    if (std::optional<ExactCarSource> src = source(launch_.request.car, player_plan_)) {
+    if (std::optional<ExactCarSource> src = source(launch_.request.car, fitted_plan())) {
         launch_source_ = *src;
-        LOG_INFO("Race: the player's car on %s", describe(player_plan_).c_str());
+        LOG_INFO("Race: the player's car on %s", describe(fitted_plan()).c_str());
     }
     race_opponent_sources_.clear();
     for (size_t i = 0; i < race_opponents_.size(); ++i) {

@@ -25,6 +25,7 @@
 #include "vfs/vfs.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -200,6 +201,11 @@ int ai_bench(Disc& disc, const Args& a) {
     std::vector<double> prog(size_t(n), 0.0);
     std::vector<s8> order(size_t(n * n), 0);
     int passes = 0;
+    // lapping: each time a car catches another a lap down (within 40 m) until it is 8 m past it: the seconds that took, and those
+    // it was within 14 m behind it
+    std::map<std::pair<int, int>, std::array<int, 2>> lapping;
+    int lappings = 0, lap_steps = 0, lap_held = 0;
+    std::vector<int> lap_times;
     const auto t0 = std::chrono::steady_clock::now();
     const u32 limit = u32(60 * 60 * std::max(laps, 1) * 4); // 4 minutes a lap at most
     u32 step = 0, started = 0;
@@ -287,6 +293,23 @@ int ai_bench(Disc& disc, const Args& a) {
                 prog[size_t(i)] = prog[size_t(i)] == 0.0 ? p : q;
             }
             for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j) {
+                    const double d = prog[size_t(i)] - prog[size_t(j)];
+                    if (i == j || d < 0.5 * lap_m) continue;
+                    const double gap = std::ceil((d - 8) / lap_m) * lap_m - d; // (i to the car it is catching, ahead; past it: negative)
+                    const auto it = lapping.find({i, j});
+                    if (it == lapping.end()) {
+                        if (gap > 0 && gap < 40 && !cs[size_t(i)].finished && !cs[size_t(j)].finished) lapping[{i, j}] = {0, 0};
+                        continue;
+                    }
+                    if (gap > 60 || cs[size_t(j)].driver_kind > 1 || cs[size_t(i)].driver_kind > 1) { // (by, or either away: the next lap down is far off)
+                        if (gap > lap_m * 0.9) ++lappings, lap_steps += it->second[0], lap_held += it->second[1], lap_times.push_back(it->second[0]);
+                        lapping.erase(it);
+                        continue;
+                    }
+                    ++it->second[0], it->second[1] += gap > 4 && gap < 14;
+                }
+            for (int i = 0; i < n; ++i)
                 for (int j = i + 1; j < n; ++j) {
                     const ex::Car &a = cs[size_t(i)], &b = cs[size_t(j)];
                     const double dpos = prog[size_t(i)] - prog[size_t(j)];
@@ -335,6 +358,11 @@ int ai_bench(Disc& disc, const Args& a) {
         std::printf("ORDER");
         for (int i : ord) std::printf(" %d", i);
         std::printf("\n");
+    }
+    if (lappings) {
+        std::sort(lap_times.begin(), lap_times.end());
+        std::printf("LAPPING %d: %.1f s each (median %.1f, worst tenth from %.1f), %.1f s of it held up close behind\n", lappings, lap_steps / 60.0 / lappings,
+                    lap_times[lap_times.size() / 2] / 60.0, lap_times[lap_times.size() * 9 / 10] / 60.0, lap_held / 60.0 / lappings);
     }
     const double cl = std::max(lapsum, 1);
     std::printf("SUMMARY %s best %.2f mean %.2f | per car-lap: wall %.2f car %.2f off %.2fs crawl %.2fs rev %.1f flick %.1f | passes %d\n",

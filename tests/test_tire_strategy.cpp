@@ -155,12 +155,12 @@ TEST(tire_strategy_sets_disc) {
     // (Stock and Sports themselves, as a car's sets, still)
     const race::TireSet sports = race::tire_set(db, "rx7_rz_00", 1, realistic), stock = race::tire_set(db, "rx7_rz_00", 0, realistic);
     for (const race::TireSet& s : road) CHECK(s.mu > 1.0f && s.mu < 2.2f);
-    // Realistic: the softs last 20 km, the mediums 50, the hards 80 (their wear rates scaled to it); the hards' worn grip
+    // Realistic: the softs last 50 km, the mediums 90, the hards 140 (their wear rates scaled to it); the hards' worn grip
     // nearly as good as new; the softer the set, the more grip.
     const race::TireSet *rs = find(road, 7), *rm = find(road, 5), *rh = find(road, 3), *sp = &sports, *st = &stock;
     CHECK(rs && rm && rh && sp && st);
     if (rs && rm && rh && sp && st) {
-        CHECK(rs->life_m == 20000 && rm->life_m == 50000 && rh->life_m == 80000 && sp->life_m == 120000);
+        CHECK(rs->life_m == 50000 && rm->life_m == 90000 && rh->life_m == 140000 && sp->life_m == 200000);
         CHECK(rh->floor == 0.89f && rh->tune.floor == 0.89f && rs->tune.floor == 0);
         CHECK(rs->mu > rm->mu && rm->mu > rh->mu && rh->mu > sp->mu && sp->mu > st->mu);
         CHECK(rs->wear_start == 0); // (no scrub-in)
@@ -174,11 +174,20 @@ TEST(tire_strategy_sets_disc) {
     orig.mode = race::WearMode::Original;
     const race::TireSet os = race::tire_set(db, "rx7_rz_00", 7, orig);
     CHECK(os.tune.wear == 1 && os.tune.floor == 0 && os.wear_start < 0 && os.life_m > 0);
-    // Controlled tires: the arcade set between a medium and a hard, the road set's grip and the racing set's each their own.
+    // Controlled tires: the arcade set lasts longer than a hard and is slower; the road set's grip and the racing set's each
+    // their own; GT3 original keeps the old grip. Proportionate: worn at nine tenths of the race, and no car stops.
     const race::TireSet a10 = race::tire_set(db, "rx7_rz_00", 10, realistic);
-    CHECK(a10.stage == 10 && a10.life_m == 65000 && std::fabs(a10.mu - 1.35f) < 1e-3f);
+    CHECK(a10.stage == 10 && a10.life_m == 175000 && std::fabs(a10.mu - 1.525f) < 1e-3f);
     const race::TireSet c10 = race::tire_set(db, "calsonic_gtr_00", 10, realistic);
-    CHECK(c10.stage == 10 && c10.life_m == 65000 && std::fabs(c10.mu - 1.58f) < 1e-3f);
+    CHECK(c10.stage == 10 && c10.life_m == 175000 && std::fabs(c10.mu - 1.533f) < 1e-3f);
+    if (rh) CHECK(a10.life_m > rh->life_m && a10.pace > rh->pace);
+    CHECK(std::fabs(race::tire_set(db, "rx7_rz_00", 10, orig).mu - 1.35f) < 1e-3f);
+    race::TirePlan controlled;
+    controlled.start = 10;
+    race::RaceSpec p12 = prop;
+    p12.laps = 12;
+    CHECK(std::fabs(race::tire_set(db, "calsonic_gtr_00", 10, p12).life_m - 0.9f * 12 * 4000) < 1);
+    CHECK(race::plan_tuning(db, "calsonic_gtr_00", controlled, p12).stay_out_lap == 1);
     CHECK(race::tire_code(db, "rx7_rz_00", 7) == "RS" && race::tire_code(db, "rx7_rz_00", 0) == "S");
     CHECK(race::tire_code(db, "rx7_rz_00", 10) == "AR" && race::tire_code(db, "calsonic_gtr_00", 10) == "AC");
     // A plan's race entry: its stops' parts (an open one none), each set's tune, the lap it stays out from.

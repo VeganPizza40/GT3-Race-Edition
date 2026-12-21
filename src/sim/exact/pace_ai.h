@@ -90,6 +90,9 @@ struct PaceCar {
     s32 near = -1;       // (any car, driven or not: its nearest path point as the others last found it)
     F fr;                // how long it has been held up lately (s): it follows closer the longer
     u8 give = 0;         // 1 while letting a car past that has long been held up behind it (a little off the pace)
+    // Being lapped: the car a lap or more ahead close behind it (-1 none) and for how long (s).
+    s32 lapper = -1;
+    F lapper_t;
     // Out of the pit lane: the side of the road it came out on (1 left, -1 right, 0 none), kept until the path point where the
     // first braking zone after the exit starts (it does not cut across the cars on the racing line); left_pits: GT3's driver
     // was driving it out of the pit lane (kind 4) when it last had it.

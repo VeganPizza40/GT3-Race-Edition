@@ -66,14 +66,14 @@ struct StageTuning {
     float realistic_m, proportionate, grip, floor, pace;
 };
 constexpr StageTuning kStageTuning[] = {
-    {0, 120000, 1.5f, 0.936f, 0, 1.069f},    // Stock: about 4 s a lap behind the hards (108.0 s)
-    {1, 120000, 1.5f, 0.959f, 0, 1.0495f},   // Sports: about 2 s behind (106.0 s)
-    {3, 80000, 0.9f, 1.022f, 0.89f, 1.0218f}, // Racing Hard: 0.7 s a lap behind the mediums (103.2 s; 1.5 s left them no
+    {0, 200000, 1.5f, 0.936f, 0, 1.069f},    // Stock: about 4 s a lap behind the hards (108.0 s)
+    {1, 200000, 1.5f, 0.959f, 0, 1.0495f},   // Sports: about 2 s behind (106.0 s)
+    {3, 140000, 0.9f, 1.022f, 0.89f, 1.0218f}, // Racing Hard: 0.7 s a lap behind the mediums (103.2 s; 1.5 s left them no
                                               // race to win); worn, nearly as good as new (staying out pays)
-    {5, 50000, 0.7f, 1.004f, 0, 1.0149f},    // Racing Medium: 1.5 s behind the softs (102.5 s)
-    {7, 20000, 0.5f, 1.0f, 0, 1.0f},         // Racing Soft (101.0 s)
-    {10, 65000, 0.8f, 0, 0.84f, 1.0183f},   // the arcade set (Controlled tires): between the medium and the hard in life,
-                                             // pace and worn grip (grip 0: controlled_mu, whatever its compound's)
+    {5, 90000, 0.7f, 1.004f, 0, 1.0149f},    // Racing Medium: 1.5 s behind the softs (102.5 s)
+    {7, 50000, 0.5f, 1.0f, 0, 1.0f},         // Racing Soft (101.0 s)
+    {10, 175000, 0.9f, 0, 0.84f, 1.029f},    // the arcade set (Controlled tires): slower than the hard and longer lived
+                                             // (grip 0: controlled_mu, whatever its compound's)
 };
 // A set's life x its wear rate at a Professional CPU car's pace, per tire type, in kStintMetresAtRate1 (measured: a field of
 // twelve mixed cars on Trial Mountain; slower drivers slide less and make a set last longer: Easy about 1.6 times).
@@ -98,6 +98,10 @@ constexpr float kLoadTermRef = 9244.0f;
 // curves give more for their grip than the racing sets'; the racing set, arc_racing, at 1.58 a Calsonic GT-R between its
 // medium's 85.1 to 85.75 s and hard's 85.7 to 86.1).
 constexpr float kControlledRoadMu = 1.35f, kControlledRacingMu = 1.58f;
+// GT3 original keeps those. Realistic and Proportionate (2026-12-21, asked for): less grip than a hard, about 0.7 % a lap slower
+// (measured with the Pace AI, fresh sets, against each car's hards: nine road cars on Trial Mountain, Grand Valley and
+// Laguna Seca, five race cars on some of them; at the old 1.35 the road cars were 3.7 to 5.4 % slower than their hards).
+constexpr float kTunedControlledRoadMu = 1.525f, kTunedControlledRacingMu = 1.533f;
 
 // Each course's tyre wear per metre over Trial Mountain's (measured: eight GT500 cars, Professional, Controlled tyres,
 // Proportionate, wear per lap over laps 1-6, the plans' distances by the course's own lap; the mean of the eight within
@@ -157,8 +161,11 @@ bool arcade_racing_set(const data::CarDatabase& db, const std::string& label) {
     return r && r->size() >= 0x28 && rd64(*r, 0x20) == db::id_hash("arc_racing");
 }
 
-float controlled_mu(const data::CarDatabase& db, const std::string& label) {
-    return arcade_racing_set(db, label) ? kControlledRacingMu : kControlledRoadMu;
+float controlled_mu(const data::CarDatabase& db, const std::string& label, WearMode mode) {
+    static const float env = [] { const char* e = std::getenv("GT3R_CONTROLLED_GRIP"); return e ? float(std::atof(e)) : 1.0f; }(); // (to measure)
+    const bool racing = arcade_racing_set(db, label);
+    if (mode == WearMode::Original) return racing ? kControlledRacingMu : kControlledRoadMu;
+    return env * (racing ? kTunedControlledRacingMu : kTunedControlledRoadMu);
 }
 
 } // namespace
@@ -184,7 +191,7 @@ TireSet tire_set(const data::CarDatabase& db, const std::string& label, int stag
     s.stage = stage, s.mu = (fm + rm) / 2, s.wear_rate = (fw + rw) / 2;
     const float compound_floor = std::min(1.0f, 1.25f / std::max(s.mu, 0.1f)); // (tyre record mu[11], physics §6.5)
     const StageTuning* t = stage_tuning(stage);
-    if (t) s.tune.grip = t->grip > 0 ? t->grip : controlled_mu(db, label) / std::max(s.mu, 0.1f);
+    if (t) s.tune.grip = t->grip > 0 ? t->grip : controlled_mu(db, label, race.mode) / std::max(s.mu, 0.1f);
     if (s.wear_rate > 0) {
         if (race.mode == WearMode::Original || !t) {
             s.life_m = kStintMetresAtRate1 / s.wear_rate * life_calibration(stage);
@@ -450,6 +457,12 @@ PlanTuning plan_tuning(const data::CarDatabase& db, const std::string& label, co
     if (const TireSet* s = find_set(sets, plan.start)) out.tune[0] = s->tune;
     for (size_t k = 0; k < 3; ++k)
         if (const TireSet* s = find_set(sets, plan.stops[k])) out.tune[k + 1] = s->tune;
+    // Controlled tires, Proportionate: the set is for the whole race, worn out over its last tenth. Nobody stops, a car that
+    // wears its tyres faster than the plan either.
+    if (plan.start == 10 && race.mode == WearMode::Proportionate) {
+        out.stay_out_lap = 1;
+        return out;
+    }
     // The laps at the end on which it keeps the set it finishes on, worn, rather than stop.
     int used = 0;
     const TireSet *last = nullptr, *next = nullptr;

@@ -861,7 +861,9 @@ private:
     int qual_stage() const;
     std::vector<std::array<int, 3>> plan_stints(const race::TirePlan& plan) const;
     const std::vector<race::TirePlan>& leaning_plans();
-    void fit_tires(App& app, const race::TirePlan& plan); // the player's car built on `plan` (qualifying's set, the race's)
+    // The plan of the tyres on the player's car now: qualifying's set while it is fitted, else the race's.
+    const race::TirePlan& fitted_plan() const { return qual_fitted_ ? qual_plan_ : player_plan_; }
+    void fit_tires(App& app); // the player's car built on fitted_plan()
 
     // Results (screen_race_results.cpp)
     static std::string ascii(const std::string& s);
@@ -1388,6 +1390,7 @@ private:
     bool sport_grid_follow_ = true;         // kept on the player's row until scrolled
     int qual_tire_ = -1;                    // SETTINGS' qualifying set (-1: the softest)
     bool qual_fitted_ = false;              // the car is on it (qualifying)
+    race::TirePlan qual_plan_;              // the set it is on then, as a plan
     std::vector<race::TirePlan> leaning_plans_;
     std::optional<race::PhotoCamera> photo_; // photo mode is on (paused, over the Select list)
     float photo_alpha_ = 0;           // the paused moment: its place in the tick and the player's car there

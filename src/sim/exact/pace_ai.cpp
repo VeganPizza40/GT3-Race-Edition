@@ -523,6 +523,13 @@ void room_ahead(const PacePath& path, size_t i, s32 count, F& left, F& right) {
     }
 }
 
+// Whether `a` is a lap or more ahead of `b` in the race, `ds` metres ahead of it on the road (behind: negative): the race
+// distance between them less that is whole laps.
+bool laps_car(const Car& a, const Car& b, F ds, F lap) {
+    const F d = ee::int_to_f(s32(a.laps) - s32(b.laps)) * lap + (a.f3e4 - b.f3e4) - ds;
+    return lap * kHalf < d;
+}
+
 } // namespace
 
 // Racecraft: the offset from the path the car drives. Held up behind a slower car, it moves out to pass on the side with
@@ -540,11 +547,19 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // the car ahead in this car's lane, and the cars beside it
     s32 ahead = -1;
     F a_ds = kZero, a_lat = kZero;
+    // (lapping, GT3R_PACE_LAPPING=0: none of it, to compare) the car a lap or more ahead close behind this one
+    static const bool lapping_on = !(std::getenv("GT3R_PACE_LAPPING") && std::getenv("GT3R_PACE_LAPPING")[0] == '0');
+    const bool race_laps = lapping_on && st.seen.empty();
+    s32 lapper = -1;
+    F l_ds = kZero, l_lat = kZero;
     F lo = F(-99.0f), hi = F(99.0f); // what the cars beside leave
     for (size_t k = 0; k < cars.size() && k < all.size(); ++k) {
         if (k == me) continue;
         F ds, lat;
         if (!locate(path, cars, all, k, i0, ds, lat)) continue;
+        if (race_laps && F(-30.0f) < ds && ds < F(3.0f) && (lapper < 0 || l_ds < ds) && c.speed < cars[k].speed + F(3.0f) &&
+            laps_car(cars[k], c, ds, path.lap))
+            lapper = s32(k), l_ds = ds, l_lat = lat;
         if (ee::abs(ds) < F(5.5f)) { // beside (overlapping)
             if (e < lat) hi = ee::min(hi, lat - gapw);
             else lo = ee::max(lo, lat + gapw);
@@ -553,6 +568,16 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         if (F(5.5f) <= ds && ds < F(40.0f) && ee::abs(lat - st.off) < F(2.4f) && (ahead < 0 || ds < a_ds))
             ahead = s32(k), a_ds = ds, a_lat = lat;
     }
+    // (half a second before it counts: a car's laps and its metres turn over a moment apart at the line)
+    if (0 <= lapper && lapper == st.lapper) st.lapper_t = ee::min(st.lapper_t + c.dt, F(20.0f));
+    else st.lapper_t = kZero;
+    st.lapper = lapper;
+    const bool lapped = 0 <= lapper && F(0.5f) < st.lapper_t;
+    // (this car laps the one ahead: that one gives it room, so it goes for it sooner and from further back)
+    // (a car the Pace AI does not drive, the player's, keeps no such note: by the laps alone)
+    const bool lapping = race_laps && 0 <= ahead &&
+                         (all[size_t(ahead)].driving ? all[size_t(ahead)].lapper == s32(me) && F(0.5f) < all[size_t(ahead)].lapper_t
+                                                     : laps_car(c, cars[size_t(ahead)], kZero - a_ds, path.lap));
     // Held up: close behind a car slower than this car's plan here (stuck counts up; below zero, after a pass given up, the
     // wait before another).
     // (really held: this car itself kept well under its plan by it, not a car of its own pace a tow ahead)
@@ -563,7 +588,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     const bool close = 0 <= ahead && a_ds < F(13.0f) && cars[size_t(ahead)].speed < plan;
     if (st.stuck < kZero) st.stuck = ee::min(kZero, st.stuck + c.dt);
     else st.stuck = held || close ? st.stuck + c.dt : ee::max(kZero, st.stuck - c.dt * kTwo);
-    const F wait = held ? F(0.3f) : F(2.0f);
+    const F wait = lapping ? kZero : held ? F(0.3f) : F(2.0f);
     // Pulling out: from the tow, close behind (12 m, centre to centre) and at least as fast, before a braking zone (6 s at
     // most ahead), to the inside of its corner when there is room for it there, else round the outside; with no braking
     // zone ahead, to whichever side has room; not while the car ahead is itself pulling out to pass (it follows that one
@@ -571,9 +596,10 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // Or catching it fast (a straight's speed): pulled out to whichever side has room, so it goes by on the straight
     // instead of lifting behind.
     const F closing = 0 <= ahead ? c.speed - cars[size_t(ahead)].speed : kZero;
-    const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < F(2.5f);
-    if (st.rejoin == 0 && st.pass_car < 0 && 0 <= ahead && all[size_t(ahead)].pass_car < 0 &&
-        (catching || ((held || close) && wait < st.stuck && a_ds < F(12.0f) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
+    const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < (lapping ? F(4.0f) : F(2.5f));
+    // (a car being lapped starts no pass of its own)
+    if (!lapped && st.rejoin == 0 && st.pass_car < 0 && 0 <= ahead && (all[size_t(ahead)].pass_car < 0 || lapping) &&
+        (catching || ((held || close) && wait < st.stuck && a_ds < (lapping ? F(18.0f) : F(12.0f)) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
         // the next braking zone: where the plan drops a tenth below this car's speed, within 6 s; its corner's inside
         const PaceProfile& pr = *sh.cars[me];
         F bdist = kZero, bturn = kZero;
@@ -611,7 +637,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         else st.pass_t = st.pass_t + c.dt;
         const bool give_up = !on || F(20.0f) < ds || (F(4.0f) < st.pass_t && F(3.0f) < ds);
         if (on && ds < F(-7.0f)) st.pass_car = -1, st.pass_side = 0, st.fr = kZero; // (by: back to the line)
-        else if (give_up) st.pass_car = -1, st.pass_side = 0, st.stuck = F(-2.0f);
+        else if (give_up) st.pass_car = -1, st.pass_side = 0, st.stuck = lapping ? F(-0.5f) : F(-2.0f);
         else {
             // (beside where it is, or where it is heading when it is pulling out to pass too: as far as the room lets it, below)
             const PaceCar& t = all[size_t(st.pass_car)];
@@ -640,6 +666,15 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
                 goal = F(-1.5f) * ee::int_to_f(all[k].pass_side);
                 break;
             }
+        }
+        // Being lapped (blue flags): on its line at its own pace, but over to one side for the car lapping it: the side away
+        // from its pass, or before it has picked one the side away from where it is, 1.5 m, on the straights and gentle bends; off the
+        // pace a little (as above) once it is alongside or on its bumper.
+        if (lapped) {
+            const s8 ps = all[size_t(lapper)].pass_car == s32(me) ? all[size_t(lapper)].pass_side : s8(0);
+            if (ps != 0) goal = F(-1.5f) * ee::int_to_f(ps);
+            else if (ee::abs(path.p[i0].kappa) < F(0.004f) && F(0.5f) < ee::abs(l_lat - e)) goal = kZero < l_lat - e ? F(-1.5f) : F(1.5f);
+            if (F(-10.0f) < l_ds) st.give = 1;
         }
     }
     // The room it may use now: no more than it can give back, at 1.8 m/s sideways, before the road narrows (the next 3 s).

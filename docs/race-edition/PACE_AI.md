@@ -123,6 +123,15 @@ corner before); the ones that pulled out never drew alongside. Scored on the two
 0.43 and contacts 11.5 unchanged; same level: 88 -> 161 passes, walls 0.27 -> 0.66, contacts 5.1 -> 8.5. Tried and
 dropped: corner-to-corner pace variation and later braking when attacking (both fewer passes).
 
+Lapped cars (2026-12-21; GT3R_PACE_LAPPING=0 turns it off, to compare): a car with one a lap or more ahead within 30 m behind
+starts no pass of its own, moves 1.5 m off the line away from that car's side and lifts 3 % once it is within 10 m. The car lapping
+it goes for the pass at once, from 18 m back (12 m otherwise), and tries again after 0.5 s (2 s). `laps_car`: the race distance
+between them less that on the road, held 0.5 s (laps and metres turn over a moment apart at the line). ai-bench's LAPPING line:
+16 cars of Le Mans, GT2 / GTS and GT2 / GTS B, seconds from 40 m behind to 8 m past, off -> on, 14 or 16 laps: Trial Mountain
+17.7 -> 14.1, Laguna Seca 21.0 -> 16.2, Seattle 19.4 -> 16.2, Suzuka 15.1 -> 13.7, Midfield 19.5 -> 15.0, Grand Valley 19.8 ->
+18.5; car contacts per car-lap 0.21-0.33 -> 0.21-0.35. No lapping: the same race to the bit. Tried and dropped: a bigger lift from
+further back, and pulling out into less room (slower lapping on Trial Mountain, more contact).
+
 Second round (the user: half the field stuck behind a slow car at Hong Kong; contact acceptable): the user's race
 replayed (hk.sh: 24 GT500 cars with the GT4 ones, ai-bench mods= and slot=): the Amuse S2000 GT1, 3 % slower (corner
 car: slow on the straights) held 9 cars for 10 laps. Catching, 1.2 m follow when stuck and letting long-held cars by:

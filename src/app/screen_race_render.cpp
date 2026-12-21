@@ -714,10 +714,10 @@ HudData RaceScreen::hud_data(int player) {
             d.show_tires = true;
             for (int i = 0; i < 4; ++i) d.tire_levels[size_t(i)] = t->wear_level[size_t(i)];
             // Ours (Quick race's tire plans): the set the player's car is on.
-            if (player_plan_.start >= 0) {
+            if (const race::TirePlan& plan = fitted_plan(); plan.start >= 0) {
                 const RaceField* f = exact_field();
                 d.tire_code = race::tire_code(db_, launch_.request.car,
-                                              race::plan_set_after(player_plan_, f ? f->player_tire_stops() : 0));
+                                              race::plan_set_after(plan, f ? f->player_tire_stops() : 0));
             }
         }
     if (license_times_.valid() && !p2) {

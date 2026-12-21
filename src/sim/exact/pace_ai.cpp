@@ -559,7 +559,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // instead of lifting behind.
     const F closing = 0 <= ahead ? c.speed - cars[size_t(ahead)].speed : kZero;
     const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < F(2.5f);
-    if (st.pass_car < 0 && 0 <= ahead && all[size_t(ahead)].pass_car < 0 &&
+    if (st.rejoin == 0 && st.pass_car < 0 && 0 <= ahead && all[size_t(ahead)].pass_car < 0 &&
         (catching || ((held || close) && wait < st.stuck && a_ds < F(12.0f) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
         // the next braking zone: where the plan drops a tenth below this car's speed, within 6 s; its corner's inside
         const PaceProfile& pr = *sh.cars[me];
@@ -640,6 +640,8 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         rl = ee::min(rl, p.room_l - keep + give), rr = ee::min(rr, p.room_r - keep + give);
         dist = dist + p.len;
     }
+    // (out of the pit lane: its side, as far out as the room here leaves, 1 m in)
+    if (st.rejoin != 0) goal = 0 < st.rejoin ? path.p[i0].room_l - kOne : kOne - path.p[i0].room_r;
     // (a slip, Easy and Normal: running 1.5 m wide of the line in this stretch's corners, as far as the road lets it)
     if (st.slip == 2 && st.pass_car < 0 && !st.give && F(0.004f) < ee::abs(path.p[i0].kappa))
         goal = goal + (path.p[i0].kappa < kZero ? F(1.5f) : F(-1.5f));
@@ -648,7 +650,7 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     else goal = st.off; // (between two: hold the line it has)
     rl = ee::max(rl, kZero), rr = ee::max(rr, kZero);
     goal = clampf(goal, -rr, rl);
-    const F cap = F(6.0f);
+    const F cap = st.rejoin != 0 ? F(12.0f) : F(6.0f);
     goal = clampf(goal, -cap, cap); // (never far off the line: the car follows it well only near it)
     st.off_goal = goal;
     // Towards it smoothly: a sideways speed that grows with the car's (faster when a car beside crowds it), reached and
@@ -689,6 +691,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     // GT3's driver keeps the pit lane, the stop line, the recovery and the stop driver.
     if (d.state != 0 || d.line == 3 || d.line == 4 || c.driver_kind > 1 || d.stop != 0) {
         st.idx = -1, st.off = st.off_goal = kZero, st.pass_car = -1, st.pass_side = 0;
+        st.left_pits = c.driver_kind == 4 ? u8(1) : u8(0), st.rejoin = 0;
         return false;
     }
     const size_t n = path.p.size();
@@ -730,6 +733,31 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     }
     const F v = c.speed;
     const F av = ee::abs(v);
+    // Just out of the pit lane, to one side of the line: that side held until the first braking zone after the exit (where
+    // the plan first falls below 85% of the most it reached since the exit, within 2 km), from where the car is.
+    if (st.left_pits) {
+        st.left_pits = 0;
+        if (F(1.5f) < ee::abs(e)) {
+            const PaceProfile& pr = *sh.cars[ci];
+            F top = pr.v[i0], dist = kZero;
+            s32 end = -1;
+            for (s32 k = 1; k < 4000 && dist < F(2000.0f); ++k) {
+                const size_t j = path.wrap(s64(i0) + k);
+                top = ee::max(top, pr.v[j]);
+                if (pr.v[j] < top * F(0.85f)) {
+                    end = s32(j);
+                    break;
+                }
+                dist = dist + path.p[j].len;
+            }
+            if (0 <= end) st.rejoin = kZero < e ? s8(1) : s8(-1), st.rejoin_end = end, st.off = st.off_goal = e, st.off_v = kZero;
+        }
+    }
+    if (st.rejoin != 0) {
+        s64 dj = s64(st.rejoin_end) - s64(i0);
+        if (dj < 0) dj += s64(n);
+        if (s64(n) / 2 < dj) st.rejoin = 0; // (there)
+    }
     racecraft(c, st, sh, cars, all, i0, e, av);
     const F e_r = e - st.off; // the offset from the line the car is driving
 

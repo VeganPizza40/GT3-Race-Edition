@@ -90,6 +90,12 @@ struct PaceCar {
     s32 near = -1;       // (any car, driven or not: its nearest path point as the others last found it)
     F fr;                // how long it has been held up lately (s): it follows closer the longer
     u8 give = 0;         // 1 while letting a car past that has long been held up behind it (a little off the pace)
+    // Out of the pit lane: the side of the road it came out on (1 left, -1 right, 0 none), kept until the path point where the
+    // first braking zone after the exit starts (it does not cut across the cars on the racing line); left_pits: GT3's driver
+    // was driving it out of the pit lane (kind 4) when it last had it.
+    s8 rejoin = 0;
+    u8 left_pits = 0;
+    s32 rejoin_end = -1;
     // Easy and Normal's mistakes: the laps it has run past the path's start, and the slip it is making in this stretch of
     // it (0 none, 1 braking early and slow through the corner, 2 running wide out of it).
     u16 lap = 0;

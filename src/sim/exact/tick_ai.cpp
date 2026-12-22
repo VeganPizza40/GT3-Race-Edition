@@ -428,6 +428,11 @@ void ai_step(Car& c, const AiInputs& in, AiPlan& plan) {
     if (c.clutch == 0) c.clutch_req = 3 * s32(c.p.d.up_rpm) / 4 < s32(c.rpm) ? kOne : kZero;
     else c.clutch_req = s32(c.rpm) < s32(c.p.e.idle) ? kZero : kOne;
     ai_decide(c, in, plan);
+    // Ours, on dirt: knocked down to a crawl in first with the clutch locked, the engine stays too low to pull (6 km/h for 18 s
+    // on the throttle, the wheels slipping). The clutch out for a tick: it stays out until the revs are up (above), as at the start.
+    if (in.relaunch && c.clutch == 1 && c.gear == 1 && c.ai.state == 0 && kHalf < c.ai.throttle && ee::abs(c.speed) < F(4.0f) &&
+        2 * s32(c.rpm) < s32(c.p.d.up_rpm))
+        c.clutch_req = kZero;
     plan.pace_step(c);
 }
 

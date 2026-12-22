@@ -329,6 +329,11 @@ TEST(big_field_full_grid) {
             for (size_t j = 0; j < i; ++j) CHECK(std::hypot((*g)[i].x - (*g)[j].x, (*g)[i].z - (*g)[j].z) > 2.5f);
     }
     CHECK(race::full_grid("no_such_course") == nullptr);
+    r.entries[1].relaunch = true; // (version 15)
+    const Bytes later = r.serialize();
+    CHECK(later[4] == 15);
+    const ex::RaceRecord z = ex::RaceRecord::parse(later);
+    CHECK(!z.entries[0].relaunch && z.entries[1].relaunch && z.entries[1].place.has_value());
 }
 
 // The HUD's place past GT3's twelve strings, made of the same glyphs.

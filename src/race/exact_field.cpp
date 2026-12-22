@@ -537,6 +537,7 @@ public:
                 const GridPlace& p = (*places)[size_t(std::clamp(int(e.grid_slot), 0, int(places->size()) - 1))];
                 const auto raw = [](float v) { return ex::F::raw(std::bit_cast<u32>(v)); };
                 e.place = {raw(p.x), raw(p.y), raw(p.z), raw(p.yaw)};
+                e.relaunch = rs.course_category == 2 && !(std::getenv("GT3R_RELAUNCH") && std::getenv("GT3R_RELAUNCH")[0] == '0'); // (dev: 0, to compare)
             }
         // The solo modes' recorders (the race object's: the player's device recording the run, the ghost's playing, the free
         // run's lap recording and best lap): a free run's carried from the visit's runs, a whole-run ghost's recording on the

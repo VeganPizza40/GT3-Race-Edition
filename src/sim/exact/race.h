@@ -353,6 +353,7 @@ private:
     u32 x70_ = 0, ghost_switch_ = 0;
     bool effects_ = true;
     u8 category_ = 0;
+    bool relaunch_ = false;  // ours: StartEntry::relaunch, on dirt
     bool full_grid_ = false; // ours: cars on places of their own (StartEntry::place)
 
     std::vector<Car> cars_;

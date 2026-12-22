@@ -223,6 +223,7 @@ ExactRace::ExactRace(const RaceSetup& s) {
     r.start_type = s.start_type, r.kind = kind_, r.handicap = s.handicap, r.mark_pit = has_pits(kind_);
     r.info = s.info, r.conductor = s.conductor, r.course_addr = s.course_addr, r.road = s.road_addr;
     full_grid_ = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.place.has_value(); });
+    relaunch_ = category_ == 2 && std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.relaunch; });
     r.made_grid = s.made_grid, r.walls = course_->collision.get();
     const StartResult sr = start_cars(r, s.entries);
     cars_.resize(n);
@@ -939,6 +940,7 @@ void ExactRace::run(std::span<const PadFrame> pads, int mode) {
             k.ai.course_category = category_;
             k.ai.start_speed = cfg_[0];
             k.ai.full_grid = full_grid_;
+            k.ai.relaunch = relaunch_;
             k.mark_flagged = pits;
             k.box_heading = pit_box_heading(course_->ai, c.pit_box);
             // 0x1E0668 reads the switch only with +0x70 clear; NTSC-J's (0x1DE040) reads only the switch

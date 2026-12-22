@@ -290,3 +290,6 @@ each entry (StartEntry::place; race record version 14, online protocol 8), not i
 replace items 9, 10 and 12: Hong Kong holds 32 again, two cars to each painted box down each lane. In a race on these places a car's
 start revs are counted as GT3's 8th at most (past the 25th the throttle fell below zero, and it stood for up to 10 s), and the
 Pace AI does not take a car standing on a bend of the grid for a lost one.
+On dirt a car knocked down to a crawl in first gear could stay there (6 km/h for 18 s at Grand Canyon: the clutch locked, the engine at
+1,900 rpm, the wheels slipping). GT3's driver now lets the clutch out until the revs are up and launches again (tick_ai.cpp ai_step;
+StartEntry::relaunch, race record version 15, online protocol 9; `GT3R_RELAUNCH=0` in gt3tool to compare).

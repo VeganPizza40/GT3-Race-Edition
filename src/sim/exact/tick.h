@@ -227,6 +227,7 @@ struct AiInputs {
     u32 hit_front = 0, hit_rear = 0;
     u8 course_category = 0; // the course category byte (0x1F2F90: 2 dirt, where the wanted slip angle is not clamped)
     bool full_grid = false; // ours: the race's cars start on places of their own (StartEntry::place)
+    bool relaunch = false;  // ours: a car bogged down on dirt lets its clutch out to get going (StartEntry::relaunch)
     u8 start_speed = 0;     // the race-rule block's byte 0 (conductor + 0xE340), the start speed: 2002 Tokyo-Geneva's long
                             // start look-ahead is for a standing or slow start only
 };

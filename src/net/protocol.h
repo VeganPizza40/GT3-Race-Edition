@@ -16,7 +16,7 @@
 
 namespace gt3r::net {
 
-constexpr u16 kProtocolVersion = 8; // 4: races on the exact core (exact car states, pad frames); 5: CPU cars; 6: 32-car fields; 7: each course's own 32 starting places; 8: the dirt courses' moved
+constexpr u16 kProtocolVersion = 9; // 4: races on the exact core (exact car states, pad frames); 5: CPU cars; 6: 32-car fields; 7: each course's own 32 starting places; 8: the dirt courses' moved; 9: bogged-down cars on dirt relaunch
 constexpr int kMaxPlayers = 16; // players in a lobby (the original's i.LINK battle: 6)
 constexpr int kMaxRaceCars = 32; // a race's cars, the players' and the CPU cars (sim::exact::kMaxCars)
 // The host's CPU cars on the grid's empty places (docs/dev/ONLINE.md "CPU cars"): ids of their own, never a player's. The

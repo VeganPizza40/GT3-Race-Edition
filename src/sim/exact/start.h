@@ -120,6 +120,8 @@ struct StartEntry {
     // Ours: the entry's own starting place in place of a grid slot's (race/full_grid.h): the road file's x, y, z of its nose and
     // the yaw it faces.
     std::optional<std::array<F, 4>> place;
+    // Ours: on dirt, GT3's driver gets a bogged-down car going again (tick_ai.cpp ai_step). Off in races recorded before it.
+    bool relaunch = false;
     bool has_bop() const { return ballast_kg != 0 || power_pm != 1000; }
     bool has_tire_tune() const {
         for (const TireTune& t : tire_tune)

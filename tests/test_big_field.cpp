@@ -56,7 +56,7 @@ struct BigField {
 // The event's race (on `course`; "": its own) with `opponents` CPU cars (its entries in turn), the player behind them; `made`:
 // FieldConfig::made_grid. `grid`: FieldConfig::grid_slots. `remote`: other players' cars on the places behind (online).
 BigField make_field(const std::string& event, int opponents, bool made, std::string course = "",
-                    ex::Conductor kind = ex::Conductor::SinglePlayer, std::vector<int> grid = {}, int remote = 0) {
+                    ex::Conductor kind = ex::Conductor::SinglePlayer, std::vector<int> grid = {}, int remote = 0, bool split = false) {
     BigField out;
     data::CarDatabase& db = *database();
     const data::Event* ev = db.event(event);
@@ -84,6 +84,10 @@ BigField make_field(const std::string& event, int opponents, bool made, std::str
     o.kind = kind;
     o.laps = kind == ex::Conductor::FreePractice ? 0 : ev->laps;
     o.player.car = {"r34_gtr_v_99"};
+    if (split) { // (two players on one screen, the race's AI driving both)
+        o.split = true, o.config = 3;
+        o.second.car = {"r34_gtr_v_99"};
+    }
     cfg.exact = o;
     std::string err;
     out.field = race::RaceField::create(*out.track, db, cfg, &err);
@@ -291,6 +295,47 @@ TEST(big_field_pit_stops) {
         CHECK(stopped[i]);
         CHECK(cars[i].driver_kind < 2 || cars[i].driver_kind > 4); // (out of the lane again)
     }
+}
+
+// Race Edition: two players on one screen in a race against CPU cars: the race's rules (not GT3's battle's), player 2 its
+// entry 1 on the place after player 1's; both get their pit stop and finish on their own; its record is played back as one of
+// two. The two of them alone race too.
+TEST(split_race_of_two) {
+    if (!database() || !program()) SKIP("needs GT3R_DISC");
+    BigField f = make_field("Gsunday_e_0001", 10, true, "midfield", ex::Conductor::SinglePlayer, {}, 0, true);
+    CHECK(f.race != nullptr);
+    if (!f.race) return;
+    const std::span<const ex::Car> cars = f.race->cars();
+    CHECK(f.race->kind() == ex::Conductor::SinglePlayer);
+    CHECK(cars.size() == 12 && f.field->has_second() && f.field->opponents() == 10);
+    CHECK(f.field->player_position() == 11 && f.field->second_position() == 12);
+    CHECK(f.field->standings().size() == 12);
+    CHECK(cars[0].pit_box != cars[1].pit_box);
+    run(f, 60 * 45);
+    CHECK(f.field->second_state().speed_kmh > 30);
+    bool stopped[2] = {}, kind[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        ex::Car& c = const_cast<ex::Car&>(cars[size_t(i)]);
+        c.x535 = u8(c.x535 | 8);
+        for (ex::Wheel& w : c.w) w.x28 = 1;
+    }
+    for (int k = 0; k < 60 * 200; ++k) {
+        run(f, 1);
+        for (int i = 0; i < 2; ++i) stopped[i] = stopped[i] || cars[size_t(i)].hold != 0;
+        const int k2 = f.field->second_driver_kind();
+        kind[1] = kind[1] || (k2 >= 2 && k2 <= 4);
+    }
+    CHECK(stopped[0] && stopped[1] && kind[1]);
+    CHECK(cars[1].driver_kind < 2 || cars[1].driver_kind > 4); // (out of the lane again)
+    const std::shared_ptr<const ex::RaceRecord> r = race::exact_recording(*f.field);
+    CHECK(r != nullptr);
+    if (r) CHECK(race::split_race(*r) && race::split_race(ex::RaceRecord::parse(r->serialize())));
+
+    BigField one = make_field("Gsunday_e_0001", 10, true, "midfield");
+    if (one.field)
+        if (const auto r1 = race::exact_recording(*one.field)) CHECK(!race::split_race(*r1));
+    BigField duo = make_field("Gsunday_e_0001", 0, true, "midfield", ex::Conductor::SinglePlayer, {}, 0, true);
+    CHECK(duo.race && duo.race->size() == 2 && duo.field->opponents() == 0);
 }
 
 // A race record of a big field: its cars and the made grid survive the file. One without a grid made as today's races make it

@@ -23,6 +23,7 @@ class App;
 namespace sport {
 
 // --- look --------------------------------------------------------------------------------------
+constexpr Color kBlue{31, 111, 208}; // (player 2 of two on one screen)
 constexpr Color kRed{220, 58, 18}, kRedHi{255, 86, 38}, kRedDeep{138, 32, 6};
 constexpr Color kAmber{244, 168, 28}, kCream{243, 233, 204}, kInk{244, 241, 238};
 constexpr Color kDim{190, 186, 182}, kFaint{130, 126, 122}, kDisc{154, 154, 150};

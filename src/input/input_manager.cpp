@@ -402,6 +402,32 @@ void InputManager::assign_devices() {
     std::vector<SDL_JoystickID> taken;
     const std::vector<DeviceId> ids_now = device_ids();
     auto is_taken = [&](SDL_JoystickID id) { return std::find(taken.begin(), taken.end(), id) != taken.end(); };
+    // The device's kind, bindings and light for player `i`, once it is chosen.
+    auto settle = [&](int i, bool is_auto) {
+        Player& p = players_[size_t(i)];
+        const Device* d = find_device(p.device);
+        p.kind = device_kind(d != nullptr, d && d->gamepad, d && d->wheel,
+                             !is_auto && !p.wheel_device.empty() && p.device_filter == p.wheel_device);
+        p.bindings.vr_pad = d && d->vr_pad;
+        if (p.kind == DeviceKind::Wheel && d && d->wheel && !d->listed_wheel) p.bindings.adopt_joystick_sets();
+        refresh(p);
+        if (p.device) taken.push_back(p.device);
+        if (d && d->gamepad) SDL_SetGamepadPlayerIndex(d->gamepad, i);
+    };
+    if (seats_) { // two players on one screen, each on the device they chose
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            Seat& seat = (*seats_)[size_t(i)];
+            if (seat.device && !find_device(seat.device)) // (gone: the next free one, now or when it comes)
+                for (const Device& d : devices_)
+                    if (std::none_of(seats_->begin(), seats_->end(), [&](const Seat& o) { return o.device == d.id; })) {
+                        seat.device = d.id;
+                        break;
+                    }
+            players_[size_t(i)].device = find_device(seat.device) ? seat.device : 0;
+            settle(i, true);
+        }
+        return;
+    }
     // Named filters first, so "auto" players don't steal a named device.
     for (int pass = 0; pass < 2; ++pass) {
         for (int i = 0; i < kMaxPlayers; ++i) {
@@ -434,14 +460,7 @@ void InputManager::assign_devices() {
                         break;
                     }
             }
-            const Device* d = find_device(p.device);
-            p.kind = device_kind(d != nullptr, d && d->gamepad, d && d->wheel,
-                                 !is_auto && !p.wheel_device.empty() && p.device_filter == p.wheel_device);
-            p.bindings.vr_pad = d && d->vr_pad;
-            if (p.kind == DeviceKind::Wheel && d && d->wheel && !d->listed_wheel) p.bindings.adopt_joystick_sets();
-            refresh(p);
-            if (p.device) taken.push_back(p.device);
-            if (d && d->gamepad) SDL_SetGamepadPlayerIndex(d->gamepad, i);
+            settle(i, is_auto);
         }
     }
 }
@@ -458,6 +477,23 @@ bool InputManager::keyboard_fallback(int player) const {
 void InputManager::set_device_filter(int player, std::string filter) {
     players_[player].device_filter = filter.empty() ? "auto" : std::move(filter);
     assign_devices();
+}
+
+void InputManager::set_seats(std::optional<Seats> seats) {
+    seats_ = std::move(seats);
+    assign_devices();
+}
+
+bool InputManager::key_drives(int player, SDL_Scancode key) const {
+    for (const bool race : {false, true})
+        for (const Binding& b : players_[size_t(player)].bindings.combined(DeviceKind::Keyboard, race).bindings)
+            if (b.source.kind == InputSource::Kind::Key && b.source.code == int(key)) return true;
+    return false;
+}
+
+std::string InputManager::device_name_of(SDL_JoystickID id) const {
+    const Device* d = id ? find_device(id) : nullptr;
+    return d ? d->name : std::string();
 }
 
 std::vector<DeviceId> InputManager::device_ids() const {

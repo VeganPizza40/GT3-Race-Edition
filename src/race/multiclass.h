@@ -27,6 +27,8 @@ public:
     Multiclass(const std::vector<std::string>& order, const std::vector<std::string>& names,
                const std::vector<std::string>& entry_keys);
 
+    // Two players on one screen: player 2's entry, after the opponents' (unset: as the player's).
+    void set_second(int entry) { second_ = entry; }
     bool active() const { return classes() > 1; }
     int classes() const { return int(names_.size()); }
     const std::string& name(int cls) const { return names_[size_t(cls)]; }
@@ -44,6 +46,7 @@ public:
 private:
     std::vector<std::string> names_;
     std::vector<int> entry_class_; // by entry
+    int second_ = 0;
 };
 
 // Qualifying with classes: each class's pole lap (its fastest lap and the lap's splits), and every car's splits on the

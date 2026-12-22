@@ -274,6 +274,7 @@ void RaceScreen::tick(App& app, const PadState& pad) {
             finished2_ = true;
             finish_position2_ = field_->second_position();
             if (!finished_) p2_won_ = true;
+            if (split_race_) LOG_INFO("Race: player 2 finished %d (%.3f s, %d stops)", finish_position2_, race_time_, field_->second_tire_stops());
         }
     }
     if (debug_ && (++debug_ticks_ % 30) == 0) {
@@ -395,7 +396,7 @@ void RaceScreen::tick(App& app, const PadState& pad) {
     // The pop-ups in the middle of the screen: lap times, splits, gaps (presentation §D6).
     lap_events(timer_updated);
 
-    if ((finished_ || finished2_) && !replaying_) finish_wait_ += dt; // seconds since the finish (results timing)
+    if (players_done() && !replaying_) finish_wait_ += dt; // seconds since the finish (results timing)
     // The medal's animation runs from the frame its model starts to fade in.
     if (prize_ && finished_ && result_frame() >= LicenseResultOverlay::model_start(shown_medal_)) prize_->tick(dt);
 
@@ -642,7 +643,11 @@ void RaceScreen::update_drive(App& app, double dt) {
     const PadState pad = app.input().race_pad(0);
     const u16 race_pressed = u16(pad.buttons & ~race_prev_);
     race_prev_ = pad.buttons;
-    auto rpressed = [&](PadButton b) { return (race_pressed & (1u << unsigned(b))) != 0; };
+    // (Race Edition: either player's Start pauses a race of two)
+    const u16 start2 = split_race_ ? u16(app.input().race_pad(1).buttons & (1u << unsigned(PadButton::Start))) : u16(0);
+    const bool second_start = start2 && !race_prev2_;
+    race_prev2_ = start2 != 0;
+    auto rpressed = [&](PadButton b) { return (race_pressed & (1u << unsigned(b))) != 0 || (second_start && b == PadButton::Start); };
     // (Replays too: only Start opens their pause, presentation §G; nothing else skips one.)
     if (!paused_ && (m.pressed(PadButton::Start) || rpressed(PadButton::Start))) {
         if (race_preview_) { // no pause: Start ends it (play mode 2, RaceBasic::vf29); no laps or time limit do
@@ -715,7 +720,7 @@ void RaceScreen::update_drive(App& app, double dt) {
     hitch::smoke = int(smoke_.live()), hitch::x = render_state_.position.x, hitch::z = render_state_.position.z;
     hitch::race_t = float(race_time_);
     // After the finish: results overlay, then the quick menu (GT3's flow).
-    if ((finished_ || finished2_) && !replaying_ && !finish_menu_shown_) {
+    if (players_done() && !replaying_ && !finish_menu_shown_) {
         bool all_done = true;
         if (field_)
             for (const RaceField::Standing& st : field_->standings()) all_done = all_done && st.finished;
@@ -727,8 +732,8 @@ void RaceScreen::update_drive(App& app, double dt) {
         // Races: once the panel is fully shown; time trials, machine tests and free runs: the
         // record overlay's 5 s (0.1 s after the top-speed test's EXIT), then 10 s more.
         // 1P races: the panel's pages (race::ResultPanelFlow; a championship round's POINTS and TOTAL POINT).
-        bool leave = field_ && !two_player_
-                         ? result_panel_.update(finish_wait_, size_t(field_->opponents() + 1), all_done, confirm)
+        bool leave = field_ && (!two_player_ || split_race_)
+                         ? result_panel_.update(finish_wait_, size_t(field_->opponents() + (split_race_ ? 2 : 1)), all_done, confirm)
                      : field_ ? finish_wait_ > shown && (confirm || (all_done && finish_wait_ - all_done_at_ > 15.0))
                               : TimeTrialOverlay::ends_race(finish_wait_ + TimeTrialOverlay::kShowDelay - overlay_delay_, confirm);
         // Licence results and the time-trial FAIL: GT3's presenter timeline (frames from
@@ -739,7 +744,7 @@ void RaceScreen::update_drive(App& app, double dt) {
             int f = result_frame(), skip = LicenseResultOverlay::skippable_from(medal, tt);
             leave = f >= LicenseResultOverlay::end_frame(medal, tt) + 2 || (skip >= 0 && f >= skip && confirm);
         }
-        if (two_player_ && finish_wait_ > shown + 15.0) leave = true;
+        if (two_player_ && !split_race_ && finish_wait_ > shown + 15.0) leave = true;
         // The race loop ends: GT3's loader transition, then what follows the run
         // (screen_race_post_run.cpp).
         if (leave) begin_exit_transition(ExitThen::RunEnd);

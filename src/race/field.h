@@ -91,6 +91,7 @@ struct ExactFieldOptions {
     int wear_x = 0;             // the tire wear multiplier (ours: Expert mode > Tire wear);
                                 // 0: the event's own (By event)
     ExactHuman player, second;
+    bool split = false;         // ours: a race (SinglePlayer) of two players on one screen, `second` its entry 1
     // A replay: the race as recorded (sim/exact/race_record.h), built from its setup and stepped from its frames and changes
     // (the cars, grid, laps and words above are not used; the players' pads and inputs are ignored).
     std::shared_ptr<const sim::exact::RaceRecord> playback;
@@ -300,6 +301,8 @@ public:
         bool finished = false;
     };
     virtual LapInfo second_laps() const = 0;
+    virtual int second_tire_stops() const { return 0; }  // player 2's stops made (a race's tyre plan)
+    virtual int second_driver_kind() const { return 0; } // who drives player 2's car (0 the player, 2 .. 4 the pit lane's AI)
     // Any car's laps (as Standing::car: player 1 -1, player 2 -2, opponents 0..n-1): what the race display reads for the
     // car it follows (presentation §D9). Empty for a field that keeps no per-car laps.
     virtual LapInfo car_laps(int car) const { (void)car; return {}; }

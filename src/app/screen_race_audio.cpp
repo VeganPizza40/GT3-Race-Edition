@@ -20,7 +20,7 @@ void RaceScreen::music_cues(App& app) {
     c.kind = lic_replay                             ? RaceMusic::Kind::LicenseReplay
              : demo_ || (attract_ && !race_preview_) ? RaceMusic::Kind::Demo
              : !license_event_.empty()              ? RaceMusic::Kind::License
-             : two_player_                          ? RaceMusic::Kind::TwoPlayer
+             : two_player_ && !split_race_          ? RaceMusic::Kind::TwoPlayer
                                                     : RaceMusic::Kind::Race;
     c.paused = paused_;
     c.start_type = field_ ? music_start_type_ : tt_start_.type;
@@ -30,7 +30,7 @@ void RaceScreen::music_cues(App& app) {
     // song from the signal.
     c.holding = field_ ? field_->race_time() < 0 || rolling_runup()
                        : tt_hold_ > 0 || (flying_runup() && !demo_ && !attract_);
-    c.finished = finished_ || finished2_;
+    c.finished = players_done();
     if (replaying_ && field_ && !two_player_) { // the car the cameras follow, at its finish
         const int n = field_->opponents() + 1;
         std::vector<bool> done(size_t(n), false);

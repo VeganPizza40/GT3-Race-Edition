@@ -19,7 +19,7 @@ Multiclass::Multiclass(const std::vector<std::string>& order, const std::vector<
 }
 
 int Multiclass::of_car(int car) const {
-    const int entry = car < 0 ? 0 : car + 1;
+    const int entry = car == -2 ? second_ : car < 0 ? 0 : car + 1;
     return size_t(entry) < entry_class_.size() ? entry_class_[size_t(entry)] : -1;
 }
 

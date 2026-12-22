@@ -1261,10 +1261,10 @@ void Hud::draw_split(SDL_Renderer* r, const HudData& d, const SDL_FRect& half, b
         for (const auto& [ox, oz] : d.others) dot(ox, oz, image("ecar_dot"));
         dot(d.player_x, d.player_z, image("1pcar_dot"));
     }
-    // Position: "1st".."12th" at 80 % (the rows' size), the pen on the baseline, shadow first.
-    if (d.cars > 1 && d.position >= 1 && d.position <= 12) {
-        static const char* const kRank[] = {"1st", "2nd", "3rd", "4th", "5th", "6th",
-                                            "7th", "8th", "9th", "10th", "11th", "12th"};
+    // Position: "1st".."12th" at 80 % (the rows' size), the pen on the baseline, shadow first. (A bigger field of ours: past
+    // 12th too, as draw_rank.)
+    if (d.cars > 1 && d.position >= 1 && d.position <= 99) {
+        const std::string ord = rank_ordinal(d.position);
         if (fonts_ok_)
             if (text::GameFont* f = fonts_.get("rank")) {
                 text::TextStyle st;
@@ -1272,10 +1272,31 @@ void Hud::draw_split(SDL_Renderer* r, const HudData& d, const SDL_FRect& half, b
                 st.scale = 1.0f, st.scale_x *= kw * 0.8f, st.scale_y *= kh * 0.8f, st.spacing = 3;
                 st.valign = text::VAlign::Baseline;
                 st.color = SDL_Color{0, 0, 0, 192};
-                f->draw(X(L.rank_x + 4, Left), Y(L.rank_y + 4), kRank[d.position - 1], st);
+                f->draw(X(L.rank_x + 4, Left), Y(L.rank_y + 4), ord, st);
                 st.color = kAmber;
-                f->draw(X(L.rank_x, Left), Y(L.rank_y), kRank[d.position - 1], st);
+                f->draw(X(L.rank_x, Left), Y(L.rank_y), ord, st);
             }
+    }
+    // Ours (a race of two players with tire wear; GT3's halves have none): the one-player gauge at 80 %, bottom left, with its set.
+    if (d.show_tires && tire_outline_.tex) {
+        const float k = 0.8f, bottom = horizontal ? L.h - 10 : L.h - 14;
+        const float ky = horizontal ? k * L.h / 336 : k; // (a 224-line half: its lines are taller)
+        SDL_FRect rc{X(horizontal ? 24.0f : 14.0f, Left), Y(bottom - tire_outline_.h * ky), tire_outline_.w * k * kw * (horizontal ? 0.7f : 1.0f), tire_outline_.h * ky * kh};
+        for (int i = 0; i < 4; ++i) {
+            const SDL_Color c = tire_color(d.tire_levels[size_t(i)]);
+            SDL_SetTextureColorMod(tire_body_[size_t(i)].tex, c.r, c.g, c.b);
+            SDL_RenderTexture(r, tire_body_[size_t(i)].tex, nullptr, &rc);
+        }
+        SDL_SetTextureColorMod(tire_outline_.tex, 32, 32, 32);
+        SDL_RenderTexture(r, tire_outline_.tex, nullptr, &rc);
+        text::TextStyle st;
+        if (text::GameFont* f = d.tire_code.empty() || !fonts_ok_ ? nullptr : fonts_.resolve("sw_16#1", st)) {
+            st.scale = horizontal ? 0.7f : 0.9f;
+            st.scale_x *= kw, st.scale_y *= kh;
+            st.color = SDL_Color{235, 235, 235, 255};
+            st.align = text::HAlign::Center, st.valign = text::VAlign::Baseline;
+            f->draw(rc.x + rc.w / 2, rc.y - 3 * kh, d.tire_code, st);
+        }
     }
     if (horizontal) { // the dark panel behind gear, AT/MT and the bar tachometer
         float x0 = 484, x1 = 610, y0 = 181, y1 = 210, c = 3;
@@ -1371,12 +1392,16 @@ void Hud::draw_split(SDL_Renderer* r, const HudData& d, const SDL_FRect& half, b
         d.gear < 0 ? kRed : kAmber, text::HAlign::Left, Right);
     if (horizontal)
         txt(L.gear_x - 8, L.gear_y - 20, ">8", "gearr#1", 0.55f, SDL_Color{0, 0, 0, 110}, text::HAlign::Left, Right);
-    if (d.countdown >= 0 && !horizontal) {
+    if (d.countdown >= 0 && (!horizontal || d.split_countdown)) {
         char name[16];
         if (d.countdown > 0) std::snprintf(name, sizeof(name), "count%d", std::clamp(int(std::ceil(d.countdown)), 1, 3));
         else std::snprintf(name, sizeof(name), "start");
         if (const Image* im = image(name)) {
             SDL_FRect rc{X(L.big_x - im->w / 2, Mid), Y(L.big_y - im->h / 2), im->w * kw, im->h * kh};
+            if (horizontal) { // (a 224-line half, its middle: the picture at 0.7, not stretched)
+                rc.h = im->h * kh * 0.7f, rc.w = rc.h * im->w / im->h;
+                rc.x = half.x + (half.w - rc.w) / 2, rc.y = half.y + half.h * 0.56f - rc.h / 2;
+            }
             SDL_RenderTexture(r, im->tex, nullptr, &rc);
         }
     }

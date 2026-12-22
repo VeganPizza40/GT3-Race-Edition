@@ -28,6 +28,11 @@
 
 namespace gt3r::race {
 
+// Race Edition: a recorded race of two players on one screen: a race whose entry 1 is a player's too (a race has no ghost).
+bool split_race(const sim::exact::RaceRecord& r) {
+    return r.kind == sim::exact::Conductor::SinglePlayer && r.entries.size() > 1 && r.entries[1].player && r.entries[1].human != 0;
+}
+
 namespace {
 
 // Ours: the Pace AI's pace at each level (0 Easy .. 3 Professional), as a share of the limit in thousandths: about 8 %, 4 %
@@ -232,7 +237,8 @@ public:
             data_ = std::move(d);
         }
         const bool battle = opts_.kind == ex::Conductor::Battle2P;
-        humans_ = battle ? 2 : 1;
+        const bool two = battle || (opts_.split && opts_.kind == ex::Conductor::SinglePlayer); // (ours: two players in a race)
+        humans_ = two ? 2 : 1;
         try {
             course_ = exact_course(opts_.course_bytes(), opts_.course, *data_);
         } catch (const std::exception& e) {
@@ -269,7 +275,7 @@ public:
         const bool training = opts_.kind == ex::Conductor::Training;
         const bool solo = exact_solo_kind(opts_.kind) || training;
         std::vector<std::string> labels = cfg_.opponents;
-        if (labels.empty() && ev && !battle && !training) labels = ev->entries;
+        if (labels.empty() && ev && !two && !training) labels = ev->entries;
         // The player alone (and a ghost car); free practice runs the race's field (0x1330E0: GT3's race information with
         // every entry, RaceBase::vf9 giving the conductor a car for each).
         if (solo && opts_.kind != ex::Conductor::FreePractice && !training) labels.clear();
@@ -470,7 +476,7 @@ public:
         }
         if (seeded) e1->best_lap = cfg_.entry_best[0];
         rs.entries.push_back(*e1);
-        if (battle) {
+        if (two) {
             std::optional<ex::StartEntry> e2 = human(opts_.second, p2, &err);
             if (!e2) {
                 if (error) *error = "second player car " + opts_.second.car.label + ": " + err;
@@ -559,7 +565,7 @@ public:
         const int first_opp = humans_ + (ghost_entry ? 1 : 0);
         for (int i = 0; i < int(rs.entries.size()); ++i)
             car_labels.push_back(i == 0                ? opts_.player.car.label
-                                 : i == 1 && battle    ? opts_.second.car.label
+                                 : i == 1 && two       ? opts_.second.car.label
                                  : i < first_opp       ? opts_.player.car.label // (the ghost: the player's car)
                                  : i >= first_remote_  ? remote_cars[size_t(i - first_remote_)] // (online: the car raced here)
                                                        : opps[size_t(i - first_opp)].label);
@@ -607,7 +613,7 @@ public:
             return false;
         }
         if (r.course != opts_.course) LOG_WARN("Race (exact): the replay's course %s is played on %s", r.course.c_str(), opts_.course.c_str());
-        humans_ = r.kind == ex::Conductor::Battle2P || r.kind == ex::Conductor::BattleMP ? 2 : 1;
+        humans_ = r.kind == ex::Conductor::Battle2P || r.kind == ex::Conductor::BattleMP || split_race(r) ? 2 : 1;
         if (int(r.entries.size()) < humans_) {
             if (error) *error = "the replay has no players' cars";
             return false;
@@ -742,6 +748,9 @@ public:
             if (const ex::Car& c = race_->cars()[0];
                 player_.pad_ && c.control == 0 && c.pedal_style <= 1 && c.pedal_style != (in.automatic ? 0 : 1))
                 change({0, ex::RaceChange::PedalStyle, 0, in.automatic ? 0u : 1u});
+            if (const ex::Car* c = humans_ > 1 && race_->kind() == ex::Conductor::SinglePlayer ? &race_->cars()[1] : nullptr;
+                c && pad2_ && c->control == 0 && c->pedal_style <= 1 && c->pedal_style != (in2_.automatic ? 0 : 1)) // (player 2's too, in a race)
+                change({0, ex::RaceChange::PedalStyle, 1, in2_.automatic ? 0u : 1u});
             if (humans_ > 1) frames_[1] = pad2_ ? pad_frame(*pad2_, opts_.second, *data_, pad_k_) : inputs_frame(in2_, reverse2_);
             if (!failed_ && !opts_.track_day) rec_->add_frame(frames_); // (Track Day: no replay, and it may run for hours)
         }
@@ -1004,6 +1013,8 @@ public:
     const std::vector<CarCrossing>& last_crossings() const override { return crossings_; }
     std::vector<int> take_pit_entries() override { return std::exchange(pit_entries_, {}); }
     int player_tire_stops() const override { return race_ ? race_->tire_stops(0) : 0; }
+    int second_tire_stops() const override { return race_ && humans_ > 1 ? race_->tire_stops(1) : 0; }
+    int second_driver_kind() const override { return humans_ > 1 ? int(race_->cars()[1].driver_kind) : 0; }
     int car_message(int player) const override {
         const size_t k = player == 2 ? 1 : 0;
         return k < size_t(race_->size()) && (k == 0 || humans_ > 1) ? race_->cars()[k].x51c : 0;

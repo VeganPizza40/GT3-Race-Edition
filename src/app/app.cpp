@@ -1537,6 +1537,13 @@ void App::pointer_script() {
             e.wheel.y = a[0];
             e.wheel.mouse_x = a[1], e.wheel.mouse_y = a[2];
             dispatch(e);
+        } else if (verb == "key") { // key:<name>: a key pressed and let go
+            SDL_Event e{};
+            e.type = SDL_EVENT_KEY_DOWN;
+            e.key.scancode = SDL_GetScancodeFromName(step.c_str() + colon + 1);
+            e.key.down = true;
+            input_->handle_event(e);
+            dispatch(e);
         } else if (verb == "tap") {
             SDL_Event e{};
             e.type = SDL_EVENT_FINGER_DOWN;

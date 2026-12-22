@@ -184,7 +184,7 @@ void RaceScreen::resolve_launch() {
     // Races with opponents: the event gives the field, laps and AI parameters.
     if ((rq.mode == "single_race" || rq.mode == "go_race") && db_.event(code)) race_event_ = code;
     day_ = rq.track_day; // (Race Edition: Track Day)
-    if (!rq.opponents.empty() || day_) { // GT mode: the field drawn by the menus; Quick race's custom race: the player's own
+    if (!rq.opponents.empty() || day_ || rq.split_screen) { // GT mode: the field drawn by the menus; Quick race's custom race: the player's own
         race_opponents_ = rq.opponents;
         race_opponent_paints_ = rq.opponent_paints;
         race_opponent_skills_ = rq.opponent_skills;
@@ -346,6 +346,17 @@ void RaceScreen::resolve_launch() {
         if (race_free_tires_) player_tire_sets_ = race::race_tire_sets(db_, launch_.request.car, race_spec_);
         if (race_free_tires_ && preset_.tstrat >= 0) set_tire_strategy(preset_.tstrat); // (tests)
         if (day_) player_tire_sets_ = rq.tire_stage < 0 ? std::vector<race::TireSet>{} : race::race_tire_sets(db_, launch_.request.car, race_spec_);
+        if (rq.split_screen) { // (Race Edition: player 2 in the race)
+            two_player_ = split_race_ = true;
+            preset_.split = rq.split_top ? "h" : "v";
+            preset_.car2 = base_car(rq.car2);
+            if (std::optional<ArcadeCar> ac = arcade_car(db_, rq.car2, 0, preset_.course, &err))
+                launch_source2_ = ExactCarSource{ac->label, std::nullopt, std::nullopt, ac->stage};
+            else launch_source2_ = ExactCarSource{rq.car2};
+            car2_paint_ = rq.car2_color;
+            manual2_ = rq.transmission2 == 1 ? 1 : 0;
+            player2_plan_ = {rq.tire_stage2, rq.stop_stages2};
+        }
         set_tire_sources(preset_.course);
     }
     if (!rq.car_model.empty()) launch_model_ = rq.car_model;

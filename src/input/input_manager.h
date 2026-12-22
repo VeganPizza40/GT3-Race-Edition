@@ -263,8 +263,26 @@ public:
     // whose button numbers are a guess): the keyboard still drives them, so the game can't be left
     // with no way to control it.
     bool keyboard_fallback(int player) const;
+    // Two players on one screen: what each drives with for now, as each chose it by pressing a button on it (over their
+    // Controller and keyboard settings, which stay as they are and are what is saved); nullopt: the settings again. A
+    // controller that goes away hands its place to the next free one that is there or comes.
+    struct Seat {
+        SDL_JoystickID device = 0; // 0: none
+        bool keyboard = false;
+    };
+    using Seats = std::array<Seat, kMaxPlayers>;
+    void set_seats(std::optional<Seats> seats);
+    // Whether the player's keyboard layout uses a key (menus or race).
+    bool key_drives(int player, SDL_Scancode key) const;
+    bool seated() const { return seats_.has_value(); }
+    // A connected device's name ("" for none).
+    std::string device_name_of(SDL_JoystickID id) const;
     // The keyboard drives this player: enabled, Keyboard only, or the fallback above.
     bool keyboard_active(int player) const {
+        if (seats_) { // (nobody on the keyboard: still player 1's, for the menus)
+            const bool used = (*seats_)[0].keyboard || (*seats_)[1].keyboard;
+            return (*seats_)[size_t(player)].keyboard || (!used && player == 0);
+        }
         return players_[player].keyboard || keyboard_only(player) || keyboard_fallback(player);
     }
     // Names of the connected gamepads, wheels and joysticks.
@@ -417,6 +435,7 @@ private:
     void resend_rumble();                     // window_focus_gained's writes
 
     std::vector<Device> devices_;
+    std::optional<Seats> seats_; // set_seats
     std::array<Player, kMaxPlayers> players_;
     PadState any_pad_; // any_device_pad()
     bool menu_rescue_ = false; // menu_pad()

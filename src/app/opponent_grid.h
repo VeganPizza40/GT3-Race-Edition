@@ -31,6 +31,7 @@ public:
     static constexpr int kMaxCars = kMaxFieldCars - 1; // (a field of our own has up to 32 cars, the player's included)
     static constexpr int kDefaultCount = 5;             // the opponents of a lineup not set up yet (GT3's six-car races)
     static constexpr int kPlayer = kMaxCars; // who: the player, as against opponents 0 .. kMaxCars - 1
+    static constexpr int kPlayer2 = kMaxCars + 1; // ... and a second player on the same screen (set_players), a place behind
     static constexpr int kNobody = -1;
     static constexpr int kSkills = 4;
     static constexpr int kConceptSkills = 3; // a Gran Turismo Concept disc's single-race levels
@@ -74,6 +75,12 @@ public:
     void set_texts(std::string count, std::string place, std::string players) {
         count_text_ = std::move(count), place_text_ = std::move(place), players_text_ = std::move(players);
     }
+    // Two players on one screen (Quick race's split screen): the second starts on the place after the player's, and the
+    // lineup may be the two of them alone. The page's limit leaves both their places.
+    void set_players(int n) { players_ = std::clamp(n, 1, 2), min_ = players_ == 2 ? 0 : 1; }
+    int players() const { return players_; }
+    // The lineup's row of the opponent `at` places from the front, the players left out.
+    int opponent_row(int at) const { return kLineup + (at < player_place() ? at : at + players_); }
     void set_read_only(bool on) { read_only_ = on; } // no arrows; action() changes nothing
     // A Gran Turismo Concept disc: the skills are its three single-race levels (concept_cpu_driver).
     void set_concept_levels(bool on);
@@ -97,7 +104,7 @@ public:
     // The rows: the number of opponents, the player's place, every opponent's skill, the lineup. (The place is a row of its own:
     // on the player's lineup row its arrows would move away under the finger.)
     static constexpr int kCountRow = 0, kPlaceRow = 1, kSkillRow = 2, kLineup = 3;
-    int rows() const { return limit_ <= 0 ? 0 : shown() == 0 ? 1 : shown() + kLineup + 1; }
+    int rows() const { return limit_ <= 0 ? 0 : shown() == 0 && players_ == 1 ? 1 : shown() + kLineup + players_; }
     int who(int row) const;     // an opponent's, kPlayer, or kNobody for the rows above the lineup
     float row_h(int row) const { return row >= kLineup ? kCarH : kRowH; }
     // Cross (`cross`) or left / right (`h`) on a row: whose car to choose (who()), else kNobody (the grid changed itself).
@@ -118,7 +125,7 @@ public:
 private:
     std::array<Car, kMaxCars> cars_;
     std::vector<int> order_;
-    int count_ = 0, limit_ = kMaxCars, place_ = kMaxCars, min_ = 1;
+    int count_ = 0, limit_ = kMaxCars, place_ = kMaxCars, min_ = 1, players_ = 1;
     bool read_only_ = false;
     bool concept_ = false;
     std::string count_text_ = "Opponents", place_text_ = "Your place", players_text_;

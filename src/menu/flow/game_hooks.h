@@ -129,6 +129,11 @@ struct GameRequest {
     bool listed_grid = false;   // GT mode: a mod event race's grid in `opponents` order, not GT mode's by weight per power
     int laps = 0;
     int player_slot = -1;
+    // Race Edition: a custom race of two players on one screen (car2, car2_color, transmission2, assist2: player 2's), who
+    // starts on the place after player 1's, with its own tire plan. split_top: the halves above each other, else side by side.
+    bool split_screen = false, split_top = true;
+    int tire_stage2 = -1;
+    std::array<int, 3> stop_stages2{-1, -1, -1};
     // Not GT3's: a field of our own (Quick race's custom race, a mod event) of up to 32 cars, the grid places past the course's
     // own made along its main line (race::FieldConfig::made_grid). GT3's races: off.
     bool big_field = false;

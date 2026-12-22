@@ -46,7 +46,7 @@ std::vector<ResultRow> RaceScreen::result_rows(bool full_names) const {
             if (const int cls = multiclass_.of_car(c.car); cls >= 0)
                 r.name = multiclass_.name(cls) + " P" + std::to_string(multiclass_.class_place(order, c.car)) + "  " + r.name;
         r.time = result_time_text(i == 0, c.finished, c.time, w.time, std::max(0, w.laps - c.laps));
-        r.player = c.car == -1 && !two_player_;
+        r.player = c.car == -1 && (!two_player_ || split_race_);
         r.car = c.car;
         rows.push_back(r);
     }
@@ -151,7 +151,7 @@ menu::flow::GameResult RaceScreen::build_result() const {
     }
     if (field_) {
         r.finished = finished_;
-        r.cars = field_->opponents() + 1;
+        r.cars = field_->opponents() + (split_race_ ? 2 : 1);
         r.position = finished_ ? finish_position_ : 0;
         if (finished_ && preset_.place > 0) r.position = preset_.place; // tests of the result path
         if (finished_) {

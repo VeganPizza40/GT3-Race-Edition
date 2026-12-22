@@ -40,6 +40,7 @@ std::vector<std::string> RaceScreen::pause_items() const {
     }
     // A time trial (GT3's RETRY): "Try again", greyed after a record until the next run.
     const bool retry = sport_pause() && pause_kind() == PauseMenu::Kind::Retry;
+    if (split_race_ && !replaying_) return {"Resume", "Restart", "Watch replay", "Save replay", "Player 1 gearbox", "Player 2 gearbox", exit};
     std::vector<std::string> v{"Resume", retry ? "Try again" : "Restart", "Watch replay", "Save replay", "Camera"};
     if (photo_allowed()) v.push_back("Photo mode");
     v.insert(v.end(), {"Gearbox", exit});
@@ -202,7 +203,10 @@ void RaceScreen::pause_more_choose(App& app) {
         open_export_setup(app);
     } else if (it.rfind("Replay picture", 0) == 0) {
         set_super_sampled(app, ss_size() + 1 >= kSsSizeCount ? -1 : ss_size() + 1); // (Standard, Film 448p, Film 720p, Standard ...)
-    } else if (it == "Gearbox") {
+    } else if (it == "Player 2 gearbox") {
+        controls2_.config().automatic = !controls2_.config().automatic;
+        manual2_ = controls2_.config().automatic ? 0 : 1;
+    } else if (it == "Gearbox" || it == "Player 1 gearbox") {
         controls_.config().automatic = !controls_.config().automatic;
     } else if (it == "Stop replay (drive)") {
         stop_playback();

@@ -100,6 +100,7 @@ struct HudData {
     float player_x = 0, player_z = 0;
     std::vector<std::pair<float, float>> others;
     bool split = false;      // 2P half (racemode 7 layout)
+    bool split_countdown = false; // ours: the 3-2-1 over the top and bottom halves too (GT3 has none there)
     double finish_t = -1;    // seconds since this player finished (FINISH / PLAYER n WIN! for 4 s)
     int winner_player = 0;   // 2P: 1/2 = this half's player won
     // Part of the game area (Hud::set_screen) no touch control covers (App::touch().safe_area()) and

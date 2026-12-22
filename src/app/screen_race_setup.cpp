@@ -229,7 +229,10 @@ void RaceScreen::start(App& app, const Replay* replay) {
             paint_seed_override_ = replay->paint_seed;
             race_event_ = replay->event, race_opponents_ = replay->opponents;
             race_opponent_paints_ = replay->opponent_paints;
-            if (!replay->car2.empty()) two_player_ = true, preset_.car2 = replay->car2;
+            if (!replay->car2.empty()) {
+                two_player_ = true, preset_.car2 = replay->car2;
+                split_race_ = replay->exact && race::split_race(*replay->exact);
+            }
         }
         // (The pace-car test is a licence run, a solo mode with one computer car.)
         race_mode_ = two_player_ || !race_event_.empty() || (!race_opponents_.empty() && !pace_car_) || online_;
@@ -740,6 +743,7 @@ std::vector<ExactCarSource> RaceScreen::balanced_opponent_sources() {
     if (!race_classes_.empty() && game::is_theme_key(race_classes_.front())) { // (a race by themes: level each theme)
         std::vector<ExactCarSource> cars{launch_source_.value_or(ExactCarSource{cars_[size_t(car_sel_)].label})};
         cars.insert(cars.end(), src.begin(), src.end());
+        if (split_race_) cars.push_back(launch_source2_.value_or(ExactCarSource{preset_.car2}));
         std::vector<std::string> keys;
         for (const ExactCarSource& c : cars) keys.push_back(game::group_key(c.label, true));
         theme_bop_ = theme_balance(db_, *exact_data_, cars, keys);
@@ -830,8 +834,10 @@ bool RaceScreen::build_vehicle(App& app) {
             cfg.battle_catchup = battle_.catchup;
             cfg.handicap_m = battle_.handicap_m;
             cfg.battle_wear = battle_.tyre_damage;
-            cfg.opponents.clear();
-            cfg.max_opponents = 0; // 2P battle: just the two players
+            if (!split_race_) {
+                cfg.opponents.clear();
+                cfg.max_opponents = 0; // 2P battle: just the two players
+            }
         }
         if (online_) configure_online_field(cfg);
         // The race's laps: the event's (none: 3, or its time limit), the 2P battle's Options laps.
@@ -847,14 +853,14 @@ bool RaceScreen::build_vehicle(App& app) {
                 race_laps_ = game::career_race_laps(int(ev->laps), launch_.request.mode, race_event_,
                                                     launch_.request.expert_laps_x);
             if (two_player_ && replaying_ && replay_.battle) race_laps_ = replay_.battle->laps;
-            else if (two_player_ && preset_.laps <= 0) race_laps_ = menu::flow::option_laps(&app.config());
+            else if (two_player_ && !split_race_ && preset_.laps <= 0) race_laps_ = menu::flow::option_laps(&app.config());
             if (two_player_) battle_.laps = race_laps_;
             if (online_) race_laps_ = std::max(1, preset_.laps);
         }
         // A replay: the race from its record (no grid, car or event decisions made again).
         ExactFieldOptions o = exact_options(app);
         o.kind = online_       ? sim::exact::Conductor::BattleMP // the i.LINK battle
-                 : two_player_ ? sim::exact::Conductor::Battle2P
+                 : two_player_ && !split_race_ ? sim::exact::Conductor::Battle2P
                                : sim::exact::Conductor::SinglePlayer;
         // The attract demo runs as GT3's does: the race's play kind 2 (RaceBase::vf10 passes it to the conductor's
         // virtual 23 as the race-flow byte; RacePS2Base::vf42(2) from the demo runner 0x100A78), so every car, slot 0 too,
@@ -871,7 +877,11 @@ bool RaceScreen::build_vehicle(App& app) {
         o.wear_x = game::career_wear_x(ev ? int(ev->laps) : 0, launch_.request.mode, race_event_,
                                        launch_.request.expert_wear_x);
         if (two_player_) {
+            o.split = split_race_;
             o.second.car = launch_source2_.value_or(ExactCarSource{car2});
+            if (split_race_ && race_bop_ && !theme_bop_.empty())
+                o.second.car.ballast_kg = theme_bop_.back().first, o.second.car.power_pm = theme_bop_.back().second;
+            else if (split_race_ && race_bop_) apply_class_bop(o.second.car);
             o.second.pedal_style = manual2_ == 1 ? 1 : 0;
             o.second.wheel = app.input().wheel_steering(1);
             o.second.asm_on = o.player.asm_on, o.second.tcs_on = o.player.tcs_on;

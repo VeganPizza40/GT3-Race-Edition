@@ -14,7 +14,7 @@ race::RunKind RaceScreen::run_kind() const {
     using race::RunKind;
     if (online_ || attract_ || theater_) return RunKind::Other;
     if (free_run_) return RunKind::FreePractice;
-    if (two_player_) return RunKind::TwoPlayer;
+    if (two_player_ && !split_race_) return RunKind::TwoPlayer;
     if (!license_event_.empty()) return RunKind::Licence;
     if (machine_) return RunKind::MachineTest;
     if (field_) {

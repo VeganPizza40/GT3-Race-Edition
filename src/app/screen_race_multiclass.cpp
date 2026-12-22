@@ -25,6 +25,7 @@ void RaceScreen::setup_multiclass(const RaceField& f) {
     const bool themes = game::is_theme_key(race_classes_.front());
     std::vector<std::string> keys{class_key(car_.label, themes)};
     for (int k = 0; k < f.opponents(); ++k) keys.push_back(class_key(f.opponent_label(k), themes));
+    if (split_race_) keys.push_back(class_key(launch_source2_ ? launch_source2_->label : preset_.car2, themes));
     std::vector<std::string> names;
     for (const std::string& c : race_classes_) {
         std::string n = game::group_name(c); // ("Road A (performance)": "Road A", short on the HUD)
@@ -32,6 +33,7 @@ void RaceScreen::setup_multiclass(const RaceField& f) {
         names.push_back(n);
     }
     multiclass_ = race::Multiclass(race_classes_, names, keys);
+    if (split_race_) multiclass_.set_second(int(keys.size()) - 1);
     const int entries = f.opponents() + 1;
     // (the class poles last the visit, as its session best: kept while the field is the same)
     if (!class_poles_.fits(multiclass_.classes(), entries)) class_poles_.reset(multiclass_.classes(), entries);

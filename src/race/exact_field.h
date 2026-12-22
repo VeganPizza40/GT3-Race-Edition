@@ -139,4 +139,7 @@ std::unique_ptr<sim::exact::ExactRace> exact_shadow(const RaceField& f, int oppo
 // Player 1's entry flags for its snapshots (null for another field).
 std::optional<net::CarEntry> exact_player_entry(const RaceField& f);
 
+// Race Edition: whether a recorded race is one of two players on one screen against the CPU cars (ExactFieldOptions::split).
+bool split_race(const sim::exact::RaceRecord& r);
+
 } // namespace gt3r::race

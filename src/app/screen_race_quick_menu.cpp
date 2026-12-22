@@ -95,7 +95,7 @@ std::string RaceScreen::quick_menu_layout(bool before) const {
         if (rq.mode == "single_race") return "concept_qm_arc_single1.pmb";
     }
     if (!license_event_.empty()) return "qm_gt_license1.pmb";
-    if (two_player_) return "qm_arc_2p_result1.pmb";
+    if (two_player_ && !split_race_) return "qm_arc_2p_result1.pmb";
     if (from_menu_ && rq.mode == "go_machine_test")
         return rq.race_code == "M1000" ? "qm_gt_mt_10001.pmb" : rq.race_code == "MMAX" ? "qm_gt_mt_max1.pmb"
                                                                                         : "qm_gt_mt_4001.pmb";
@@ -109,6 +109,7 @@ std::string RaceScreen::quick_menu_layout(bool before) const {
 // Whether this run opens with its quick menu (quick_menu_layout(true)).
 bool RaceScreen::menu_before_run() const {
     const std::string& m = launch_.request.mode;
+    if (split_race_) return false; // (Race Edition: both players' plans are chosen for them; the race starts at once)
     if (m == "single_race" && concept_menus()) return true;
     // Ours, Quick race's custom race: GT mode's race menu first with Qualifying (its QUALIFY) or free tires (its SETTING).
     if (m == "single_race" && (launch_.request.qualifying || race_free_tires_ || launch_.request.practice_minutes > 0 ||
@@ -737,6 +738,11 @@ void RaceScreen::set_tire_sources(const std::string& course) {
         launch_source_ = *src;
         LOG_INFO("Race: the player's car on %s", describe(fitted_plan()).c_str());
     }
+    if (split_race_)
+        if (std::optional<ExactCarSource> src = source(launch_.request.car2, player2_plan_)) {
+            launch_source2_ = *src;
+            LOG_INFO("Race: player 2's car on %s", describe(player2_plan_).c_str());
+        }
     race_opponent_sources_.clear();
     for (size_t i = 0; i < race_opponents_.size(); ++i) {
         const race::TirePlan plan = i < opponent_plans_.size() ? opponent_plans_[i] : race::TirePlan{};

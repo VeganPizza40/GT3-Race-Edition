@@ -418,6 +418,8 @@ private:
     }
     // The car's driver kind on the last step (RaceVehicle::driver_kind: 0 the player drives).
     int driver_kind() const { return vehicle_ ? vehicle_->driver_kind() : 0; }
+    // Every player's race is over: one player's; in a race of two on one screen, both.
+    bool players_done() const { return split_race_ ? finished_ && finished2_ : finished_ || finished2_; }
 
     // Drive loop (screen_race_drive.cpp)
     sim::ControlInputs scripted_inputs(double t, bool& reverse) const; // GT3R_RACE script=
@@ -1482,6 +1484,10 @@ private:
     } net_;
     // 2P battle (split screen): player 2 drives the field's second car with pad 2.
     bool two_player_ = false;
+    bool race_prev2_ = false; // player 2's Start, the last frame
+    // Race Edition: the two players are in a race (its rules, field, tyres and menus), not GT3's two-car battle.
+    bool split_race_ = false;
+    race::TirePlan player2_plan_;
     OpponentEngines opp_engines_;
     // This start's engine bank files, each read once (start, load_opponent_cars).
     EngineBanks engine_banks_;

@@ -78,7 +78,7 @@ int OpponentGrid::place_in(const IniDocument& cfg, const std::string& section) {
 }
 
 void OpponentGrid::fill(App& app, const std::vector<std::string>& entries, int fallback, int count) {
-    if (count_ <= 0) count_ = std::clamp(count, min_, kMaxCars);
+    if (count_ <= 0 && players_ == 1) count_ = std::clamp(count, min_, kMaxCars);
     // A saved car no longer among the cars (its mod switched off): one of the grid's other cars in its place, at its level,
     // so the field stays the one chosen (its class) rather than the event's.
     std::vector<std::string> kept;
@@ -133,7 +133,8 @@ int OpponentGrid::who(int row) const {
     if (row < kLineup) return kNobody;
     const int at = row - kLineup, place = player_place();
     if (at == place) return kPlayer;
-    const int k = at < place ? at : at - 1;
+    if (players_ == 2 && at == place + 1) return kPlayer2;
+    const int k = at < place ? at : at - players_;
     return int(order_.size()) == shown() && k < int(order_.size()) ? order_[size_t(k)] : k;
 }
 
@@ -156,7 +157,7 @@ int OpponentGrid::action(int row, int h, bool cross) {
     }
     const int k = who(row);
     if (cross) return k;
-    if (k != kPlayer) cars_[size_t(k)].skill = (cars_[size_t(k)].skill + step + skills()) % skills();
+    if (k != kPlayer && k != kPlayer2) cars_[size_t(k)].skill = (cars_[size_t(k)].skill + step + skills()) % skills();
     return kNobody;
 }
 

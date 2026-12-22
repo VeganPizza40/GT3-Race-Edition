@@ -610,6 +610,7 @@ HudData RaceScreen::hud_data(int player) {
         FieldLap l = field_lap2();
         d.lap = l.started ? l.laps + 1 : 0;
         d.lap_time = l.current, d.last_lap = l.last, d.best_lap = l.best, d.wrong_way = l.wrong_way;
+        if (split_race_ && !lap_lists_[1].recent.empty()) d.last_lap = lap_lists_[1].recent.back();
     } else {
         d.lap = track_->lap_started() ? track_->laps_completed() + 1 : 0;
         // A time trial stopped by a course-out / hit is not finished: its lap time runs on with
@@ -698,7 +699,7 @@ HudData RaceScreen::hud_data(int player) {
         }
     // Pit lane (the race's AI drives the car: driver kinds 2-4) / flying start run-up: AUTO DRIVE; pit-in pop-up; tyre
     // gauge when wear is on.
-    const int kind = p2 ? 0 : driver_kind();
+    const int kind = !p2 ? driver_kind() : field_ ? field_->second_driver_kind() : 0;
     d.auto_drive = !replaying_ && ((two_player_ && (p2 ? finished2_ : finished_)) || (kind >= 2 && kind <= 4) || flying_runup());
     // The event display: lap time, splits, gaps, "+N Laps", "Pitting in..." (presentation §D6).
     {
@@ -709,15 +710,15 @@ HudData RaceScreen::hud_data(int player) {
         d.event_icon_dx = icon.dx, d.event_icon_dy = icon.dy;
         event_icon_car_[p2 ? 1 : 0] = icon.car;
     }
-    if (!p2)
-        if (const sim::VehicleTelemetry* t = vehicle_->telemetry(); t && t->wear_on) {
+    if (!p2 || split_race_)
+        if (const sim::VehicleTelemetry* t = p2 ? field_->second_telemetry() : vehicle_->telemetry(); t && t->wear_on) {
             d.show_tires = true;
             for (int i = 0; i < 4; ++i) d.tire_levels[size_t(i)] = t->wear_level[size_t(i)];
             // Ours (Quick race's tire plans): the set the player's car is on.
-            if (const race::TirePlan& plan = fitted_plan(); plan.start >= 0) {
+            if (const race::TirePlan& plan = p2 ? player2_plan_ : fitted_plan(); plan.start >= 0) {
                 const RaceField* f = exact_field();
-                d.tire_code = race::tire_code(db_, launch_.request.car,
-                                              race::plan_set_after(plan, f ? f->player_tire_stops() : 0));
+                d.tire_code = race::tire_code(db_, p2 ? launch_.request.car2 : launch_.request.car,
+                                              race::plan_set_after(plan, !f ? 0 : p2 ? f->second_tire_stops() : f->player_tire_stops()));
             }
         }
     if (license_times_.valid() && !p2) {
@@ -738,6 +739,7 @@ HudData RaceScreen::hud_data(int player) {
     d.course_name = course_name_;
     d.camera = cam.view_name();
     d.split = two_player_;
+    d.split_countdown = split_race_;
     if (app_) {
         const TouchRect sa = app_->touch().safe_area(); // touch controls: keep the HUD clear of them
         d.safe_area = {sa.x, sa.y, sa.w, sa.h};
@@ -747,7 +749,7 @@ HudData RaceScreen::hud_data(int player) {
     // "@finish" (4 s) on a race / time-trial finish; GT3's licence pass posts no finish
     // event (presentation.md A1), so licences show none, and none on a fail.
     if ((p2 ? finished2_ : finished_) && (p2 || !failed) && license_event_.empty()) d.finish_t = finish_wait_;
-    if (two_player_) d.winner_player = p2 ? (p2_won_ ? 2 : 0) : (p1_won_ ? 1 : 0);
+    if (two_player_ && !split_race_) d.winner_player = p2 ? (p2_won_ ? 2 : 0) : (p1_won_ ? 1 : 0);
     // The course name over the start (presentation §B3), on its own clock (not 2P: [?]). The
     // countdown, START and FINISH are written into the same message in a live run, so once one
     // shows the name is gone: a race's 10 s hold lets it play out first, a licence test's 4 s
@@ -1276,7 +1278,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
         }
     }
     // Results overlay over the running race after the finish.
-    if (two_player_ && split && !replaying_ && (finished_ || finished2_)) {
+    if (two_player_ && split && !split_race_ && !replaying_ && (finished_ || finished2_)) {
         // 2P (the captures): a finished player's half shows AUTO DRIVE, then the RACE RESULTS
         // panel over that half while the other player keeps racing.
         // The panel at its full-screen size, from the top of the half, clipped to it (the captures).
@@ -1293,7 +1295,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             for (size_t i = 0; i < rows.size() && i < icons.size(); ++i) draw_car_icon(app, rows[i].car, icons[i], i);
             SDL_SetRenderClipRect(ui.renderer(), nullptr);
         }
-    } else if (finished_ && !replaying_) {
+    } else if (split_race_ ? players_done() && !replaying_ : finished_ && !replaying_) {
         if (field_) {
             // Car pictures in every row, as in 2P (the 1P capture of the Sunday Cup results).
             // The panel covers the whole HUD, the lap / time block too (presentation §B6).
@@ -1345,7 +1347,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             tt_overlay_.draw(ui.renderer(), hud_.fonts(), finish_wait_ + TimeTrialOverlay::kShowDelay - overlay_delay_, td,
                              menu_dst);
         }
-    } else if (finished2_ && two_player_ && !replaying_) {
+    } else if (finished2_ && two_player_ && !split_race_ && !replaying_) {
         results_.draw(ui.renderer(), hud_.fonts(), result_rows(), finish_wait_, menu_dst);
     }
     if (exit_transition_ > kExitHold) { // the delayed fade-out's wash, black on its last frame (presentation §C1)

@@ -72,11 +72,11 @@ std::string RaceScreen::sport_row_name(const ResultRow& r) {
 // --- what is drawn in the new look ---------------------------------------------------------------------------------
 
 bool RaceScreen::sport_menus() const {
-    return field_ && !two_player_ && license_event_.empty() && !concept_menus() && !online_;
+    return field_ && (!two_player_ || split_race_) && license_event_.empty() && !concept_menus() && !online_;
 }
 
 bool RaceScreen::sport_pause() const {
-    return !two_player_ && license_event_.empty() && !concept_menus() && !online_;
+    return (!two_player_ || split_race_) && license_event_.empty() && !concept_menus() && !online_;
 }
 
 std::string RaceScreen::session_name() const {
@@ -131,7 +131,7 @@ std::string RaceScreen::sport_course() const {
 std::string RaceScreen::sport_summary() const {
     std::string s = sport_course();
     if (race_laps_ > 0) s += (s.empty() ? "" : " \xc2\xb7 ") + std::to_string(race_laps_) + (race_laps_ == 1 ? " lap" : " laps");
-    if (field_) s += " \xc2\xb7 " + std::to_string(field_->opponents() + 1) + " cars";
+    if (field_) s += " \xc2\xb7 " + std::to_string(field_->opponents() + (split_race_ ? 2 : 1)) + " cars";
     return s;
 }
 
@@ -141,7 +141,7 @@ std::string RaceScreen::sport_class(int car) const {
         const int c = multiclass_.of_car(car);
         return c >= 0 ? multiclass_.name(c) : "";
     }
-    const std::string label = car < 0 ? car_.label : field_ && car < field_->opponents() ? field_->opponent_label(car) : "";
+    const std::string label = car == -2 ? (preset_.car2.empty() ? car_.label : preset_.car2) : car < 0 ? car_.label : field_ && car < field_->opponents() ? field_->opponent_label(car) : "";
     if (label.empty()) return "";
     const game::CarClassEntry* e = game::race_classes().car(label);
     if (!e && label.rfind("ar_", 0) == 0) e = game::race_classes().car(std::string_view(label).substr(3)); // (an arcade car: its GT car's)
@@ -499,7 +499,11 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
     if (field_ && !replaying_) {
         const HudData d = const_cast<RaceScreen*>(this)->hud_data(0);
         if (race_laps_ > 0) sub = "Lap " + std::to_string(std::clamp(d.lap, 1, race_laps_)) + "/" + std::to_string(race_laps_);
-        if (d.position > 0) sub += (sub.empty() ? "" : " \xc2\xb7 ") + std::to_string(d.position) + (d.position == 1 ? "st" : d.position == 2 ? "nd" : d.position == 3 ? "rd" : "th");
+        if (split_race_) {
+            auto place = [](int p) { return std::to_string(p) + (p % 100 / 10 == 1 ? "th" : p % 10 == 1 ? "st" : p % 10 == 2 ? "nd" : p % 10 == 3 ? "rd" : "th"); };
+            sub += (sub.empty() ? "" : " \xc2\xb7 ") + ("Player 1: " + place(d.position)) + ", Player 2: " +
+                   place(const_cast<RaceScreen*>(this)->hud_data(1).position);
+        } else if (d.position > 0) sub += (sub.empty() ? "" : " \xc2\xb7 ") + std::to_string(d.position) + (d.position == 1 ? "st" : d.position == 2 ? "nd" : d.position == 3 ? "rd" : "th");
     }
     if (online_) sub = "The race goes on";
     // A solo run (no race field): a time trial, practice, qualifying; its times under the list.
@@ -569,7 +573,8 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         ui.fill(X, Y + Hd - v.s(1), Wd, v.s(1), kLine);
         std::string name = items[size_t(i)], value;
         if (name == "Camera") value = camera_.view_name();
-        if (name == "Gearbox") value = controls_.config().automatic ? "AT" : "MT";
+        if (name == "Player 2 gearbox") value = controls2_.config().automatic ? "AT" : "MT";
+        if (name == "Gearbox" || name == "Player 1 gearbox") value = controls_.config().automatic ? "AT" : "MT";
         if (day_menu_) value = day_value(name);
         const bool off = name == "Try again" && retry_locked_; // (greyed after a record, as GT3's RETRY)
         Style ns;
@@ -630,6 +635,13 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     int first = 0;
     const int mine = int(std::find_if(rows.begin(), rows.end(), [](const ResultRow& r) { return r.player; }) - rows.begin());
     if (mine < n && mine >= shown) first = std::min(n - shown, mine - shown / 2);
+    std::vector<int> at; // (the rows shown; player 2's in place of the nearest end's when it is not among them)
+    for (int k = 0; k < shown; ++k) at.push_back(first + k);
+    if (split_race_ && shown > 1) {
+        const int other = int(std::find_if(rows.begin(), rows.end(), [](const ResultRow& r) { return r.car == -2; }) - rows.begin());
+        if (other < first) at.front() = other;
+        else if (other < n && other >= first + shown) at.back() = other;
+    }
     ui.fill(v.x(X), v.y(top), v.s(Wd), v.s(head + float(shown) * rh + 50), with_alpha(kGlass, a));
     auto cap = [&](float x, const char* s, bool right = false) {
         if (right) text_right(ui, FontFace::Wide, v.s(11), v.x(X + x), v.y(top + 29), s, with_alpha(kFaint, a));
@@ -640,24 +652,29 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     if (!points) cap(880, "CLASS");
     cap(Wd - 24, points ? (total ? "TOTAL" : "THIS RACE") : "TIME", true);
     for (int k = 0; k < shown; ++k) {
-        const int i = first + k;
+        const int i = at[size_t(k)];
         const double rt = t - 0.3 - 0.12 * k; // (each row a little after the one above)
         if (rt < 0) break;
         const float ra = std::clamp(float(rt / 0.2), 0.0f, 1.0f) * a;
-        const ResultRow& r = rows[size_t(i)];
+        ResultRow r = rows[size_t(i)];
+        const bool second = split_race_ && r.car == -2;
+        const Color bar = second ? kBlue : kRed;
+        r.player = r.player || second;
         const float y = top + head + float(k) * rh, slide = (1 - ra) * 40;
         const float Y = v.y(y), x0 = v.x(X + slide);
         ui.fill(v.x(X), Y + v.s(rh - 1), v.s(Wd), v.s(1), with_alpha(kLine, ra));
         if (r.player)
             poly(ui.renderer(), {{x0 + v.s(4), Y + v.s(6)}, {x0 + v.s(Wd - 4), Y + v.s(3)}, {x0 + v.s(Wd - 8), Y + v.s(rh - 3)}, {x0 + v.s(8), Y + v.s(rh - 6)}},
-                 with_alpha(kRed, ra));
+                 with_alpha(bar, ra));
         Style ps;
         ps.em = v.s(42), ps.color = with_alpha(r.player ? Color{255, 255, 255} : kCream, ra);
         label(ui, x0 + v.s(16), Y + v.s(48), std::to_string(i + 1), ps);
         if (ra >= 1) draw_car_icon(app, r.car, SDL_FRect{x0 + v.s(84), Y + v.s(5), v.s(108), v.s(54)}, size_t(k), true);
         Style ns = ps;
         ns.em = v.s(28), ns.color = with_alpha(r.player ? Color{255, 255, 255} : kInk, ra);
-        label(ui, x0 + v.s(220), Y + v.s(42), fit(FontFace::Heavy, v.s(28), sport_row_name(r), v.s(640)), ns);
+        label(ui, x0 + v.s(220), Y + v.s(42), fit(FontFace::Heavy, v.s(28), sport_row_name(r), v.s(split_race_ && r.player ? 500 : 640)), ns);
+        if (split_race_ && r.player)
+            text_right(ui, FontFace::Wide, v.s(13), x0 + v.s(856), Y + v.s(37), second ? "PLAYER 2" : "PLAYER 1", with_alpha(Color{255, 255, 255}, ra));
         const std::string tm = text::game_text_to_utf8(r.time, hud_.fonts().jis());
         if (points) {
             // POINTS: "+10pts" this race; TOTAL POINT: the total.
@@ -665,7 +682,7 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
         } else {
             if (const std::string c = sport_class(r.car); !c.empty())
                 chip(ui, v, x0 + v.s(880), Y + v.s(40), c, with_alpha(r.player ? Color{255, 255, 255} : kRed, ra),
-                     with_alpha(r.player ? kRed : Color{255, 255, 255}, ra), 16);
+                     with_alpha(r.player ? bar : Color{255, 255, 255}, ra), 16);
             const bool run = tm.empty() || tm.find('\'') == std::string::npos && tm.find('+') == std::string::npos;
             text_right(ui, run ? FontFace::Body : FontFace::Heavy, v.s(run ? 18 : 26), x0 + v.s(Wd - 24), Y + v.s(42),
                        tm.empty() ? "Running\xe2\x80\xa6" : tm, with_alpha(r.player ? Color{255, 255, 255} : run ? kDim : kInk, ra));
@@ -675,7 +692,11 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     std::string foot = points ? (total ? "THE CHAMPIONSHIP SO FAR" : "POINTS FOR THIS RACE, THEN THE STANDINGS") : "";
     if (!points) {
         const double best = track_ ? track_->best_lap_time() : 0;
-        if (best > 0) foot = "YOUR BEST LAP  " + text::game_text_to_utf8(race::menu_time_text(best), hud_.fonts().jis());
+        const double best2 = split_race_ ? field_lap2().best : 0;
+        if (split_race_) {
+            auto t = [&](double s) { return s > 0 ? text::game_text_to_utf8(race::menu_time_text(s), hud_.fonts().jis()) : std::string("--"); };
+            foot = "PLAYER 1 BEST  " + t(best) + "     PLAYER 2 BEST  " + t(best2);
+        } else if (best > 0) foot = "YOUR BEST LAP  " + text::game_text_to_utf8(race::menu_time_text(best), hud_.fonts().jis());
     }
     ui.text_face(FontFace::Wide, v.s(11), v.x(X + 24), v.y(fy + 32), foot, with_alpha(kDim, a));
     text_right(ui, FontFace::Wide, v.s(11), v.x(X + Wd - 24), v.y(fy + 32), "{Cross} CONTINUE", with_alpha(kDim, a));

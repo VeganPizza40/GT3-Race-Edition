@@ -1355,6 +1355,9 @@ private:
             return std::any_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == label; });
         };
         if (!listed(custom_.course)) custom_.course = listed("trialmt") ? "trialmt" : courses_.front().label;
+        // The first custom race of all (no car, no lineup saved): cars of the player's car's class, not the arcade event's
+        // race cars, which a road car cannot race.
+        const bool first = !concept_ && custom_.car < 0 && grid_.car(0).car < 0 && grid_.car(0).label.empty();
         if (custom_.car < 0) {
             custom_.car = std::max(find_car("r34_gtr_v_99"), 0);
             custom_.paint = 0;
@@ -1363,6 +1366,7 @@ private:
         grid_.fill(app, ev ? ev->entries : std::vector<std::string>{}, custom_.car, OpponentGrid::kDefaultCount);
         grid_.set_limit(course_grid_limit(app, custom_.course));
         grid_.set_player(custom_.car, custom_.paint);
+        if (first) custom_.opponent_cars = kOcClass, apply_opponent_cars(app);
     }
 
     // The arcade race a custom race runs on; a Concept disc's: the player's car's own single race at Normal (another car's

@@ -353,6 +353,7 @@ private:
     u32 x70_ = 0, ghost_switch_ = 0;
     bool effects_ = true;
     u8 category_ = 0;
+    bool full_grid_ = false; // ours: cars on places of their own (StartEntry::place)
 
     std::vector<Car> cars_;
     std::vector<collide::exact::Body> bodies_;

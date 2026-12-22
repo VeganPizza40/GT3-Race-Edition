@@ -1,0 +1,46 @@
+{
+ "assisi_gt4": {
+  "ok": [
+   1
+  ],
+  "step": 10
+ },
+ "r_assisi_gt4": {
+  "ok": [
+   1
+  ]
+ },
+ "r_paris_tarmac_gt4": {
+  "sep2": 5.6
+ },
+ "capri_gt4": {
+  "step": 6.5
+ },
+ "grandcanyon_gt4": {
+  "step": 10
+ },
+ "r_grandcanyon_gt4": {
+  "step": 14
+ },
+ "icerace_gt4": {
+  "step": 12
+ },
+ "r_icerace_gt4": {
+  "step": 16
+ },
+ "nursnow_gt4": {
+  "step": 8.5
+ },
+ "r_yosemite_dirt_gt4": {
+  "step": 14
+ },
+ "yosemite_dirt_short_gt4": {
+  "step": 12
+ },
+ "r_yosemite_dirt_short_gt4": {
+  "step": 12
+ },
+ "yosemite_dirt_gt4": {
+  "step": 14
+ }
+}

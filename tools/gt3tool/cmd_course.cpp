@@ -406,6 +406,190 @@ int cmd_course_import(Disc& disc, const Args& a) {
 
 } // namespace
 
+// --- The start grid's survey ----------------------------------------------
+
+// The road about the start seen from above, unrolled along the main line, to lay a full field's grid out on
+// (tools/full_grid/): <out>.png the ground's picture, <out>.bin per 0.1 m cell the road's material and walls, <out>.txt
+// the line's points and the course's own grid. A row of cells is a distance (`ahead` m past the start line back to
+// `behind` m before it), a column a place across (25 m either side, the left of the line first).
+int cmd_grid_survey(Disc& disc, const Args& a) {
+    constexpr float kCellM = 0.1f, kHalfW = 25;
+    const float kAhead = float(int_opt(a, 2, "ahead", 60));
+    const float behind = float(int_opt(a, 2, "behind", 480));
+    Bytes data;
+    if (FILE* f = std::fopen(a[0].c_str(), "rb")) {
+        u8 buf[65536];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data.insert(data.end(), buf, buf + n);
+        std::fclose(f);
+    } else {
+        data = disc.volume().read(need(disc.volume(), a[0]));
+    }
+    Course c = load_course(data);
+    const Road& road = c.road;
+    if (road.grid.empty() || road.checkpoints.empty()) return 1;
+    const AiLine* line = c.ai.lines.size() > 5 && c.ai.lines[5].points.size() > 3 ? &c.ai.lines[5] : nullptr;
+    for (const AiLine& l : c.ai.lines)
+        if (!line || (line != &c.ai.lines[5] && l.points.size() > line->points.size())) line = &l;
+    if (!line || line->points.size() < 4) return 1;
+    std::vector<Vec3> raw = line->sample(road, kCellM);
+    // Even 0.1 m steps from the start line: checkpoint 0's middle.
+    const Checkpoint* k0 = &road.checkpoints[0];
+    for (const Checkpoint& k : road.checkpoints)
+        if (k.distance < k0->distance) k0 = &k;
+    const float sx = (k0->x0 + k0->x1) / 2, sz = (k0->z0 + k0->z1) / 2;
+    std::vector<double> at(raw.size() + 1, 0);
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const Vec3 &p = raw[i], &q = raw[(i + 1) % raw.size()];
+        at[i + 1] = at[i] + std::hypot(q.x - p.x, q.z - p.z);
+    }
+    size_t i0 = 0;
+    float best = 1e30f;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const float d = std::fabs((raw[i].x - sx) * k0->dir_x + (raw[i].z - sz) * k0->dir_z) + (std::hypot(raw[i].x - sx, raw[i].z - sz) > 40 ? 1e6f : 0);
+        if (d < best) best = d, i0 = i;
+    }
+    const double lap = at.back();
+    auto point = [&](double s) {
+        double w = std::fmod(at[i0] + s, lap);
+        if (w < 0) w += lap;
+        size_t i = size_t(std::upper_bound(at.begin(), at.end(), w) - at.begin());
+        i = i ? i - 1 : 0;
+        if (i >= raw.size()) i = raw.size() - 1;
+        const Vec3 &p = raw[i], &q = raw[(i + 1) % raw.size()];
+        const float t = at[i + 1] > at[i] ? float((w - at[i]) / (at[i + 1] - at[i])) : 0;
+        return Vec3{p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t};
+    };
+    const int rows = int((kAhead + behind) / kCellM), cols = int(2 * kHalfW / kCellM);
+    struct Station { Vec3 p; float fx, fz; };
+    std::vector<Station> st;
+    for (int r = 0; r < rows; ++r) {
+        const double s = kAhead - (r + 0.5) * kCellM;
+        const Vec3 u = point(s - 3), v = point(s + 3);
+        const float len = std::max(1e-3f, std::hypot(v.x - u.x, v.z - u.z));
+        st.push_back({point(s), (v.x - u.x) / len, (v.z - u.z) / len});
+    }
+    // The world about them.
+    float bx0 = 1e30f, bx1 = -1e30f, bz0 = 1e30f, bz1 = -1e30f;
+    for (const Station& s : st) bx0 = std::min(bx0, s.p.x), bx1 = std::max(bx1, s.p.x), bz0 = std::min(bz0, s.p.z), bz1 = std::max(bz1, s.p.z);
+    bx0 -= kHalfW + 2, bz0 -= kHalfW + 2, bx1 += kHalfW + 2, bz1 += kHalfW + 2;
+    const int W = int((bx1 - bx0) / kCellM) + 1, H = int((bz1 - bz0) / kCellM) + 1;
+    // The line's height near each 4 m of it: which of two roads over each other is the grid's.
+    const int cw = W / 40 + 1, ch = H / 40 + 1;
+    std::vector<float> near_y(size_t(cw) * ch, 1e9f), near_d(size_t(cw) * ch, 1e30f);
+    for (int j = 0; j < ch; ++j)
+        for (int i = 0; i < cw; ++i)
+            for (size_t r = 0; r < st.size(); r += 20) {
+                const float d = std::hypot(bx0 + (i * 4 + 2) - st[r].p.x, bz0 + (j * 4 + 2) - st[r].p.z);
+                if (d < near_d[size_t(j) * cw + i]) near_d[size_t(j) * cw + i] = d, near_y[size_t(j) * cw + i] = st[r].p.y;
+            }
+    std::vector<float> ground(size_t(W) * H, 1e9f), off(size_t(W) * H, 1e30f), top(size_t(W) * H, -1e30f);
+    std::vector<u8> mat(size_t(W) * H, 255), flag(size_t(W) * H, 0);
+    std::vector<u32> color(size_t(W) * H, 0xFF000000u);
+    auto fill = [&](const float* A, const float* B, const float* C, auto&& put) {
+        const float ax = (A[0] - bx0) / kCellM, ay = (A[2] - bz0) / kCellM, bx = (B[0] - bx0) / kCellM, by = (B[2] - bz0) / kCellM,
+                    cx = (C[0] - bx0) / kCellM, cy = (C[2] - bz0) / kCellM;
+        const float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (std::fabs(area) < 1e-6f) return;
+        const int x0 = std::max(0, int(std::floor(std::min({ax, bx, cx})))), x1 = std::min(W - 1, int(std::ceil(std::max({ax, bx, cx}))));
+        const int y0 = std::max(0, int(std::floor(std::min({ay, by, cy})))), y1 = std::min(H - 1, int(std::ceil(std::max({ay, by, cy}))));
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const float px = x + 0.5f, py = y + 0.5f;
+                const float w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area, w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area,
+                            w2 = 1 - w0 - w1;
+                if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+                put(size_t(y) * W + x, x, y, w0, w1, w2);
+            }
+    };
+    for (const RoadSegment& s : road.segments) {
+        if (s.bounds_max.x < bx0 || s.bounds_min.x > bx1 || s.bounds_max.z < bz0 || s.bounds_min.z > bz1) continue;
+        for (const RoadTriangle& t : s.triangles) {
+            const Vec3 &p = s.vertices[t.a], &q = s.vertices[t.b], &r = s.vertices[t.c];
+            const float A[3] = {p.x, p.y, p.z}, B[3] = {q.x, q.y, q.z}, C[3] = {r.x, r.y, r.z};
+            fill(A, B, C, [&](size_t i, int x, int y, float w0, float w1, float w2) {
+                const float h = w0 * p.y + w1 * q.y + w2 * r.y, d = std::fabs(h - near_y[size_t(y / 40) * cw + x / 40]);
+                if (d < off[i]) off[i] = d, ground[i] = h, mat[i] = u8(t.material), flag[i] = u8(t.flags);
+            });
+        }
+    }
+    CourseModelOptions opt;
+    const scene::Model m = build_course_model(data, opt);
+    for (const scene::Mesh& mesh : m.meshes)
+        for (const scene::Primitive& p : mesh.primitives) {
+            if (p.flags & (scene::kAlphaOnly | scene::kDepthOnly | scene::kAdditive | scene::kMultiplyDest)) continue;
+            for (u32 i = p.first_index; i + 3 <= p.first_index + p.index_count; i += 3) {
+                const scene::Vertex &A = mesh.vertices[mesh.indices[i]], &B = mesh.vertices[mesh.indices[i + 1]], &C = mesh.vertices[mesh.indices[i + 2]];
+                if (std::max({A.pos[0], B.pos[0], C.pos[0]}) < bx0 || std::min({A.pos[0], B.pos[0], C.pos[0]}) > bx1 ||
+                    std::max({A.pos[2], B.pos[2], C.pos[2]}) < bz0 || std::min({A.pos[2], B.pos[2], C.pos[2]}) > bz1) continue;
+                fill(A.pos, B.pos, C.pos, [&](size_t k, int, int, float w0, float w1, float w2) {
+                    if (mat[k] == 255) return;
+                    const float h = w0 * A.pos[1] + w1 * B.pos[1] + w2 * C.pos[1];
+                    if (std::fabs(h - ground[k]) > 0.4f || h < top[k] - 0.02f) return;
+                    auto I = [&](auto&& g) { return w0 * g(A) + w1 * g(B) + w2 * g(C); };
+                    auto ch8 = [&](int s) { return I([&](const scene::Vertex& v) { return float((v.color >> s) & 0xFF); }) / 128.f; };
+                    bool discard;
+                    const u32 col = shade(m, p.texture, I([](const scene::Vertex& v) { return v.uv[0]; }), I([](const scene::Vertex& v) { return v.uv[1]; }),
+                                          std::min(ch8(0), 2.f), std::min(ch8(8), 2.f), std::min(ch8(16), 2.f), discard);
+                    if (discard) return;
+                    if (p.flags & scene::kAlphaBlend && color[k] != 0xFF000000u) { // (skid marks, paint: over what is there)
+                        float al = std::clamp(ch8(24) * 0.5f, 0.f, 1.f);
+                        if (p.texture >= 0) {
+                            const scene::Texture& tx = m.textures[size_t(p.texture)];
+                            const float u = I([](const scene::Vertex& v) { return v.uv[0]; }), v = I([](const scene::Vertex& q) { return q.uv[1]; });
+                            if (tx.width && tx.height)
+                                al *= float(tx.rgba[size_t(std::min(tx.height - 1, u32((v - std::floor(v)) * float(tx.height)))) * tx.width +
+                                                    std::min(tx.width - 1, u32((u - std::floor(u)) * float(tx.width)))] >> 24) / 255.f;
+                        }
+                        u32 mix = 0xFF000000u;
+                        for (int s = 0; s < 24; s += 8)
+                            mix |= u32(float(col >> s & 0xFF) * al + float(color[k] >> s & 0xFF) * (1 - al)) << s;
+                        color[k] = mix, top[k] = std::max(top[k], h);
+                        return;
+                    }
+                    top[k] = h, color[k] = col;
+                });
+            }
+        }
+    // The walls (but the sensor edges), 0.2 m thick.
+    std::vector<u8> wall(size_t(W) * H, 0);
+    const std::vector<WallPoint>& wp = road.wall_points;
+    size_t first = 0;
+    for (size_t i = 0; i < wp.size(); ++i) {
+        const s16 n = s16(wp[i].tag & 0xFFFF);
+        if (n > 0) first = i;
+        const size_t j = n < 0 ? first : i + 1;
+        if (j >= wp.size() || (wp[i].tag >> 16 & 2)) continue;
+        const Vec3 &p = wp[i].pos, &q = wp[j].pos;
+        const float len = std::hypot(q.x - p.x, q.z - p.z);
+        for (float d = 0; d <= len; d += kCellM / 2) {
+            const float t = len > 0 ? d / len : 0;
+            const int x = int((p.x + (q.x - p.x) * t - bx0) / kCellM), y = int((p.z + (q.z - p.z) * t - bz0) / kCellM);
+            if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
+            if (const float ny = near_y[size_t(y / 40) * cw + x / 40]; std::fabs(p.y + (q.y - p.y) * t - ny) > 12) continue;
+            wall[size_t(y) * W + x] = wall[size_t(y) * W + x + 1] = wall[size_t(y + 1) * W + x] = 1;
+        }
+    }
+    std::vector<u32> pic(size_t(rows) * cols);
+    Bytes bin(size_t(rows) * cols * 2);
+    for (int r = 0; r < rows; ++r)
+        for (int k = 0; k < cols; ++k) {
+            const float lat = kHalfW - (k + 0.5f) * kCellM; // (left of the line positive)
+            const float x = st[size_t(r)].p.x + st[size_t(r)].fz * lat, z = st[size_t(r)].p.z - st[size_t(r)].fx * lat;
+            const int i = int((x - bx0) / kCellM), j = int((z - bz0) / kCellM);
+            const size_t o = size_t(r) * cols + k;
+            pic[o] = 0xFF000000u, bin[o * 2] = 255, bin[o * 2 + 1] = 0;
+            if (i < 0 || j < 0 || i >= W || j >= H) continue;
+            const size_t w = size_t(j) * W + i;
+            pic[o] = color[w], bin[o * 2] = mat[w], bin[o * 2 + 1] = u8((flag[w] & 0x7F) | wall[w] << 7);
+        }
+    if (!save(a[1] + ".png", encode_png(u32(cols), u32(rows), pic)) || !save(a[1] + ".bin", bin)) return 1;
+    std::string txt = "rows " + std::to_string(rows) + " cols " + std::to_string(cols) + " lap " + std::to_string(road.length) + " ahead " + std::to_string(kAhead) + "\n";
+    char b[160];
+    for (const GridSlot& g : road.grid) std::snprintf(b, sizeof b, "slot %.4f %.4f %.4f %.6f\n", g.pos.x, g.pos.y, g.pos.z, g.yaw), txt += b;
+    for (const Station& s : st) std::snprintf(b, sizeof b, "p %.4f %.4f %.4f %.6f %.6f\n", s.p.x, s.p.y, s.p.z, s.fx, s.fz), txt += b;
+    return save(a[1] + ".txt", ByteSpan(reinterpret_cast<const u8*>(txt.data()), txt.size())) ? 0 : 1;
+}
+
 GT3TOOL_COMMAND(course_info, "course-info", "<vol-path>", "course sections, road and AI line stats", 1,
                 cmd_course_info);
 GT3TOOL_COMMAND(course_obj, "course-obj", "<vol-path> <outdir> [road] [lines] [sky] [scenery2] [glb]",
@@ -415,6 +599,8 @@ GT3TOOL_COMMAND(course_shot, "course-shot", "<vol-path> <out.png> [top|persp] [r
 GT3TOOL_COMMAND(course_import, "course-import", "<course.glb> <out> [textures=<dir>]",
                 "a course .glb (course-obj glb) back to a course file, its larger pictures to textures/", 2,
                 cmd_course_import);
+GT3TOOL_COMMAND(grid_survey, "grid-survey", "<vol-path | file> <out> [ahead=M] [behind=M]",
+                "the road about the start from above, to lay out a full grid", 2, cmd_grid_survey);
 GT3TOOL_COMMAND(course_survey, "course-survey", "[prefix] [textures]", "decode every course file", 0,
                 cmd_course_survey);
 

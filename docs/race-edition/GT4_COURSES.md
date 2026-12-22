@@ -283,3 +283,10 @@ the listed nodes cover the ground under the car (Suzuka's unlisted ground is the
   still has the odd stop in lap-1 and pile-up traffic on the narrow track.
 
 Tests: `tests/test_gt4_course_import.cpp` (a made-up ring track; no game data).
+
+**32 cars on every course.** Our bigger fields start on 32 places made for each of the 99 courses (src/race/full_grid.inc,
+made by tools/full_grid): two columns, in the painted boxes where there are any, every car whole on the road. The places go with
+each entry (StartEntry::place; race record version 14, online protocol 7), not in the course file, so no converter version. They
+replace items 9, 10 and 12: Hong Kong holds 32 again, two cars to each painted box down each lane. In a race on these places a car's
+start revs are counted as GT3's 8th at most (past the 25th the throttle fell below zero, and it stood for up to 10 s), and the
+Pace AI does not take a car standing on a bend of the grid for a lost one.

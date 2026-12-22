@@ -69,6 +69,7 @@ struct PaceShared {
     PacePath path;
     std::vector<std::shared_ptr<const PaceProfile>> cars;
     std::vector<u8> level; // each car's level (StartEntry::pace_level)
+    bool full_grid = false; // the cars start on places of their own (StartEntry::place)
     F skill = F(1.0f); // the race's speeds as a share of the learned limit
 };
 

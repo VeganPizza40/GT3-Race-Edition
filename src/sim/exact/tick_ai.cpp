@@ -77,9 +77,11 @@ void ai_stop(Car& c, F target) {
     if (c.driver_kind != 5) d.brake = kOne;
 }
 
-void ai_hold(Car& c, s32 n) {
+void ai_hold(Car& c, s32 n, bool full_grid) {
     Driver& d = c.ai;
-    const F r = ee::int_to_f(c.rank);
+    // (ours: GT3's rates are for its 8 cars: past the 25th the throttle fell below zero for good, and the car stood for up to
+    // 10 s after the start; a full grid's cars rev as the 8th at most)
+    const F r = ee::int_to_f(full_grid ? std::min(s32(c.rank), s32(kGt3Cars)) : s32(c.rank));
     const DecideK k(toward_zero(c.behaviour));
     c.clutch_req = kZero;
     const s32 up = s32(c.p.d.up_rpm), rpm = c.rpm;
@@ -413,7 +415,7 @@ void ai_step(Car& c, const AiInputs& in, AiPlan& plan) {
     c.reverse_req = 0;
     c.shift_req = 0;
     if (c.race_hold != 0 || c.hold != 0) {
-        ai_hold(c, c.race_hold != 0 ? in.start_count : s32(c.hold));
+        ai_hold(c, c.race_hold != 0 ? in.start_count : s32(c.hold), in.full_grid);
         set_brake_pedal(c, kZero);
         c.steer_cmd = kZero;
         return;

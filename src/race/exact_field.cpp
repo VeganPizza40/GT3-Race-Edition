@@ -8,6 +8,7 @@
 #include "race/exact_demo.h"
 #include "race/interp.h"
 #include "race/exact_setup.h"
+#include "race/full_grid.h"
 #include "race/net_race.h"
 #include "sim/exact/hybrid.h"
 #include "sim/exact/pad_read.h"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdlib>
 #include <functional>
 #include <cmath>
@@ -245,8 +247,18 @@ public:
         const bool made = cfg_.made_grid && table > 0 && main_line >= 0 && !course_->ai.lines[size_t(main_line)].empty() &&
                           (opts_.kind == ex::Conductor::SinglePlayer || opts_.kind == ex::Conductor::FreePractice ||
                            opts_.kind == ex::Conductor::BattleMP); // (the last: online)
+        // Ours: the course's 32 places (race/full_grid.h), where they are this course's (by its first grid slot).
+        const FullGrid* places = made ? full_grid(opts_.course) : nullptr;
+        if (places) {
+            const auto& s0 = course_->query->grid()[0];
+            const float dx = std::bit_cast<float>(s0.x.bits) - (*places)[0].x, dz = std::bit_cast<float>(s0.z.bits) - (*places)[0].z;
+            if (dx * dx + dz * dz > 30.f * 30.f) {
+                LOG_WARN("Race (exact): %s's starting places are another course's; its grid made along its line", opts_.course.c_str());
+                places = nullptr;
+            }
+        }
         const int full = int(course_->query->grid().size()); // (more than 8: the course's whole grid, no bigger field)
-        const int slots = made ? (full > int(ex::kGt3Cars) ? std::min(full, int(ex::kMaxCars)) : int(ex::kMaxCars)) : table;
+        const int slots = made ? (places ? int(ex::kMaxCars) : full > int(ex::kGt3Cars) ? std::min(full, int(ex::kMaxCars)) : int(ex::kMaxCars)) : table;
         if (slots < humans_) {
             if (error) *error = "the course has no start grid for the race";
             return false;
@@ -520,6 +532,12 @@ public:
             remote_cars.push_back(h.car.label);
             rs.entries.push_back(*e);
         }
+        if (places)
+            for (ex::StartEntry& e : rs.entries) {
+                const GridPlace& p = (*places)[size_t(std::clamp(int(e.grid_slot), 0, int(places->size()) - 1))];
+                const auto raw = [](float v) { return ex::F::raw(std::bit_cast<u32>(v)); };
+                e.place = {raw(p.x), raw(p.y), raw(p.z), raw(p.yaw)};
+            }
         // The solo modes' recorders (the race object's: the player's device recording the run, the ghost's playing, the free
         // run's lap recording and best lap): a free run's carried from the visit's runs, a whole-run ghost's recording on the
         // ghost's device (0x17AAD8's kind 0).

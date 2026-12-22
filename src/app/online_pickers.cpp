@@ -27,6 +27,7 @@
 #include "menu/flow/options.h"
 #include "race/backend.h"
 #include "race/custom_paints.h"
+#include "race/full_grid.h"
 #include "race/paint.h"
 #include "render/gpu_model.h"
 #include "render/showroom.h"
@@ -117,6 +118,7 @@ int course_grid_size(const Vfs& vfs, const std::string& course) {
 int course_field_size(const Vfs& vfs, const std::string& course) {
     std::optional<Bytes> f = vfs.read(course_file_path(vfs, course));
     if (!f) return 0;
+    if (race::full_grid(course)) return kMaxFieldCars; // (its 32 places)
     try {
         const course::CourseFile cf = course::CourseFile::parse(*f);
         const int grid = int(course::Road::parse(cf.section(*f, course::kSlotRoad)).grid.size());

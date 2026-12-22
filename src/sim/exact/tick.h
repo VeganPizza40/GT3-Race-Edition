@@ -226,6 +226,7 @@ struct AiInputs {
                             // (always 0), +0x434 (B: hit at the front), +0x438 (A: hit at the rear) [ai §7]
     u32 hit_front = 0, hit_rear = 0;
     u8 course_category = 0; // the course category byte (0x1F2F90: 2 dirt, where the wanted slip angle is not clamped)
+    bool full_grid = false; // ours: the race's cars start on places of their own (StartEntry::place)
     u8 start_speed = 0;     // the race-rule block's byte 0 (conductor + 0xE340), the start speed: 2002 Tokyo-Geneva's long
                             // start look-ahead is for a standing or slow start only
 };
@@ -238,7 +239,7 @@ void ai_park(Car& c);
 void ai_stop(Car& c, F target);
 // 0x1F8A00: the start hold's throttle (the hold count n: >= 13 a blip between 3/4 and 15/16 of the up-shift rpm, else a hold
 // around it), clutch request 0 [ai §10].
-void ai_hold(Car& c, s32 n);
+void ai_hold(Car& c, s32 n, bool full_grid = false);
 // 0x1F6D70: the traffic step: the lane-change cooldown, a lane change when closing on a car ahead or with a car alongside, the
 // return to the main line, the throttle lift behind a car [ai §14.1].
 void ai_traffic(Car& c, AiPlan& plan);

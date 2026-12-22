@@ -9,6 +9,7 @@
 #include "game/data/car_database.h"
 #include "race/backend.h"
 #include "race/exact_field.h"
+#include "race/full_grid.h"
 #include "race/hud.h"
 #include "race/results.h"
 #include "sim/exact/race.h"
@@ -307,6 +308,27 @@ TEST(big_field_race_record) {
         CHECK(y.entries.size() == 20 && y.made_grid == made);
         CHECK(y.entries[19].grid_slot == 19 && y.entries[19].eq.car == 0x1000 + 19);
     }
+}
+
+// Cars on places of their own (race/full_grid.h): version 14, the places kept to the bit. Every course's 32 places are apart.
+TEST(big_field_full_grid) {
+    ex::RaceRecord r;
+    r.entries.resize(2);
+    r.pads.assign(2, {});
+    r.entries[1].place = {ex::F(1.5f), ex::F(-2.0f), ex::F(3.25f), ex::F(-0.7f)};
+    const Bytes file = r.serialize();
+    CHECK(file[4] == 14);
+    const ex::RaceRecord y = ex::RaceRecord::parse(file);
+    CHECK(!y.entries[0].place && y.entries[1].place.has_value());
+    for (size_t k = 0; k < 4; ++k) CHECK((*y.entries[1].place)[k].bits == (*r.entries[1].place)[k].bits);
+    for (const char* c : {"trialmt", "smtnorth", "hongkong_gt4", "r_hongkong_gt4", "capri_gt4", "fisco_gt4"}) {
+        const race::FullGrid* g = race::full_grid(c);
+        CHECK(g != nullptr);
+        if (!g) continue;
+        for (size_t i = 0; i < g->size(); ++i)
+            for (size_t j = 0; j < i; ++j) CHECK(std::hypot((*g)[i].x - (*g)[j].x, (*g)[i].z - (*g)[j].z) > 2.5f);
+    }
+    CHECK(race::full_grid("no_such_course") == nullptr);
 }
 
 // The HUD's place past GT3's twelve strings, made of the same glyphs.

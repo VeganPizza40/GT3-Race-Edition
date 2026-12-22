@@ -779,6 +779,9 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const size_t ci = size_t(c.index);
     if (!path.ok() || ci >= sh.cars.size() || !sh.cars[ci]) return false;
     const PaceProfile& prof = *sh.cars[ci];
+    // On a full grid's place (StartEntry::place) round a bend GT3's driver can take the car standing across its line for a lost
+    // one; off the start it is not.
+    if (sh.full_grid && st.launch != 0 && st.seen.empty() && c.laps <= 1 && (d.state == 1 || d.state == 2)) d.state = 0;
     // GT3's driver keeps the pit lane, the stop line, the recovery and the stop driver.
     if (d.state != 0 || d.line == 3 || d.line == 4 || c.driver_kind > 1 || d.stop != 0) {
         st.idx = -1, st.off = st.off_goal = kZero, st.pass_car = -1, st.pass_side = 0;

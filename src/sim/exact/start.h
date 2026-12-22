@@ -117,6 +117,9 @@ struct StartEntry {
     // Ours: its difficulty level as the Pace AI drives it (0 Easy .. 3 Professional): the pace, racecraft and the odd mistake
     // of that level (pace_ai.h PaceLevel). A race before levels had pace_pm alone, at level 3.
     u8 pace_level = 3;
+    // Ours: the entry's own starting place in place of a grid slot's (race/full_grid.h): the road file's x, y, z of its nose and
+    // the yaw it faces.
+    std::optional<std::array<F, 4>> place;
     bool has_bop() const { return ballast_kg != 0 || power_pm != 1000; }
     bool has_tire_tune() const {
         for (const TireTune& t : tire_tune)

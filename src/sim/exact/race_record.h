@@ -50,7 +50,8 @@ struct RaceRecord {
     // 10 (ours): each entry's tyre tunes and stay-out lap (StartEntry::tire_tune, stay_out_lap); only such a record is 10.
     // 12 (ours): each entry's Pace AI pace (StartEntry::pace_pm); only a record with one is 12.
     // 13 (ours): each entry's Pace AI level (StartEntry::pace_level); only a record with a level below Professional is 13.
-    static constexpr u32 kVersion = 13;
+    // 14 (ours): each entry's own starting place (StartEntry::place); only a record with one is 14.
+    static constexpr u32 kVersion = 14;
 
     // ---- the program and the course ----
     u64 program = 0;        // ProgramData::fingerprint of the program the race ran on

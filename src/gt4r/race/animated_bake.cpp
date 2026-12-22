@@ -3,6 +3,7 @@
 #include "gt4r/race/animated_models.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -42,6 +43,43 @@ gtm1::MovingParts::Piece piece(const scene::Mesh& from, const scene::Mesh& to) {
     p.indices = from.indices;
     p.primitives = from.primitives;
     return p;
+}
+
+// A sign whose picture scrolls: its weight climbs (or falls) steadily from end to end and starts over, and its shapes
+// differ in texture coordinates alone. The direction of its steps; 0: not such a weight.
+int runs_one_way(const std::vector<AnimatedModels::Pose>& t) {
+    size_t up = 0, down = 0, wraps = 0;
+    for (size_t f = 1; f < t.size(); ++f) {
+        if (t[f].key != t[0].key || !t[f].layers.empty()) return 0;
+        const float d = t[f].weight - t[f - 1].weight;
+        if (std::fabs(d) > 0.5f) ++wraps;
+        else if (d > 1e-5f) ++up;
+        else if (d < -1e-5f) ++down;
+    }
+    return !wraps || (up && down) ? 0 : up ? 1 : down ? -1 : 0;
+}
+
+// Between two kept poses the start-over is a jump back over the whole picture, which the morph would play as a fast
+// scroll backwards: there the later pose's coordinates are carried on past the end instead. The picture repeats, so the
+// pose after starts from the same place on it (a way of no whole number of pictures jumps there, as the game's does).
+void carry_scrolls_on(std::vector<gtm1::MovingParts::Piece>& pieces, const std::vector<float>& weights, int way) {
+    const size_t n = pieces.size();
+    if (!way || n < 2 || weights.size() != n) return;
+    const auto [lo, hi] = std::minmax_element(weights.begin(), weights.end());
+    const std::vector<scene::Vertex>&a = pieces[size_t(lo - weights.begin())].key0, &b = pieces[size_t(hi - weights.begin())].key0;
+    if (*hi - *lo < 0.25f || a.size() != b.size()) return;
+    std::vector<std::array<float, 2>> whole(a.size()); // the coordinates' way from weight 0 to 1
+    for (size_t v = 0; v < a.size(); ++v) {
+        for (int j = 0; j < 3; ++j)
+            if (std::fabs(a[v].pos[j] - b[v].pos[j]) > 1e-3f) return;
+        for (size_t j = 0; j < 2; ++j) whole[v][j] = (b[v].uv[j] - a[v].uv[j]) / (*hi - *lo);
+    }
+    for (size_t p = 0; p < n; ++p) {
+        const float d = weights[(p + 1) % n] - weights[p];
+        if (float(way) * d >= 0 || pieces[p].key1.size() != whole.size()) continue;
+        for (size_t v = 0; v < whole.size(); ++v)
+            for (size_t j = 0; j < 2; ++j) pieces[p].key1[v].uv[j] += float(way) * whole[v][j];
+    }
 }
 
 } // namespace
@@ -105,6 +143,8 @@ gtm1::MovingParts bake_animated_models(ByteSpan set, float color_scale, const gt
                 break;
             }
     }
+    std::vector<int> way(n);
+    for (size_t i = 0; i < n; ++i) way[i] = runs_one_way(trace[i]);
     trace.clear();
 
     // The poses kept: a loop's frames, at most kMostPoses of them, evenly over it.
@@ -117,6 +157,7 @@ gtm1::MovingParts bake_animated_models(ByteSpan set, float color_scale, const gt
     }
     // Played on from here: frame g of the loop is the pose at played frame g (it repeats).
     std::vector<std::vector<scene::Mesh>> kept(n);
+    std::vector<std::vector<float>> weights(n); // each kept pose's
     std::vector<int> next(n, 0); // the next pose to keep
     u32 most_model = 0;
     for (u32 m : models) most_model = std::max(most_model, m);
@@ -140,6 +181,7 @@ gtm1::MovingParts bake_animated_models(ByteSpan set, float color_scale, const gt
             if (!wanted[models[i]]) continue;
             const auto it = by_node.find(int(models[i]));
             kept[i].push_back(it == by_node.end() ? scene::Mesh{} : std::move(*it->second));
+            weights[i].push_back(am.poses()[i].weight);
             ++next[i];
         }
     }
@@ -154,6 +196,9 @@ gtm1::MovingParts bake_animated_models(ByteSpan set, float color_scale, const gt
             std::vector<scene::Mesh> fewer;
             for (size_t k = 0; k < kept[i].size(); k += stride) fewer.push_back(std::move(kept[i][k]));
             kept[i] = std::move(fewer);
+            std::vector<float> w;
+            for (size_t k = 0; k < weights[i].size(); k += stride) w.push_back(weights[i][k]);
+            weights[i] = std::move(w);
         }
     }
 
@@ -183,6 +228,7 @@ gtm1::MovingParts bake_animated_models(ByteSpan set, float color_scale, const gt
             d.animator = int(parts.animators.size());
             parts.animators.push_back(a);
             for (size_t p = 0; p < k.size(); ++p) d.pieces.push_back(piece(k[p], k[(p + 1) % k.size()]));
+            carry_scrolls_on(d.pieces, weights[i], way[i]);
         }
         if (stats) {
             stats->models++;

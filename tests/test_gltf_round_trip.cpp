@@ -771,6 +771,55 @@ TEST(gltf_color_animations_course_reader) {
     CHECK(px && px->size() == 8);
 }
 
+// A picture that surfaces draw both as it is and as its copy "as seen" (dim and bright vertex colors) is two textures to
+// the course reader: the color animation plays on both (New York's screens stood still where only one had it).
+TEST(gltf_color_animations_both_copies) {
+    Tex1::ClutAnimation a;
+    a.group = 0, a.mode = 0, a.words = 1, a.target = 0x40;
+    a.frames = {{0.5f, 0}, {0.5f, 1}};
+    a.colours = {0x80600000u, 0x80006000u};
+    ClutTextures::Record r;
+    r.index = 0, r.width = 4, r.height = 2, r.tcc = true, r.cpsm = 0;
+    r.texels = {0, 1, 1, 0, 0, 1, 1, 0};
+    for (u32 i = 0; i < 256; ++i) r.palette[i] = 0xFF000000u | i, r.source[i] = -1;
+    r.source[1] = 0;
+    std::vector<gtm1::ClutSet> sets;
+    sets.push_back({0, ClutTextures({a}, {r})});
+    scene::Model m;
+    m.name = "test";
+    scene::Texture t;
+    t.name = "screen", t.width = 4, t.height = 2, t.rgba = std::vector<u32>(8, 0xFF303030u);
+    m.textures.push_back(t);
+    scene::Mesh mesh;
+    mesh.name = "m";
+    for (int k = 0; k < 6; ++k) {
+        scene::Vertex v;
+        v.pos[0] = float(k % 3), v.pos[2] = float(k / 3 * 5 + (k % 3 == 2 ? 1 : 0));
+        v.uv[0] = float(k % 2), v.normal[1] = 1;
+        v.color = k < 3 ? 0xFFFFFFFFu : 0xFF404040u;
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {0, 1, 2, 3, 4, 5};
+    mesh.primitives.push_back({0, 3, 0, scene::kUnlit});
+    mesh.primitives.push_back({3, 3, 0, scene::kUnlit | scene::kVertexColor2x});
+    m.meshes.push_back(mesh);
+    GlbExportOptions eo;
+    eo.passes = true;
+    GlbOptions go;
+    go.course = true;
+    std::vector<gtm1::ClutSet> back;
+    go.clut_sets = &back;
+    const scene::Model mb = load_glb(export_glb_layers({{&m, "scenery", nullptr, &sets}}, eo), go);
+    std::set<u32> drawn, animated;
+    for (const scene::Mesh& me : mb.meshes)
+        for (const scene::Primitive& p : me.primitives)
+            if (p.texture > 0) drawn.insert(u32(p.texture));
+    for (const gtm1::ClutSet& s : back)
+        for (u32 i : s.textures.records()) animated.insert(u32(s.first) + i);
+    CHECK(drawn.size() == 2); // (else this test shows nothing: the exporter wrote one copy)
+    CHECK(animated == drawn);
+}
+
 // A GT4 course's animated models (gt4r/race/animated_bake.h): a wave of poses in a layer "animated" of the scenery's file,
 // whose model holds only their pictures. The course reader leaves the layer out; the exact reader plays it.
 TEST(gltf_course_animated_layer) {

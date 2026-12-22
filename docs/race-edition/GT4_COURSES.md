@@ -269,6 +269,16 @@ slot 17, numbered past slot 1's nodes and listed everywhere), and the course rea
 (`extras.gt3r.node`), which the lists draw by. Checked on every GT4 course: at road points within 12 m of the route,
 the listed nodes cover the ground under the car (Suzuka's unlisted ground is the East course's link, off the route).
 
+**Lit signs (converter version 30).** New York's screens stood still. Two causes:
+- GT4 lights them with color animations over an additive checker (`set15_2`: 16 frames of 0.1 s). The .glb holds that
+  picture twice, as it is and "as seen" (texelScale, for bright vertex colors), and the course reader gave the animation
+  to one of its two textures only: the Nasdaq tower had it, the Panasonic screen did not. Every texture made of the
+  picture has it now (`load_glb`, `read_color_sets`; test `gltf_color_animations_both_copies`).
+- The scrolling signs are waves whose weight runs from 0 to 1 and starts over. The pose before the start-over morphed
+  into the one after it: the whole picture ran backwards in an eighth of a second or so, once or more a loop, on all 38
+  of New York's and all 6 of Hong Kong's. That pose's texture coordinates now carry on past the end
+  (`animated_bake.cpp` `carry_scrolls_on`), so the sign keeps its direction.
+
 ## What carries over, and what does not
 
 - GT4's surface numbers are GT3's (0 road, 1 kerb, 2 grass): copied as they are.

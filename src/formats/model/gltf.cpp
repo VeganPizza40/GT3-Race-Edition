@@ -331,10 +331,11 @@ void apply_livery(scene::Model& m, scene::Mesh& body, const std::vector<LiveryPa
 }
 
 // A layer's color animations (docs/formats/gltf.md "Color animations"), appended to `out`. `decode` reads a glTF
-// texture's picture; `remap` (when given) takes a record's model texture (ClutSet::first + its index) to the texture the
-// reader made of it, -1 to leave the record out, and the sets come out with `first` 0.
+// texture's picture; `remap` (when given) takes a record's model texture (ClutSet::first + its index) to the textures the
+// reader made of it (several when surfaces draw it with other samplers or texel scales: each is animated), none to leave
+// the record out, and the sets come out with `first` 0.
 void read_color_sets(const Glb& g, const Value& layer_root, const std::function<void(int, scene::Texture&)>& decode,
-                     const std::function<int(int, u32, u32)>& remap, std::vector<gtm1::ClutSet>* clut_sets) {
+                     const std::function<std::vector<int>(int, u32, u32)>& remap, std::vector<gtm1::ClutSet>* clut_sets) {
     const Value& nodes = g.doc["nodes"];
     const Value& lx = layer_root["extras"]["gt3r"];
     if (!lx["colorSets"].size()) return;
@@ -402,8 +403,7 @@ void read_color_sets(const Glb& g, const Value& layer_root, const std::function<
             if (remap) {
                 std::vector<ClutTextures::Record> kept;
                 for (ClutTextures::Record& r : recs) {
-                    const int t = remap(first + int(r.index), r.width, r.height);
-                    if (t >= 0) r.index = u32(t), kept.push_back(std::move(r));
+                    for (int t : remap(first + int(r.index), r.width, r.height)) kept.push_back(r), kept.back().index = u32(t);
                 }
                 recs = std::move(kept);
                 first = 0;
@@ -684,11 +684,11 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
         if (root) {
             const Value& gx = (*root)["extras"]["gt3r"];
             const Value& tlist = g.doc["textures"];
-            auto remap = [&](int t, u32 w, u32 h) -> int {
+            auto remap = [&](int t, u32 w, u32 h) -> std::vector<int> {
                 std::vector<int> imgs; // its image, and the copy written as seen (texelScale)
                 int gt = -1;
                 if (gx["textures"].is_array()) {
-                    if (t < 0 || size_t(t) >= gx["textures"].size()) return -1;
+                    if (t < 0 || size_t(t) >= gx["textures"].size()) return {};
                     const Value& e = gx["textures"][size_t(t)];
                     for (const char* key : {"image", "seen"}) {
                         if (!e.has(key)) continue;
@@ -698,16 +698,18 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
                     }
                 } else {
                     gt = gx["firstTexture"].integer(0) + t;
-                    if (gt < 0 || size_t(gt) >= tlist.size()) return -1;
+                    if (gt < 0 || size_t(gt) >= tlist.size()) return {};
                     imgs.push_back(tlist[size_t(gt)]["source"].integer(-1));
                 }
-                int found = -1;
-                for (const auto& [key, idx] : image_tex)
-                    if (std::find(imgs.begin(), imgs.end(), key.first) != imgs.end() && idx > 0 &&
-                        model.textures[size_t(idx)].width == w && model.textures[size_t(idx)].height == h &&
-                        (found < 0 || key.second == gt))
-                        found = idx;
-                if (found < 0 || model.textures[size_t(found)].width != w || model.textures[size_t(found)].height != h) return -1;
+                // Every texture made of those images: the picture and its copy as seen are two when surfaces draw both
+                // (New York's screens), and all of them show the animation.
+                std::vector<int> found;
+                for (const auto& [key, idx] : image_tex) {
+                    if (idx <= 0 || std::find(imgs.begin(), imgs.end(), key.first) == imgs.end()) continue;
+                    if (model.textures[size_t(idx)].width != w || model.textures[size_t(idx)].height != h) continue;
+                    if (key.second == gt && gt >= 0) return {idx}; // (the very texture)
+                    if (std::find(found.begin(), found.end(), idx) == found.end()) found.push_back(idx);
+                }
                 return found;
             };
             auto decode = [&](int t, scene::Texture& out) {

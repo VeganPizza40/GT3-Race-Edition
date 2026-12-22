@@ -10,10 +10,13 @@ Run each in one empty work folder:
 3. `layout.py [courses]`: the places (`grid.pkl`). The painted boxes first (`HAND` and `MORE` were read off the pictures), then the same
    two lanes carried on behind along the road. Every car's outline has to be on the road (no grass, kerb, pit lane or run-off)
    and clear of walls and of the other cars; a place that is not is moved, or reported as FAIL.
-   `opt.json`: a course's own settings, such as `step`, the metres from one car to the next. The narrow dirt, snow and street
-   courses have theirs from 28 s starts at several spacings: the one where the field gets away best.
+   `opt.json`: a course's own settings, such as `step`, the metres from one car to the next (8 unless set or painted). Assisi's and
+   Capri's streets have theirs from 28 s starts at several spacings.
 4. `view.py all`: the grids from above, to check by eye.
 5. `write_inc.py <repo>`: the table.
 
 `check.py` reads the traces of 32-car starts (`gt3tool ai-bench ... cars=32 trace=run/<course>.csv`): every car on its place, and
-which are slow to get away. `mods=` must name the folders the game loads, or a GT4 dirt course races as tarmac.
+which are slow to get away. A GT4 dirt course must be mounted as the game mounts it, or it races as tarmac and the starts look far
+worse than they are: `mods=` a folder holding `gt4/courses` (the .ini files) and `gt4/files/courses/US/<label>` (the course files, which
+the game keeps in `gt4/files`). The log must not say "no course file". Longer spacings (10 to 16 m) are no better on dirt, and from
+12 m on Ice Race's last cars get stuck.

@@ -399,6 +399,8 @@ public:
         rs.course_category = exact_course_category(db, opts_.course);
         rs.kind = opts_.kind;
         rs.config = opts_.config;
+        if (opts_.kind == ex::Conductor::FreePractice)
+            rs.track_day = opts_.track_day, rs.day_on_track = opts_.day_on_track, rs.day_traffic = opts_.day_traffic;
         rs.replay = opts_.records_off;
         rs.locked = opts_.locked;
         rs.laps = opts_.laps;
@@ -741,7 +743,7 @@ public:
                 player_.pad_ && c.control == 0 && c.pedal_style <= 1 && c.pedal_style != (in.automatic ? 0 : 1))
                 change({0, ex::RaceChange::PedalStyle, 0, in.automatic ? 0u : 1u});
             if (humans_ > 1) frames_[1] = pad2_ ? pad_frame(*pad2_, opts_.second, *data_, pad_k_) : inputs_frame(in2_, reverse2_);
-            if (!failed_) rec_->add_frame(frames_);
+            if (!failed_ && !opts_.track_day) rec_->add_frame(frames_); // (Track Day: no replay, and it may run for hours)
         }
         player_.pad_ = nullptr, pad2_ = nullptr;
         in2_.shift_up = in2_.shift_down = false;
@@ -922,6 +924,15 @@ public:
     RaceVehicle& player() override { return player_; }
     TrackPose player_grid() const override { return grid_; }
     int opponents() const override { return int(cars_.size()) - opp0_; }
+    // Track Day (exact_to_pit_box, exact_fit_tires): the player's car, and its view as it now stands.
+    bool to_pit_box() {
+        if (play_ || !race_->to_pit_box()) return false;
+        CarView& v = cars_[0];
+        exact_state(race_->cars()[0], v.setup, v.state, &race_->inputs().later.moods);
+        v.prev = v.state;
+        return true;
+    }
+    bool fit_tires(int k) { return !play_ && race_->fit_tires(0, k); }
     ExactBestLaps best_laps() const {
         ExactBestLaps out;
         const std::vector<ex::EntryRecords>& rec = race_->flow().entries;
@@ -1420,6 +1431,16 @@ const sim::exact::ExactRace* exact_race_of(const RaceField& f) {
 ExactBestLaps exact_best_laps(const RaceField& f) {
     const auto* e = dynamic_cast<const ExactField*>(&f);
     return e ? e->best_laps() : ExactBestLaps{};
+}
+
+bool exact_to_pit_box(RaceField& f) {
+    auto* e = dynamic_cast<ExactField*>(&f);
+    return e && e->to_pit_box();
+}
+
+bool exact_fit_tires(RaceField& f, int k) {
+    auto* e = dynamic_cast<ExactField*>(&f);
+    return e && e->fit_tires(k);
 }
 
 const std::vector<sim::exact::PadFrame>* exact_frames_of(const RaceField& f) {

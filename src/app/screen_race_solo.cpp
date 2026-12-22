@@ -70,6 +70,7 @@ bool RaceScreen::build_exact_solo(App& app) {
         for (size_t k = 0; k < 3; ++k) o.licence_times[k] = u32(std::max(0, t.ms[k]));
     }
     o.speed_unit = imperial_ ? 1 : 0;
+    if (day_) o.track_day = true, o.day_on_track = launch_.request.day_on_track, o.day_traffic = launch_.request.day_traffic; // (Race Edition)
     o.ghost_shown = preset_.ghost && ghost_shown_ && !backdrop_;
     o.ghost_option = ghost_on_; // (a better lap the ghost at once; else "Update Ghost?")
     // The free run's best lap and ghost stay from run to run of the visit, as GT3's race object keeps them.
@@ -118,7 +119,8 @@ void RaceScreen::exact_solo_step() {
     // lap handler 0x1F22C0), any car: the P.P. line's picture (0x194420) and "%s in pole position". The player's own: kind 3
     // at its first line crossing (0x1F2248), "Start qualifying"; kind 6 out of the pit lane (the pit lane's post), the START
     // picture and count_s (0x194324). (Car k is entry k: free practice has no ghost or second player.)
-    if (r->kind() == sim::exact::Conductor::FreePractice) {
+    if (day_) day_step(); // (Race Edition: no session, no pole)
+    else if (r->kind() == sim::exact::Conductor::FreePractice) {
         if (!practice_ready_posted_) { // (after the 3 s the event display is blocked at a moving start: §K3 Title)
             practice_ready_posted_ = true;
             EventDisplay::Message m;

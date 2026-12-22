@@ -233,6 +233,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
         }
         // (The pace-car test is a licence run, a solo mode with one computer car.)
         race_mode_ = two_player_ || !race_event_.empty() || (!race_opponents_.empty() && !pace_car_) || online_;
+        if (day_ && !replay) day_enter(); // (Race Edition: Track Day)
         // The run starts afresh before its race is built: restart() runs on this build.
         replaying_ = false;
         ghost_record_.reset(), best_run_record_.reset(); // (a new visit has no best run and no ghost)
@@ -641,6 +642,7 @@ void RaceScreen::restart(bool built) {
         recorder_.set_custom_colors(std::move(colors));
     }
     begin_license();
+    if (day_) day_begin();
 }
 
 void RaceScreen::take_live_condition() {

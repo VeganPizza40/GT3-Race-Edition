@@ -40,6 +40,7 @@
 // disc's levels 0..2 normal .. ace).
 
 #include "race/time_of_day.h"
+#include "race/track_day.h"
 #include "base/edition.h"
 #include "game/quick_championship.h"
 #include "game/race_classes.h"
@@ -243,6 +244,7 @@ public:
             app.menu().suppress();
             tt_records_of_.clear(), tt_replays_of_.clear();
         }
+        if (std::exchange(day_away_, false)) day_back(app); // back from a track day's session
         sport::menu_music(app, dt); // (the home menu's music plays on through these pages)
         if (script_.have) run_script(app);
         if (naming_) {
@@ -253,7 +255,7 @@ public:
             return;
         }
         if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes ||
-            page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial)
+            page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial || page_ == Page::TrackDay)
             pointer_actions(app);
         if (naming_) return;
         if (page_ == Page::Cars) update_cars(app);
@@ -265,6 +267,7 @@ public:
         else if (page_ == Page::Champ) update_champ(app);
         else if (page_ == Page::ChampRound) update_champ_round(app);
         else if (page_ == Page::TimeTrial) update_tt(app);
+        else if (page_ == Page::TrackDay) update_day(app);
         else if (page_ == Page::Setup) update_setup(app);
         else update_events(app);
     }
@@ -279,7 +282,7 @@ public:
     // The pages in Gran Turismo 3: Sport's look (drawn in the window's own units).
     bool sport_page() const {
         return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend || page_ == Page::Cars ||
-               page_ == Page::Courses || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial;
+               page_ == Page::Courses || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial || page_ == Page::TrackDay;
     }
     bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_; }
     bool clickable(float x, float y) const override {
@@ -305,7 +308,8 @@ public:
 
     void render(App& app, Ui& ui) override {
         // The home menu's tab behind the page: Time Trial's, a championship's (its pages, its series settings), else Race.
-        sport::g_tab = page_ == Page::TimeTrial || tt_pick_ || picking_ == kTtCar ? 2
+        sport::g_tab = page_ == Page::TrackDay || day_pick_ || picking_ == kDayCar ? 3
+                     : page_ == Page::TimeTrial || tt_pick_ || picking_ == kTtCar ? 2
                      : page_ == Page::Champ || page_ == Page::ChampRound || champ_edit_ || champ_pick_ ? 1 : 0;
         render_page(app, ui);
         course_movie_.end_frame(); // (stopped when the card was not drawn)
@@ -341,13 +345,14 @@ public:
         else if (page_ == Page::Champ) render_champ(app, ui);
         else if (page_ == Page::ChampRound) render_champ_round(app, ui);
         else if (page_ == Page::TimeTrial) render_tt(app, ui);
+        else if (page_ == Page::TrackDay) render_day(app, ui);
         else if (page_ == Page::Setup) render_setup(app, ui);
         else render_events(app, ui);
         if (naming_) render_naming(ui);
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound, TimeTrial };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound, TimeTrial, TrackDay };
     int tires_sel_ = 0; // the Tyres page's row
     int classes_sel_ = 0; // the Classes page's row (Race Edition)
     int weekend_sel_ = 0; // the Weekend page's row (Race Edition)
@@ -392,7 +397,8 @@ private:
         }
         int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
                  : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
-                 : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_) : custom_sel_;
+                 : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_)
+                 : page_ == Page::TrackDay ? day_sel_ : custom_sel_;
         const int row = h->arg, id = h->id;
         const bool focused = sel == row;
         if (!focused) sel = row, delete_armed_ = false;
@@ -416,6 +422,7 @@ private:
         else if (page_ == Page::Champ) champ_action(app, row, h, cross);
         else if (page_ == Page::ChampRound) champ_round_action(app, row, h, cross);
         else if (page_ == Page::TimeTrial) tt_action(app, row, h, cross);
+        else if (page_ == Page::TrackDay) day_action(app, row, h, cross);
         else custom_action(app, custom_rows()[size_t(row)], h, cross);
     }
 
@@ -424,7 +431,7 @@ private:
         else act(app, page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_ : page_ == Page::Classes ? classes_sel_
                       : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
                       : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_)
-                                                  : custom_sel_, 0, true);
+                      : page_ == Page::TrackDay ? day_sel_ : custom_sel_, 0, true);
     }
 
     void go_back(App& app) {
@@ -434,6 +441,13 @@ private:
             return;
         }
         picker_sound(app, "cancel");
+        if (page_ == Page::TrackDay) { // (a day in progress ends; else back to the home menu)
+            save_day(app);
+            app.save_config();
+            if (day_log_) return day_back(app);
+            app.pop();
+            return;
+        }
         if (page_ == Page::TimeTrial) { // (the replays' list closes; else back to the home menu)
             if (std::exchange(tt_list_, false)) return;
             save_tt(app);
@@ -1218,6 +1232,13 @@ private:
     void update_cars(App& app) {
         CarPicker::Result r = car_picker_.update(app);
         if (r == CarPicker::Result::None) return;
+        if (picking_ == kDayCar) { // (the Track Day page's car; from the pits, straight back out in it)
+            page_ = Page::TrackDay;
+            picking_ = kSetupCar;
+            if (r == CarPicker::Result::Chosen) day_.car = car_picker_.car(), day_.paint = car_picker_.paint(), save_day(app);
+            if (std::exchange(day_swap_, false)) start_day(app);
+            return;
+        }
         if (picking_ == kTtCar) { // (the Time Trial page's car)
             page_ = Page::TimeTrial;
             picking_ = kSetupCar;
@@ -3855,6 +3876,434 @@ private:
         ui.text_face(FontFace::Wide, v.s(11), X + W - sw - v.s(34), Y + v.s(38), steps, Color{255, 255, 255});
         hits_.add(to_ui(d), kHitButton, row);
     }
+    // --- the Track Day page (Race Edition, docs/race-edition/TRACK_DAY.md): an open session with traffic ---------------
+
+    struct DaySetup {
+        std::string course = "trialmt";
+        int car = 0, paint = 0, others = 15, kinds = 0, drivers = 0, tod = 0, speed = 0, wear = 1;
+        bool manual = false, traffic = true, on_track = false;
+        u32 seed = 1;
+    } day_;
+    struct DayOther {
+        int car = 0, paint = 0, skill = 1;
+    };
+    std::vector<DayOther> day_cars_;                // the others, day_.others of them shown
+    std::string day_cars_of_;                       // what they were drawn for
+    std::shared_ptr<race::TrackDayLog> day_log_;    // the day in progress (null: none yet)
+    int day_sel_ = 11, day_cur_sel_ = -1;
+    bool day_pick_ = false, day_away_ = false, day_swap_ = false; // the course picker is this page's; on track; the car picker opened from the pits
+    std::string day_last_;                          // the last day, in a line
+    static constexpr int kDayRows = 12; // course, car, others, kinds, drivers, traffic, time, speed, wear, gearbox, start, Head out
+    static constexpr int kDayCar = -5;  // (picking_)
+    static constexpr int kDayKinds = 5, kDayDrivers = 4;
+    static constexpr const char* kDayKindNames[] = {"Mixed classes", "Your car's class", "Road cars", "Race cars", "Rally cars"};
+    static constexpr const char* kDayDriverNames[] = {"Mixed skill", "Beginner", "Steady", "Quick"};
+    static constexpr const char* kDayWearNames[] = {"Off", "Realistic", "GT3 original"};
+
+    void open_day(App& app) {
+        const IniDocument& cfg = app.config();
+        auto num = [&](const char* k, int d, int lo, int hi) {
+            const auto s = cfg.get("quickrace", k);
+            return std::clamp(s ? std::atoi(s->c_str()) : d, lo, hi);
+        };
+        day_ = {};
+        day_.course = cfg.get("quickrace", "day_course").value_or("trialmt");
+        if (std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == day_.course; }) && !courses_.empty())
+            day_.course = courses_[0].label;
+        const int car = find_car(cfg.get("quickrace", "day_car").value_or("r34_gtr_v_99"));
+        day_.car = car >= 0 ? car : std::max(0, find_car("r34_gtr_v_99"));
+        day_.paint = num("day_paint", 0, 0, 9999);
+        day_.others = num("day_others", 15, 0, OpponentGrid::kMaxCars);
+        day_.kinds = num("day_kinds", 0, 0, kDayKinds - 1);
+        day_.drivers = num("day_drivers", 0, 0, kDayDrivers - 1);
+        day_.traffic = num("day_traffic", 1, 0, 1) != 0;
+        day_.tod = num("day_time", 0, 0, race::TimeOfDay::kTimes - 1);
+        day_.speed = num("day_time_speed", 0, 0, race::TimeOfDay::kSpeeds - 1);
+        day_.wear = num("day_wear", 1, 0, 2);
+        day_.manual = num("day_manual", 0, 0, 1) != 0;
+        day_.on_track = num("day_on_track", 0, 0, 1) != 0;
+        day_.seed = u32(num("day_seed", 1, 1, 1 << 30));
+        day_log_.reset(), day_cars_of_.clear();
+        day_sel_ = kDayRows - 1;
+        page_ = Page::TrackDay;
+    }
+    void save_day(App& app) {
+        IniDocument& cfg = app.config();
+        cfg.set("quickrace", "day_course", day_.course);
+        if (size_t(day_.car) < cars_.size()) cfg.set("quickrace", "day_car", car_key(cars_[size_t(day_.car)]));
+        const std::pair<const char*, int> v[] = {{"day_paint", day_.paint}, {"day_others", day_.others}, {"day_kinds", day_.kinds},
+            {"day_drivers", day_.drivers}, {"day_traffic", day_.traffic}, {"day_time", day_.tod}, {"day_time_speed", day_.speed},
+            {"day_wear", day_.wear}, {"day_manual", day_.manual}, {"day_on_track", day_.on_track}, {"day_seed", int(day_.seed)}};
+        for (const auto& [k, n] : v) cfg.set("quickrace", k, std::to_string(n));
+    }
+
+    // The cars here today: drawn from the class list by the page's choices and its shuffle (the same choices, the same cars).
+    void day_draw_cars(App& app) {
+        const std::string key = std::to_string(day_.kinds) + ":" + std::to_string(day_.drivers) + ":" + std::to_string(day_.seed) + ":" +
+                                (day_.kinds == 1 ? std::to_string(day_.car) : "") + (dirt_course(day_.course) ? ":dirt" : "");
+        if (key == day_cars_of_) return;
+        day_cars_of_ = key;
+        day_cars_.clear();
+        const game::RaceClasses& rc = game::race_classes();
+        const game::CarClassEntry* mine = race_entry(day_.car);
+        const bool dirt = dirt_course(day_.course);
+        std::map<std::string, std::vector<int>> by; // by class, so a big class does not fill the track
+        for (int i = 0; i < disc_cars_; ++i) {
+            const game::CarClassEntry* e = race_entry(i);
+            const game::RaceClass* c = e ? rc.find_class(e->class_id) : nullptr;
+            if (!c || c->group == "open") continue;
+            const std::string& g = c->group;
+            const bool fits = day_.kinds == 1   ? mine && e->class_id == mine->class_id
+                              : day_.kinds == 2 ? g == "road"
+                              : day_.kinds == 3 ? g == "race"
+                              : day_.kinds == 4 ? g == "rally"
+                              : dirt            ? g == "road" || g == "rally"
+                                                : g != "one-make";
+            if (fits) by[e->class_id].push_back(i);
+        }
+        if (by.empty()) by["own"].push_back(day_.car); // (a car without a class: the same car)
+        std::vector<std::vector<int>*> classes;
+        for (auto& [k, v] : by) classes.push_back(&v);
+        u32 x = day_.seed * 2654435761u | 1u;
+        auto random = [&](size_t n) {
+            x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+            return size_t(x) % std::max<size_t>(n, 1);
+        };
+        std::vector<int> used;
+        for (int k = 0; k < OpponentGrid::kMaxCars; ++k) {
+            DayOther o;
+            for (int tries = 0; tries < 24; ++tries) { // (a car not here yet, when there is one)
+                const std::vector<int>& c = *classes[random(classes.size())];
+                o.car = c[random(c.size())];
+                if (std::find(used.begin(), used.end(), o.car) == used.end()) break;
+            }
+            used.push_back(o.car);
+            o.paint = int(random(size_t(std::max(1, grid_.paint_count(app, o.car)))));
+            const size_t s = random(10);
+            o.skill = day_.drivers > 0 ? day_.drivers - 1 : s < 3 ? 0 : s < 7 ? 1 : 2;
+            day_cars_.push_back(o);
+        }
+    }
+    bool day_boxes(App& app) { // the course has pit boxes (its stop line; read once a course)
+        auto [it, fresh] = day_boxes_.try_emplace(day_.course, false);
+        if (fresh) it->second = !dirt_course(day_.course) && course_has_pit_box(*app.vfs(), day_.course);
+        return it->second;
+    }
+    std::map<std::string, bool> day_boxes_;
+
+    std::string day_row_value(App& app, int row) {
+        switch (row) {
+        case 2: return day_.others == 0 ? "None" : std::to_string(day_.others);
+        case 3: return kDayKindNames[day_.kinds];
+        case 4: return kDayDriverNames[day_.drivers];
+        case 5: return !day_boxes(app) ? "No pits here" : day_.traffic ? "On" : "Off";
+        case 6: return race::TimeOfDay::time_name(day_.tod);
+        case 7: return race::TimeOfDay::speed_name(day_.speed);
+        case 8: return dirt_course(day_.course) ? "Off on dirt" : kDayWearNames[day_.wear];
+        case 9: return day_.manual ? "Manual" : "Automatic";
+        case 10: return !day_boxes(app) ? "On track (no pits here)" : day_.on_track ? "On track" : "Pit lane";
+        default: return "";
+        }
+    }
+    std::string day_hint(App& app, int row) {
+        switch (row) {
+        case 0: return day_log_ ? "The day goes on at this course" : "{Cross} choose from every course    {Left}{Right} the next";
+        case 1: return "{Cross} choose from every car, and its colour";
+        case 2: return "How many other cars are out with you, up to 31";
+        case 3: return "What the other drivers have brought. {Square} shuffles them";
+        case 4: return "How good the other drivers are";
+        case 5: return day_boxes(app) ? "The others pit and head back out, so the traffic keeps changing" : "This course has no pit boxes: the others stay out";
+        case 6: return "The time of day as you head out";
+        case 7: return "How fast the clock runs";
+        case 8: return "Fresh tyres are always waiting in the pits";
+        case 9: return "Also in the pause menu";
+        case 10: return day_boxes(app) ? "From your pit box, or already rolling on track" : "The pit menu is in the pause menu here";
+        default: return "Drive as long as you like. Stop in your pit box for tyres, another car or other traffic";
+        }
+    }
+
+    void day_shuffle(App& app) {
+        day_.seed = (day_.seed * 1103515245u + 12345u + u32(SDL_GetTicks())) & 0x3FFFFFFFu;
+        if (day_.seed == 0) day_.seed = 1;
+        save_day(app);
+        picker_sound(app, "ok");
+    }
+
+    void day_open_car(App& app) {
+        picking_ = kDayCar;
+        car_picker_.set_sport(true, "Track day \xe2\x80\xba Your car");
+        car_picker_.open(app, art_, db_, cars_, day_.car, day_.paint, [](int, int) { return std::string(); });
+        page_ = Page::Cars;
+    }
+
+    void start_day(App& app) {
+        if (cars_.empty() || courses_.empty()) return;
+        day_draw_cars(app);
+        const bool dirt = dirt_course(day_.course), again = day_log_ != nullptr;
+        if (!day_log_) day_log_ = std::make_shared<race::TrackDayLog>(), day_log_->manual = day_.manual;
+        menu::flow::GameRequest rq;
+        rq.kind = menu::flow::GameRequest::Kind::StartRace;
+        rq.practice = true;
+        rq.page = "quickrace";
+        rq.mode = "single_race";
+        rq.event = rq.race_code = concept_ ? custom_event() : arcade_code(dirt ? "D" : "S", 1);
+        rq.course = day_.course;
+        rq.difficulty = 1;
+        rq.car = car_key(cars_[size_t(day_.car)]);
+        rq.car_color = day_.paint;
+        rq.transmission = day_.manual ? 1 : 0;
+        rq.no_rubber_band = true;
+        rq.big_field = true;
+        rq.time_of_day = race::TimeOfDay::time_hour(day_.tod);
+        rq.time_speed = float(race::TimeOfDay::speed_value(day_.speed));
+        if (again && day_log_->hour >= 0 && day_log_->time_pick < 0) rq.time_of_day = day_log_->hour; // (the clock goes on)
+        rq.tire_wear = dirt ? -1 : day_.wear > 0 ? 1 : 0;
+        rq.wear_mode = int(day_.wear == 2 ? race::WearMode::Original : race::WearMode::Realistic);
+        rq.lap_m = float(course_length(day_.course)) > 0 ? float(course_length(day_.course)) : 4000.0f;
+        rq.laps = 500; // (what the tyres' plans are made for: nobody nurses worn tyres to a finish)
+        if (!dirt) {
+            const race::RaceSpec spec{race::WearMode(rq.wear_mode), rq.laps, rq.lap_m, day_.course};
+            rq.tire_stage = day_log_->tires;
+            const std::vector<race::TireSet> sets = race::race_tire_sets(db_, rq.car, spec);
+            if (std::none_of(sets.begin(), sets.end(), [&](const race::TireSet& t) { return t.stage == rq.tire_stage; }))
+                rq.tire_stage = sets.empty() ? 10 : sets.front().stage;
+            day_log_->tires = rq.tire_stage;
+            if (!sets.empty()) rq.stop_stages = race::kChoiceStages; // (the sets in the box: exact_fit_tires)
+        }
+        for (int k = 0; k < std::min({day_.others, int(day_cars_.size()), course_grid_limit(app, day_.course)}); ++k) {
+            const DayOther& o = day_cars_[size_t(k)];
+            const std::string label = car_key(cars_[size_t(o.car)]);
+            rq.opponents.push_back(label);
+            rq.opponent_paints.push_back(o.paint);
+            rq.opponent_skills.push_back(OpponentGrid::skill_race(o.skill, dirt));
+            rq.opponent_levels.push_back(o.skill);
+            rq.opponent_tire_stages.push_back(dirt ? -1 : 5);
+        }
+        rq.track_day = day_log_;
+        rq.day_on_track = day_.on_track || !day_boxes(app);
+        rq.day_traffic = day_.traffic;
+        day_log_->time_pick = -1;
+        LOG_INFO("Quick race: track day at %s with %s, %d others%s", day_.course.c_str(), rq.car.c_str(), day_.others, again ? " (the day goes on)" : "");
+        save_day(app);
+        app.save_config();
+        (void)menu::flow::take_game_result();
+        last_result_.clear(), day_last_.clear();
+        day_away_ = true;
+        course_movie_.stop(); // (the session runs over this page: no video under it)
+        app.push(make_menu_race_screen(rq));
+    }
+
+    // Back from the track: the day over, or another car, other traffic, another time of day and out again.
+    void day_back(App& app) {
+        app.menu().suppress();
+        page_ = Page::TrackDay;
+        if (!day_log_) return;
+        using Next = race::TrackDayLog::Next;
+        const Next next = std::exchange(day_log_->next, Next::End);
+        day_.manual = day_log_->manual;
+        if (next == Next::Car) {
+            day_swap_ = true;
+            day_open_car(app);
+        } else if (next == Next::Traffic) {
+            day_sel_ = 2;
+        } else if (next == Next::Again) {
+            if (day_log_->time_pick >= 0) day_.tod = day_log_->time_pick;
+            start_day(app);
+        } else {
+            const int laps = day_log_->your_laps(), min = int(day_log_->seconds() / 60 + 0.5);
+            u32 best = race::TrackDayLog::kNoTime;
+            for (const race::TrackDayLog::Entry& e : day_log_->entries())
+                if (e.you) best = std::min(best, e.best);
+            day_last_ = "Last day: " + std::to_string(laps) + (laps == 1 ? " lap in " : " laps in ") + std::to_string(min) + (min == 1 ? " minute" : " minutes");
+            if (best < race::TrackDayLog::kNoTime) day_last_ += ", best " + lap_time(double(best) / 1000.0);
+            day_log_.reset();
+            day_sel_ = kDayRows - 1;
+        }
+        save_day(app);
+    }
+
+    void day_action(App& app, int row, int h, bool cross) {
+        auto step = [&](int& v, int n) { v = (v + (h ? h : 1) + n) % n; };
+        switch (row) {
+        case 0: {
+            if (day_log_) return picker_sound(app, "disable");
+            auto it = std::find_if(courses_.begin(), courses_.end(), [&](const PickerCourse& p) { return p.label == day_.course; });
+            const int n = int(courses_.size()), at = it == courses_.end() ? 0 : int(it - courses_.begin());
+            if (cross) {
+                course_picker_.set_labels("Track day", "{Triangle}: back");
+                course_picker_.set_sport(true, "Track day \xe2\x80\xba Course");
+                course_picker_.open(courses_, at, [this](const std::string& l) { return course_length(l); });
+                day_pick_ = true;
+                page_ = Page::Courses;
+                return picker_sound(app, "ok");
+            }
+            if (!h || !n) return;
+            day_.course = courses_[size_t((at + h + n) % n)].label;
+            break;
+        }
+        case 1:
+            if (!cross) return;
+            day_open_car(app);
+            return picker_sound(app, "ok");
+        case 2: step(day_.others, OpponentGrid::kMaxCars + 1); break;
+        case 3: step(day_.kinds, kDayKinds); break;
+        case 4: step(day_.drivers, kDayDrivers); break;
+        case 5:
+            if (!day_boxes(app)) return picker_sound(app, "disable");
+            day_.traffic = !day_.traffic;
+            break;
+        case 6:
+            step(day_.tod, race::TimeOfDay::kTimes);
+            if (day_log_) day_log_->hour = -1; // (the time chosen, not the day's clock)
+            break;
+        case 7: step(day_.speed, race::TimeOfDay::kSpeeds); break;
+        case 8:
+            if (dirt_course(day_.course)) return picker_sound(app, "disable");
+            step(day_.wear, 3);
+            break;
+        case 9: day_.manual = !day_.manual; break;
+        case 10:
+            if (!day_boxes(app)) return picker_sound(app, "disable");
+            day_.on_track = !day_.on_track;
+            break;
+        default:
+            if (!cross) return;
+            picker_sound(app, "ok");
+            start_day(app);
+            return;
+        }
+        save_day(app);
+        picker_sound(app, "cursor");
+    }
+
+    void update_day(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return go_back(app);
+        if (m.pressed(PadButton::Start)) return day_action(app, kDayRows - 1, 0, true);
+        if (m.pressed(PadButton::Square)) return day_shuffle(app);
+        if (m.pressed(PadButton::L1) || m.pressed(PadButton::R1)) { // the columns: the cards, the settings, Head out
+            const int col = day_sel_ < 2 ? 0 : day_sel_ < kDayRows - 1 ? 1 : 2;
+            const int to = (col + (m.pressed(PadButton::R1) ? 1 : 2)) % 3;
+            day_sel_ = to == 0 ? 0 : to == 1 ? 2 : kDayRows - 1;
+            picker_sound(app, "cursor");
+        }
+        if (int v = m.vertical()) {
+            day_sel_ = (day_sel_ + v + kDayRows) % kDayRows;
+            picker_sound(app, "cursor");
+        }
+        if (int h = m.horizontal(); h || m.pressed(PadButton::Cross)) day_action(app, day_sel_, h, m.pressed(PadButton::Cross));
+    }
+
+    void render_day(App& app, Ui& ui) {
+        using namespace sport;
+        if (cars_.empty() || courses_.empty()) return;
+        day_draw_cars(app);
+        SDL_Renderer* r = ui.renderer();
+        const View& v = sv_;
+        const float dt = std::min(frame_dt_, 1.0f / 20);
+        sport_page_back(app, ui);
+        const Color kGlass{18, 14, 15, 196}, white{255, 255, 255};
+        const int sel = std::clamp(day_sel_, 0, kDayRows - 1);
+        const std::string others = day_.others == 0 ? "the track to yourself" : std::to_string(day_.others) + (day_.others == 1 ? " other car" : " other cars");
+        heading(ui, v, "TRACK DAY", !day_last_.empty() ? day_last_ : course_name(day_.course) + " \xc2\xb7 " + others +
+                (day_log_ ? " \xc2\xb7 " + std::to_string(day_log_->your_laps()) + " laps so far" : " \xc2\xb7 stay as long as you like"), 1);
+        sport_course_card(app, ui, {44, kColTop, col_a_w(), 300}, sel == 0, day_.course,
+                          day_.tod != 0 || day_.speed > 0 ? day_row_value(app, 6) : std::string(), 0);
+        sport_car_card(app, ui, {44, kColTop + 316, col_a_w(), 150}, sel == 1, cars_[size_t(day_.car)], day_.paint, day_.manual, true, 1);
+
+        // --- the settings ---
+        const float bx = col_b_x(), bw = col_c_x() - 28 - bx;
+        struct Line { int row; const char* text; };
+        static constexpr Line lines[] = {{-1, "TRAFFIC"}, {2, "Other cars"}, {3, "Kinds of car"}, {4, "Drivers"}, {5, "Coming and going"},
+                                         {-1, "THE DAY"}, {6, "Time of day"}, {7, "Time speed"}, {8, "Tyre wear"},
+                                         {-1, "DRIVING"}, {9, "Transmission"}, {10, "Start from"}};
+        const float H0 = 3 * kSecH + 9 * kSetH;
+        ui.fill(v.x(bx), v.y(kColTop), v.s(bw), v.s(H0 + 44), kGlass);
+        float y = kColTop;
+        for (const Line& l : lines) {
+            const float X = v.x(bx), Y = v.y(y), W = v.s(bw);
+            if (l.row < 0) {
+                ui.fill(X, Y, W, v.s(kSecH), Color{0, 0, 0, 64});
+                ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), Y + v.s(kSecH - 9), l.text, kFaint);
+                y += kSecH;
+                continue;
+            }
+            const bool on = l.row == sel;
+            const UiRect d{bx, y, bw, kSetH};
+            if (on) {
+                if (l.row != day_cur_sel_) ch_cur_.to(d.x + 6, d.y + 3, d.w - 12, d.h - 6, 0, u32(l.row * 2654435761u), day_cur_sel_ >= 0), day_cur_sel_ = l.row;
+                ch_cur_.step(dt);
+                ch_cur_.draw(r, v, 1);
+            }
+            const float H = v.s(kSetH);
+            ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+            Style ns;
+            ns.em = v.s(24), ns.color = on ? white : kCream, ns.scale = on ? 1.12f : 1;
+            label(ui, X + v.s(22), Y + v.s(31), l.text, ns);
+            const std::string val = day_row_value(app, l.row);
+            const bool fixed = (!day_boxes(app) && (l.row == 5 || l.row == 10)) || (l.row == 8 && dirt_course(day_.course));
+            const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
+            const float tw = ui_font::width(FontFace::Body, v.s(19), val);
+            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, on ? white : fixed ? kDim : kInk);
+            if (on && !fixed) {
+                ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", white);
+                ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", white);
+                hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, l.row);
+                hits_.add({vx + vw - v.s(34), Y, v.s(44), H}, kHitRight, l.row);
+            }
+            hits_.add(to_ui(d), kHitRow, l.row);
+            y += kSetH;
+        }
+        if (sel < 2 || sel > 10) day_cur_sel_ = -1, ch_cur_.placed = false;
+        const float hy = v.y(kColTop + H0);
+        ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
+        ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), Ui::expand_prompts(day_hint(app, sel)), kDim);
+
+        // --- who is here ---
+        {
+            const float cx = col_c_x(), cw = col_c_w(), top = kColTop, bottom = lineup_bottom();
+            const float X = v.x(cx), W = v.s(cw);
+            ui.fill(X, v.y(top), W, v.y(bottom) - v.y(top), kGlass);
+            ui.fill(X, v.y(top), W, v.s(kGridHead), Color{0, 0, 0, 64});
+            ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), v.y(top + kGridHead - 9),
+                         "ALSO HERE TODAY \xc2\xb7 " + std::to_string(day_.others) + (day_.others == 1 ? " CAR" : " CARS"), kFaint);
+            const float rw = ui_font::width(FontFace::Wide, v.s(11), "DRIVER");
+            ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(22) - rw, v.y(top + kGridHead - 9), "DRIVER", kFaint);
+            const float first = top + kGridHead, foot = 40;
+            const int fits = std::max(1, int((bottom - foot - first) / kCarRowH)), shown = std::min(day_.others, fits);
+            for (int k = 0; k < shown; ++k) {
+                const DayOther& o = day_cars_[size_t(k)];
+                const PickerCar& pc = cars_[size_t(o.car)];
+                const float Y = v.y(first + kCarRowH * float(k)), H = v.s(kCarRowH);
+                ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+                art_.car_icon(app, car_icon_name(pc), SDL_FRect{X + v.s(14), Y + v.s(5), v.s(124), v.s(62)});
+                Style ns;
+                ns.em = v.s(24), ns.color = kCream;
+                std::string name = pc.name;
+                while (name.size() > 4 && text_w(ns, name) > W - v.s(154 + 130)) name.pop_back();
+                label(ui, X + v.s(154), Y + v.s(34), name, ns);
+                const game::CarClassEntry* ce = race_entry(o.car);
+                const game::RaceClass* c = ce ? game::race_classes().find_class(ce->class_id) : nullptr;
+                ui.text_face(FontFace::Wide, v.s(10), X + v.s(154), Y + v.s(54), c ? upper(c->name) : "", kDim);
+                const std::string dn = kDayDriverNames[std::clamp(o.skill, 0, 2) + 1];
+                ui.text_face(FontFace::Body, v.s(18), X + W - v.s(22) - ui_font::width(FontFace::Body, v.s(18), dn), Y + v.s(42), dn, kDim);
+            }
+            if (day_.others == 0) ui.text_face(FontFace::Body, v.s(18), X + v.s(22), v.y(first + 48), "Nobody else: the whole track is yours.", kDim);
+            const float fy = v.y(bottom - 14);
+            if (day_.others > 0) ui.text_face(FontFace::Wide, v.s(11), X + v.s(22), fy, Ui::expand_prompts("{Square} SHUFFLE THE CARS"), kDim);
+            if (day_.others > shown) {
+                const std::string more = "AND " + std::to_string(day_.others - shown) + " MORE";
+                ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(22) - ui_font::width(FontFace::Wide, v.s(11), more), fy, more, kFaint);
+            }
+        }
+        sport_start_button(ui, {col_c_x(), col_bottom() - kStartH, col_c_w(), kStartH}, sel == kDayRows - 1, day_log_ ? "HEAD BACK OUT" : "HEAD OUT",
+                           "TRACK DAY", kDayRows - 1);
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
+                     Ui::expand_prompts(std::string("{Cross} Change    {Square} Shuffle    {Triangle} ") + (day_log_ ? "End track day" : "Back") +
+                                        "    {L1} {R1} Column    {Start} Head out"),
+                     Color{214, 210, 206});
+    }
+
     // --- the Time Trial page (Race Edition): a course and a car, alone; the course's records and saved replays -------
 
     std::string tt_course_ = "trialmt";
@@ -4192,6 +4641,11 @@ private:
     void update_courses(App& app) {
         CoursePicker::Result r = course_picker_.update(app);
         if (r == CoursePicker::Result::None) return;
+        if (std::exchange(day_pick_, false)) { // (the Track Day page's course)
+            page_ = Page::TrackDay;
+            if (r == CoursePicker::Result::Chosen) day_.course = courses_[size_t(course_picker_.course())].label, save_day(app);
+            return;
+        }
         if (std::exchange(tt_pick_, false)) { // (the Time Trial page's course)
             page_ = Page::TimeTrial;
             if (r == CoursePicker::Result::Chosen) tt_course_ = courses_[size_t(course_picker_.course())].label, save_tt(app);
@@ -4401,6 +4855,16 @@ private:
         if (s.page == "tt" || s.page == "tt_replays") { // (the home menu's Time Trial; tests: its replays' list)
             open_tt(app);
             if (s.page == "tt_replays") tt_action(app, 4, 0, true);
+            return;
+        }
+        if (s.page == "day" && has_custom_) { // (the home menu's Track Day; tests: its course, car, others (laps=), start)
+            open_day(app);
+            if (!s.course.empty()) day_.course = s.course;
+            if (int k = s.car.empty() ? -1 : find_car(s.car); k >= 0) day_.car = k, day_.paint = 0;
+            if (s.laps >= 0) day_.others = std::min(s.laps, OpponentGrid::kMaxCars);
+            if (s.wear >= 0) day_.wear = std::min(s.wear, 2);
+            if (s.place > 0) day_.on_track = s.place == 2;
+            if (s.start) start_day(app);
             return;
         }
         if (has_custom_ && !s.champ.empty()) { // (tests: a championship's page; with start, its next round)

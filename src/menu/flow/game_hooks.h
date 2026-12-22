@@ -27,6 +27,10 @@
 #include <string>
 #include <vector>
 
+namespace gt3r::race {
+class TrackDayLog; // race/track_day.h
+}
+
 namespace gt3r {
 class App;
 }
@@ -104,6 +108,10 @@ struct GameRequest {
     // Race Edition, Quick race's custom race: a race weekend's sessions (screen_race_weekend.cpp): practice's minutes (0 none;
     // it starts by itself) and qualifying's (0: untimed, as GT3's QUALIFY; with `qualifying`).
     int practice_minutes = 0, qualifying_minutes = 0;
+    // Race Edition's Track Day (app/screen_race_day.cpp): the day's log, shared with the page; the player starts on track
+    // rather than in its pit box; the AI's cars come and go.
+    std::shared_ptr<race::TrackDayLog> track_day;
+    bool day_on_track = false, day_traffic = false;
     bool qualifying = false; // ours, Quick race's custom race: GT mode's pre-race menu first, with its QUALIFY practice
     // Ours, Quick race's custom race with tire wear: the player's tire set (a tire type, game::tire_type_name; -1 the car's
     // own) and each opponent's (`opponents` order). Controlled tires: every car on its arcade set (10); off, `free_tires`:

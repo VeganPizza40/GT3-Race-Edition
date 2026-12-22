@@ -83,6 +83,8 @@ int course_grid_size(const Vfs& vfs, const std::string& course);
 // race::FieldConfig::made_grid), else its grid's slots; 0 when it cannot be read.
 constexpr int kMaxFieldCars = 32;
 int course_field_size(const Vfs& vfs, const std::string& course);
+// Whether a course's stop line has the pit box a free practice starts from (Track Day; the dirt courses and a few others have none).
+bool course_has_pit_box(const Vfs& vfs, const std::string& course);
 
 // The arcade's class lists added to `cars` (the car page's classes: the cars as the arcade races them), every car of them,
 // nothing locked. Labels this disc's region lacks cannot be built and are left out.

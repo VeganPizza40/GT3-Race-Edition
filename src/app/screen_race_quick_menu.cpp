@@ -49,6 +49,7 @@ void RaceScreen::start_free_run(App& app) {
 }
 
 void RaceScreen::end_free_run(App& app) {
+    if (day_) return day_leave(app); // (Race Edition: a track day has no race after it)
     // The practice's end (GT race 0x133164, championship 0x133B00): every car's best lap of it for the list; the grid by them
     // when the player set one (else the grid stays); each entry's best lap carried into the next practice (race information
     // + entry 0x11D8, laps without a course-out: the min of what it had and this practice's).

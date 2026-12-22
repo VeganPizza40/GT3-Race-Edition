@@ -55,6 +55,10 @@ struct ExactBestLaps {
     std::vector<u32> car, entry;
 };
 ExactBestLaps exact_best_laps(const RaceField& f);
+// Race Edition's Track Day (ExactFieldOptions::track_day): the player's car back in its pit box at once, on fresh tyres (false:
+// the course has no box), and on the set of its source's stop_tires[k], fresh (false: no such set).
+bool exact_to_pit_box(RaceField& f);
+bool exact_fit_tires(RaceField& f, int k);
 // Player 1's laps as the race times them, for RaceTrack::set_lap_source (nullptr for another field).
 const LapSource* exact_lap_source(const RaceField& f);
 // The race's record so far (sim/exact/race_record.h): its setup, every frame's pads and the game's changes between frames, the

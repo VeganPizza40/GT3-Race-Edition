@@ -12,6 +12,7 @@ constexpr float kMoreLeft = 100, kMoreTop = 110, kMoreStep = 16;
 } // namespace
 
 std::vector<std::string> RaceScreen::pause_items() const {
+    if (day_ && !replaying_) return day_items(); // (Race Edition: Track Day)
     const char* exit = from_menu_ ? "Exit to menu" : "Exit to selection";
     // A Replay Theater replay only plays: no saving (it is a saved file already), no driving,
     // and its exit goes back to the theater.
@@ -57,6 +58,8 @@ PauseMenu::Kind RaceScreen::pause_kind() const {
 
 void RaceScreen::open_pause(App& app) {
     paused_ = true;
+    day_menu_ = false;
+    if (day_) day_sync();
     pause_sel_ = 0;
     pause_more_ = false;
     pause_song_hold_ = {}; // L1 / R1 repeat only after a press on this pause screen
@@ -128,9 +131,12 @@ void RaceScreen::update_pause(App& app, double dt) {
     int k = int(items.size());
     pause_sel_ = (pause_sel_ + m.vertical() + k) % k;
     if (m.pressed(PadButton::Circle) || (!replaying_ && m.pressed(PadButton::Triangle))) {
+        if (day_menu_) return day_head_out(app);
         if (!(replaying_ && player_.done())) paused_ = false;
         return;
     }
+    if (day_menu_)
+        if (const int h = m.horizontal(); h && day_change(app, items[size_t(pause_sel_)], h)) return;
     if (m.pressed(PadButton::Cross)) pause_more_choose(app);
 }
 
@@ -168,6 +174,7 @@ void RaceScreen::pause_result(App& app, PauseMenu::Result r) {
 void RaceScreen::pause_more_choose(App& app) {
     std::vector<std::string> items = pause_items();
     const std::string& it = items[size_t(pause_sel_)];
+    if (day_ && !replaying_ && day_choose(app, it)) return;
     // A run started over from here ends the paused run's music, as RETRY does (above).
     if (it == "Restart" || it == "Restart replay" || it == "Stop replay (drive)") music_.stop(app.audio());
     if (it == "Resume" || it == "Resume replay") {

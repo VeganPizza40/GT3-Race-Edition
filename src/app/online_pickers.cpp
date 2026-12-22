@@ -137,6 +137,20 @@ int course_field_size(const Vfs& vfs, const std::string& course) {
     }
 }
 
+bool course_has_pit_box(const Vfs& vfs, const std::string& course) {
+    const std::optional<Bytes> f = vfs.read(course_file_path(vfs, course));
+    if (!f) return false;
+    try {
+        const ByteSpan lines = course::CourseFile::parse(*f).section(*f, course::kSlotAiLines);
+        if (lines.empty()) return false;
+        const course::AiLines ai = course::AiLines::parse(lines);
+        return ai.lines.size() > 4 && ai.lines[3].points.size() > 0 && ai.lines[4].points.size() >= 4;
+    } catch (const std::exception& e) {
+        LOG_WARN("%s's pit lane: %s", course.c_str(), e.what());
+        return false;
+    }
+}
+
 void picker_sound(App& app, const char* name) {
     static menu::flow::MenuSounds* sounds = nullptr; // kept for the app's life (like the menus' own)
     static bool tried = false;

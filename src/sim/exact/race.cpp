@@ -225,6 +225,7 @@ ExactRace::ExactRace(const RaceSetup& s) {
     full_grid_ = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.place.has_value(); });
     relaunch_ = category_ == 2 && std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.relaunch; });
     r.made_grid = s.made_grid, r.walls = course_->collision.get();
+    r.on_track = s.track_day && s.day_on_track;
     const StartResult sr = start_cars(r, s.entries);
     cars_.resize(n);
     for (size_t i = 0; i < n; ++i) {
@@ -253,6 +254,22 @@ ExactRace::ExactRace(const RaceSetup& s) {
             plan.stop_set[k] = int(plan.sets.size());
             plan.sets.push_back(tmp.p);
         }
+    }
+    if (s.track_day) { // (ours: Track Day)
+        if (course_->ai.pit_lines && course_->ai.lines[4].size() >= 4) {
+            StartRace b = r;
+            b.on_track = false, b.cars = s32(n);
+            Car::Later later{};
+            const Record rec = start_car(b, s.entries[0], 0, &later);
+            Car h;
+            h.behaviour = how, h.ev = cars_[0].ev;
+            load_image(h, rec.data()), h.later = later;
+            home_ = h;
+        }
+        tire_plans_[0].keep = true;
+        day_traffic_ = s.day_traffic && home_;
+        day_.assign(n, {});
+        for (size_t i = 1; i < n; ++i) day_[i].next = u32(60 * (40 + 25 * i)); // (the first after a minute or so, one by one)
     }
     // The rest of virtual 22: the proximity matrices cleared (0x1EBED8 / 0x1EBBA0), the gap matrices (0x1ED410, 0x1ED458),
     // the bodies built (0x1FA6A0: 0x1FA740 per car, the pair tables 0x1FA870) after the copy-in 0x1E8730 (the build leaves
@@ -332,6 +349,7 @@ RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     for (size_t k = 1; k < e.tire_tune.size(); ++k) e.tire_tune[k] = {}; // (nor the stops' sets: only the set it starts on)
     ps.entries = {e};
     ps.kind = Conductor::SinglePlayer;
+    ps.track_day = ps.day_on_track = ps.day_traffic = false;
     ps.session = {};
     ps.replay = ps.unjudged = ps.locked = false;
     ps.logger = ps.logger_record = 0;
@@ -831,6 +849,7 @@ void ExactRace::step(std::span<const PadFrame> pads) {
     race_info_frame(info_, events_, steps_per_second(data_->behaviour()));
     run(pads, 0);
     tire_plan_step();
+    if (day_traffic_) day_step();
     rng_step_ = rng_;
     spark_frame();
 }
@@ -889,8 +908,85 @@ void tune_tires(Params& p, const TireTune& t) {
     }
 }
 
-void ExactRace::tire_plan_step() {
+void ExactRace::put_set(Car& c, TirePlan& plan, int to) {
     static_assert(std::is_trivially_copyable_v<Params> && sizeof(Params) % 4 == 0);
+    const auto* a = reinterpret_cast<const u32*>(&plan.sets[size_t(plan.on)]);
+    const auto* b = reinterpret_cast<const u32*>(&plan.sets[size_t(to)]);
+    auto* d = reinterpret_cast<u32*>(&c.p);
+    for (size_t w = 0; w < sizeof(Params) / 4; ++w)
+        if (a[w] != b[w]) d[w] = b[w];
+    plan.on = to;
+}
+
+bool ExactRace::fit_tires(int i, int k) {
+    if (i < 0 || size_t(i) >= tire_plans_.size() || k < 0 || k > 2) return false;
+    TirePlan& plan = tire_plans_[size_t(i)];
+    const int to = plan.stop_set[size_t(k)];
+    if (to < 0) return false;
+    Car& c = cars_[size_t(i)];
+    if (to != plan.on) put_set(c, plan, to);
+    tyres_start(c, race_.prep.wear);
+    plan.used = false;
+    return true;
+}
+
+bool ExactRace::to_pit_box() {
+    if (!home_) return false;
+    Car& c = cars_[0];
+    Car h = *home_;
+    // What the car keeps: its tyres' set, its best lap and place, its engine's condition and its dirt.
+    h.p = c.p, h.best_lap = c.best_lap, h.rank = c.rank;
+    h.odo_carry = c.odo_carry, h.odometer = c.odometer, h.engine_wear = c.engine_wear, h.oil = c.oil, h.dirt = c.dirt;
+    h.x408 = c.x408;
+    h.pedal_style = c.pedal_style;
+    c = h;
+    tyres_start(c, race_.prep.wear);
+    if (!tire_plans_.empty()) tire_plans_[0].used = false;
+    copy_in();
+    gap_matrix(cars_, pit_in_.lap, gaps_);
+    return true;
+}
+
+// Track Day's traffic: each AI car is asked in now and then (the pit request bit, as worn tyres ask), stands in its box a
+// while after its stop, and goes out again. The boxes are shared (five for the AI's cars): one car a box, and only a few in
+// at once; a car coming in on worn tyres for a box that is taken sends the car in it out.
+void ExactRace::day_step() {
+    ++day_steps_;
+    const size_t n = cars_.size();
+    auto random = [&](u32 lo, u32 hi) { // (its own: the race's register stays the race's)
+        day_random_ ^= day_random_ << 13, day_random_ ^= day_random_ >> 17, day_random_ ^= day_random_ << 5;
+        return lo + day_random_ % (hi - lo + 1);
+    };
+    auto inside = [&](size_t i) { return cars_[i].driver_kind >= 2 && cars_[i].driver_kind <= 4; };
+    size_t in = 0;
+    for (size_t i = 1; i < n; ++i) in += day_[i].in || inside(i) || (cars_[i].x535 & 8);
+    const size_t most = std::clamp<size_t>((n + 4) / 6, 1, 4);
+    for (size_t i = 1; i < n; ++i) {
+        Car& c = cars_[i];
+        DayCar& d = day_[i];
+        auto box_wanted = [&] { // another car in, or on its way in, to the same box
+            for (size_t k = 1; k < n; ++k)
+                if (k != i && cars_[k].pit_box == c.pit_box && (day_[k].in || inside(k) || (cars_[k].x535 & 8))) return true;
+            return false;
+        };
+        if (d.in) {
+            constexpr u16 kStand = 20; // (on its wheels, before the hold's end)
+            if (c.driver_kind == 3 && c.hold != 0 && c.hold < kStand && day_steps_ < d.until && !box_wanted()) c.hold = kStand;
+            if (c.driver_kind == 3 && d.until == 0) d.until = day_steps_ + 60 * random(12, 50);
+            if (!inside(i) && !(c.x535 & 8)) d.in = false, d.until = 0, d.next = day_steps_ + 60 * random(180, 600);
+        } else if (day_steps_ >= d.next) {
+            if (in >= most || inside(i) || box_wanted()) {
+                d.next = day_steps_ + 60 * random(10, 30);
+                continue;
+            }
+            c.x535 = u8(c.x535 | 8);
+            d.in = true, d.until = 0;
+            ++in;
+        }
+    }
+}
+
+void ExactRace::tire_plan_step() {
     const F fresh = race_.prep.wear.fresh;
     for (size_t i = 0; i < tire_plans_.size() && i < cars_.size(); ++i) {
         TirePlan& plan = tire_plans_[i];
@@ -900,15 +996,8 @@ void ExactRace::tire_plan_step() {
         for (const Wheel& w : c.w) is_fresh = is_fresh && w.wear == fresh;
         if (plan.used && is_fresh && c.driver_kind == 3) {
             const int k = plan.stops++;
-            const int to = k < 3 ? plan.stop_set[size_t(k)] : -1;
-            if (to >= 0 && to != plan.on) {
-                const auto* a = reinterpret_cast<const u32*>(&plan.sets[size_t(plan.on)]);
-                const auto* b = reinterpret_cast<const u32*>(&plan.sets[size_t(to)]);
-                auto* d = reinterpret_cast<u32*>(&c.p);
-                for (size_t w = 0; w < sizeof(Params) / 4; ++w)
-                    if (a[w] != b[w]) d[w] = b[w];
-                plan.on = to;
-            }
+            const int to = k < 3 && !plan.keep ? plan.stop_set[size_t(k)] : -1;
+            if (to >= 0 && to != plan.on) put_set(c, plan, to);
         }
         plan.used = !is_fresh;
     }

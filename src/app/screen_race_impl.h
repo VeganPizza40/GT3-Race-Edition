@@ -58,6 +58,7 @@
 #include "race/replay_post.h"
 #include "race/sun_disc.h"
 #include "app/sport_look.h"
+#include "race/track_day.h"
 #include "race/results.h"
 #include "race/pause_menu.h"
 #include "race/photo_camera.h"
@@ -1571,7 +1572,7 @@ private:
     // entry's class, the race gaps per class, and qualifying's class poles (kept for the visit, as the session best).
     // Race Edition's race weekend (screen_race_weekend.cpp): the free sessions before the race. Practice (timed, first, by
     // itself; no grid from it) then qualifying (timed, or untimed as GT3's; once, it sets the grid).
-    enum class Session { None, Practice, Qualifying };
+    enum class Session { None, Practice, Qualifying, TrackDay };
     Session session_ = Session::None;
     int practice_minutes_ = 0, qualifying_minutes_ = 0;
     bool practice_done_ = false, qualifying_done_ = false, auto_practice_ = false;
@@ -1579,6 +1580,30 @@ private:
     int session_calls_ = 0;       // the time calls posted ("5 minutes left", "1 minute left", the flag)
     double flag_at_s_ = -1;       // the chequered flag's time (s; < 0 not out)
     bool session_over_ = false;   // the session ends: end_free_run at the next update
+    // Race Edition's Track Day (screen_race_day.cpp): the day's log (null: none); the player's laps before it last left its
+    // box and since; a stop seen, its menu to open; the pit menu open; the tires and time of day chosen in it (-1: as it is).
+    std::shared_ptr<race::TrackDayLog> day_;
+    int day_laps_ = 0, day_last_laps_ = 0, day_tires_ = 5, day_time_ = -1, day_fit_ = -1; // (day_fit_: the set asked for where there is no box; -1 none)
+    bool day_served_ = true, day_stop_ = false, day_menu_ = false;
+    const sim::exact::Car* day_car() const;
+    bool day_has_box() const;
+    bool day_can_choose_tires() const;
+    void day_enter();
+    void day_begin();
+    void day_sync();
+    void day_step();
+    void day_settle();
+    void day_open_pits(App& app);
+    void day_to_box(App& app);
+    void day_head_out(App& app);
+    void day_leave(App& app);
+    bool day_change(App& app, const std::string& item, int dir);
+    bool day_choose(App& app, const std::string& item);
+    std::vector<std::string> day_items() const;
+    std::string day_value(const std::string& item) const;
+    std::string day_sub() const;
+    std::vector<std::pair<std::string, std::string>> day_stats(double last_lap) const;
+    void draw_day_board(Ui& ui, const sport::View& v, float extra) const;
     void weekend_session_start();
     void weekend_session_step();
     bool weekend_session_end(); // whether the practice ended (no grid from it)

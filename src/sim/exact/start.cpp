@@ -1166,7 +1166,8 @@ Record start_car(const StartRace& race, const StartEntry& e, int i, Car::Later* 
         break;
     }
     case Conductor::FreePractice: // 0x1F2070: car 0 in its pit box, the others on the line behind at 120 km/h
-        if (i == 0) mode = 6;
+        if (i == 0 && race.on_track) mode = 3, dist = -300, speed = 100; // (ours: Track Day)
+        else if (i == 0) mode = 6;
         else {
             // (a bigger field of ours than the lap holds at 200 m a car: closer together, the last 100 m short of a lap behind)
             s32 apart = 200;

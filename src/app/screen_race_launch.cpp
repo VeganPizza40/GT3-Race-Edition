@@ -183,7 +183,8 @@ void RaceScreen::resolve_launch() {
     if (!listed) courses_.push_back({course, course});
     // Races with opponents: the event gives the field, laps and AI parameters.
     if ((rq.mode == "single_race" || rq.mode == "go_race") && db_.event(code)) race_event_ = code;
-    if (!rq.opponents.empty()) { // GT mode: the field drawn by the menus; Quick race's custom race: the player's own
+    day_ = rq.track_day; // (Race Edition: Track Day)
+    if (!rq.opponents.empty() || day_) { // GT mode: the field drawn by the menus; Quick race's custom race: the player's own
         race_opponents_ = rq.opponents;
         race_opponent_paints_ = rq.opponent_paints;
         race_opponent_skills_ = rq.opponent_skills;
@@ -344,6 +345,7 @@ void RaceScreen::resolve_launch() {
         // stops, the player's from the SETTINGS panel's choice of player_tire_sets_).
         if (race_free_tires_) player_tire_sets_ = race::race_tire_sets(db_, launch_.request.car, race_spec_);
         if (race_free_tires_ && preset_.tstrat >= 0) set_tire_strategy(preset_.tstrat); // (tests)
+        if (day_) player_tire_sets_ = rq.tire_stage < 0 ? std::vector<race::TireSet>{} : race::race_tire_sets(db_, launch_.request.car, race_spec_);
         set_tire_sources(preset_.course);
     }
     if (!rq.car_model.empty()) launch_model_ = rq.car_model;

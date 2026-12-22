@@ -131,6 +131,11 @@ struct RaceSetup {
     // The ghost car's frames are the caller's after all (a replay recorded before the race kept its recorders: its frames
     // and extra steps' frames as the record has them); the recorders still answer the lap handlers.
     bool external_ghost = false;
+    // Ours (Race Edition's Track Day, a free practice without an end): car 0 can go back to its pit box and choose its tyres
+    // (to_pit_box, fit_tires; its stops keep the set it is on); `day_on_track`: it starts on the line, not in the box
+    // (StartRace::on_track); `day_traffic`: the AI's cars come in now and then, stay a while and go out again (day_step).
+    // Never recorded: a track day has no replay.
+    bool track_day = false, day_on_track = false, day_traffic = false;
 };
 
 // The race information's start words (race info + 0x50 .. + 0x68).
@@ -230,6 +235,11 @@ public:
     SoloRecorders* recorders() { return rec_ ? &*rec_ : nullptr; }
     int ghost_car() const { return ghost_car_; }
     // Ours: the stops car i has made under its pit-stop tyre plan (StartEntry::stop_tires; 0 without one).
+    // Ours (RaceSetup::track_day), between steps: car 0 in its pit box at once, standing, on fresh tyres of its set (false: the
+    // course has no box for it), and car i on its planned stop k's set (StartEntry::stop_tires[k]), fresh (false: no such set).
+    bool has_pit_box() const { return home_.has_value(); }
+    bool to_pit_box();
+    bool fit_tires(int i, int k);
     int tire_stops(int i) const { return i >= 0 && size_t(i) < tire_plans_.size() ? tire_plans_[size_t(i)].stops : 0; }
 
     // ---- the race ----
@@ -328,7 +338,20 @@ private:
         int stops = 0, on = 0;
         bool used = false;
         int stay_out_lap = 0; // StartEntry::stay_out_lap
+        bool keep = false;    // Track Day's player: a stop keeps the set it is on (fit_tires chooses)
     };
+    static void put_set(Car& c, TirePlan& plan, int to); // the car's parameter block on set `to`
+    // Ours: Track Day (RaceSetup::track_day). Car 0 as it starts in its box; each AI car's coming and going, in steps.
+    std::optional<Car> home_;
+    struct DayCar {
+        u32 next = 0;  // when it is next due in
+        u32 until = 0; // while it is in: when it may leave its box
+        bool in = false; // asked in, or in
+    };
+    bool day_traffic_ = false;
+    u32 day_steps_ = 0, day_random_ = 0x2F6E2B1u;
+    std::vector<DayCar> day_;
+    void day_step();
     std::vector<TirePlan> tire_plans_;
     // Ours: the Pace AI's plans (null: off) and each car's state.
     std::shared_ptr<const PaceShared> pace_;

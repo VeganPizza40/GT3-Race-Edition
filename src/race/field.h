@@ -130,6 +130,8 @@ struct ExactFieldOptions {
     // A car model's spark points by its id (GTCI +0x58 / +0x5C of the model the race draws, cars/<time of day>/<model>): the
     // race's sparks (sim/exact/sparks.h). Unset: a race without them. A replay keeps the points it was recorded with.
     std::function<std::vector<sim::exact::SparkPoint>(const std::string& model)> spark_points;
+    // Race Edition's Track Day (RaceSetup::track_day, day_on_track, day_traffic), a free practice.
+    bool track_day = false, day_on_track = false, day_traffic = false;
 };
 // The solo conductors: the time trial, licence test, machine test, free run and free practice (the player alone; free
 // practice with the race's field, FieldConfig::opponents).

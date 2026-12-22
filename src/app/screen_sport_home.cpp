@@ -710,7 +710,7 @@ private:
         case kRace: return int(races_.size()) + 1;
         case kChamp: return int(champs_.size()) + 1;
         case kTime: return 1;
-        case kDay: return 0;
+        case kDay: return 1;
         case kSettings: return int(settings_.size());
         case kExtras: return int(extras_.size());
         default: return 0;
@@ -789,6 +789,10 @@ private:
         case kTime:
             sound(app, "ok");
             app.push(make_quick_race_screen("page=tt")); // (the Time Trial page)
+            return;
+        case kDay:
+            sound(app, "ok");
+            app.push(make_quick_race_screen("page=day")); // (the Track Day page)
             return;
         case kSettings:
         case kExtras: {
@@ -1056,7 +1060,7 @@ private:
     // --- the shard's targets (design units) ---
     float tab_x(int i) const { return 260 + float(i) * 132 + (i >= kSettings ? 26 : 0); }
     void place_cursor(bool animate) {
-        if (tab_ == kRace || tab_ == kChamp || tab_ == kTime) scroll_to_item();
+        if (tab_ == kRace || tab_ == kChamp || tab_ == kTime || tab_ == kDay) scroll_to_item();
         else first_ = 0;
         // The tab's shard: behind the tab's label.
         {
@@ -1079,7 +1083,7 @@ private:
             rot = Rng{seed * 3 + 1}.next() * 4 - 2.5f;
         } else if (item_count() > 0) {
             const UiRect row = row_rect(item_);
-            b = {row.x - 8, row.y + 7, 1244 * (tab_ == kTime ? 0.62f : 0.55f), row.h - 12};
+            b = {row.x - 8, row.y + 7, 1244 * (tab_ == kTime || tab_ == kDay ? 0.62f : 0.55f), row.h - 12};
             seed = u32(tab_ * 101 + item_ * 7 + 3);
             rot = Rng{seed * 3 + 1}.next() * 2.4f - 1.6f;
         } else {
@@ -1495,7 +1499,7 @@ private:
         const int n = item_count();
         const int shown = std::min(n, kRows);
         const float list_h = kHeadH + float(std::max(1, shown)) * kRowH;
-        ui.fill(LX, LY, v.s(list_w()), v.s(tab_ == kDay ? 0 : list_h), with_alpha(kGlass, alpha));
+        ui.fill(LX, LY, v.s(list_w()), v.s(list_h), with_alpha(kGlass, alpha));
         const float CX = 1316 + ex_, CW = 560;
         auto row_text = [&](int i, float col, const std::string& s, bool name, Color c) {
             if (!row_shown(i)) return;
@@ -1560,8 +1564,12 @@ private:
                  {{"Cars", "Any car on the disc"}, {"Courses", "Any course"}, {"Ghost", "Your best lap"}, {"Replays", "Saved after each run"}},
                  "START TIME TRIAL");
         } else if (tab_ == kDay) {
-            card(ui, 44, 700, alpha, "COMING SOON", "Track Day",
-                 {{"What", "Open practice with traffic"}, {"Cars", "You plus up to 15 AI cars"}, {"Session", "No grid, no flag, no finish"}}, "");
+            for (int i = first_; i < first_ + shown - 1; ++i) line(i);
+            shard_.draw(r, v, alpha);
+            row_text(0, 24, "Start a track day", true, with_alpha(Color{255, 255, 255}, alpha));
+            card(ui, CX, CW, alpha, "TRACK DAY", "Open track, open pits",
+                 {{"Cars", "You and up to 31 others"}, {"Courses", "Any course"}, {"Session", "No grid, no flag, no finish"}, {"Pits", "Change tyres, car or traffic"}},
+                 "START A TRACK DAY");
         }
     }
     // A small class chip (the player's red, others dark); returns its width (window units).

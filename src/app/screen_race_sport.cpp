@@ -81,7 +81,7 @@ bool RaceScreen::sport_pause() const {
 
 std::string RaceScreen::session_name() const {
     if (!free_run_ || replaying_) return "";
-    return session_ == Session::Qualifying ? "Qualifying" : session_ == Session::Practice ? "Practice" : "Free run";
+    return session_ == Session::Qualifying ? "Qualifying" : session_ == Session::Practice ? "Practice" : session_ == Session::TrackDay ? "Track day" : "Free run";
 }
 
 float RaceScreen::sport_dt() {
@@ -549,6 +549,12 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
             stats.push_back({"Laps", std::to_string(std::max(d.laps_recorded, 0))});
         }
     }
+    if (day_ && !replaying_) { // (Race Edition: Track Day)
+        stats = day_stats(const_cast<RaceScreen*>(this)->hud_data(0).last_lap);
+        sub = day_sub();
+        if (day_menu_) title = "IN THE PITS", ui.fill(0, 0, W, H, Color{6, 4, 4, 115});
+        draw_day_board(ui, v, ex);
+    }
     heading(ui, v, title, sub, 1, kRed, Color{255, 225, 210}, 120);
     const std::vector<std::string> items = pause_items();
     const int n = int(items.size());
@@ -564,6 +570,7 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         std::string name = items[size_t(i)], value;
         if (name == "Camera") value = camera_.view_name();
         if (name == "Gearbox") value = controls_.config().automatic ? "AT" : "MT";
+        if (day_menu_) value = day_value(name);
         const bool off = name == "Try again" && retry_locked_; // (greyed after a record, as GT3's RETRY)
         Style ns;
         ns.em = v.s(28), ns.scale = on ? 1.08f : 1;
@@ -572,7 +579,7 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         if (!value.empty()) text_right(ui, FontFace::Body, v.s(20), X + Wd - v.s(28), Y + v.s(36), value, on ? Color{255, 255, 255} : kInk);
         sport_rows_.push_back({X, Y, Wd, Hd});
     }
-    const char* resume = replaying_ ? "{Circle} Resume" : "{Triangle} Resume";
+    const char* resume = replaying_ ? "{Circle} Resume" : day_menu_ ? "{Left}{Right} Change    {Triangle} Head back out" : "{Triangle} Resume";
     ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054), std::string("{Cross} Choose    ") + resume, Color{214, 210, 206});
     float below = top + kRow * float(n) + 30;
     if (!stats.empty()) {

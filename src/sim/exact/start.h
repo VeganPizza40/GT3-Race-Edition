@@ -71,6 +71,9 @@ struct StartRace {
     // of read from what follows the table. Our own bigger fields only (RaceSetup::made_grid); GT3's races read the table.
     MadeGrid made_grid = MadeGrid::Off;
     const collide::exact::Course* walls = nullptr; // the course's walls, which the made places keep clear of
+    // Not GT3's (Race Edition's Track Day): free practice's car 0 starts moving on the line, the AI driving its first three
+    // seconds, instead of in its pit box (a course without boxes has no other start).
+    bool on_track = false;
 };
 
 // A race entry (the race info's entry list, i).

@@ -225,6 +225,7 @@ void RaceScreen::tick(App& app, const PadState& pad) {
     trace_tick();
     if (RaceField* f = exact_field())
         for (int i : f->take_pit_entries()) {
+            if (day_ && i >= 0) continue; // (Race Edition's Track Day: the traffic comes and goes unannounced)
             // (-1 / -2: the players' cars)
             const std::string label = i == -1                         ? car_.label
                                       : i == -2 && preset_.car2.empty() ? car_.label
@@ -652,7 +653,12 @@ void RaceScreen::update_drive(App& app, double dt) {
         open_pause(app);
         return;
     } else if (paused_ && !replay_opts_open_ && !photo_ && !export_setup_ && (m.pressed(PadButton::Start) || rpressed(PadButton::Start))) {
-        paused_ = false; // (ours: Start also continues)
+        if (day_menu_) day_head_out(app);
+        else paused_ = false; // (ours: Start also continues)
+        return;
+    }
+    if (day_stop_ && !paused_) {
+        day_open_pits(app);
         return;
     }
     if (paused_) {

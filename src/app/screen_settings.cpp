@@ -106,6 +106,7 @@ public:
         // Screenshots / testing: GT3R_SETTINGS_TAB=<0..7> opens that page; GT3R_CAMERA_EDITOR=new (or a
         // camera's id) opens the camera editor on the Cameras page.
         if (const char* t = SDL_getenv("GT3R_SETTINGS_TAB"); t && *t) tab_ = std::clamp(std::atoi(t), 0, kTabCount - 1);
+        if (!tab_shown(tab_)) tab_ = kGeneral;
         if (const char* c = SDL_getenv("GT3R_CAMERA_EDITOR"); c && *c) tab_ = kCameras, script_editor_ = c;
     }
 
@@ -364,7 +365,7 @@ public:
 
         // Tab bar.
         for (int t = 0; t < kTabCount; ++t)
-            ui.tab(lay_.tabs[t].x, lay_.tabs[t].y, lay_.tabs[t].h, tab_name(t), t == tab_, focus_tabs_ && t == tab_);
+            if (tab_shown(t)) ui.tab(lay_.tabs[t].x, lay_.tabs[t].y, lay_.tabs[t].h, tab_name(t), t == tab_, focus_tabs_ && t == tab_);
         ui.fill(0, lay_.tab_bottom, ui.width(), 1, colors::kOutline);
 
         // Rows (scrollable).
@@ -435,6 +436,8 @@ private:
         float scroll = 0;
     };
 
+    // Race Edition: the Touch page on phones and tablets only.
+    static bool tab_shown(int t) { return t != kTouch || !touch_hidden(); }
     const char* tab_name(int t) const { return lay_.short_names && t == kFfb ? "Rumble" : kTabNames[t]; }
 
     void compute_layout(const Ui& ui) {
@@ -451,6 +454,7 @@ private:
             float tx = 60;
             l.short_names = false;
             for (int t = 0; t < kTabCount; ++t) {
+                if (!tab_shown(t)) { l.tabs[t] = {}; continue; }
                 const float w = sport::text_w(ts, tab_name(t)) / v.k + 40;
                 l.tabs[t] = {v.x(tx), v.y(226), v.s(w), v.s(46)};
                 tx += w + 8;
@@ -478,12 +482,13 @@ private:
         l.short_names = false;
         for (int pass = 0; pass < 2; ++pass) {
             total = 0;
-            for (int t = 0; t < kTabCount; ++t) total += ui.tab_width(tab_name(t)) + 4;
+            for (int t = 0; t < kTabCount; ++t) total += tab_shown(t) ? ui.tab_width(tab_name(t)) + 4 : 0;
             if (total <= S.w - 8) break;
             l.short_names = true;
         }
         float tx = S.x + 6;
         for (int t = 0; t < kTabCount; ++t) {
+            if (!tab_shown(t)) { l.tabs[t] = {}; continue; }
             float w = ui.tab_width(tab_name(t));
             l.tabs[t] = {tx, ty, w, th};
             tx += w + 4;
@@ -524,6 +529,7 @@ private:
     }
     int tab_at(float x, float y) const {
         for (int t = 0; t < kTabCount; ++t) {
+            if (!tab_shown(t)) continue;
             UiRect r = lay_.tabs[t];
             r.y -= 2, r.h += 4; // a little slack for fingers
             if (r.contains(x, y)) return t;
@@ -801,12 +807,9 @@ private:
         rims.enabled = scale.enabled;
         if (!rims.enabled) rims.desc = msaa.desc;
 
-        Row& sharp = toggle("Sharp cars and prizes in menus",
-                            platform::is_mobile()
-                                ? "Cars and prizes in the menus are drawn at your screen's resolution, except license "
-                                  "cards and trophies. Off: at the game's own 640x448, like the menu art."
-                                : "Cars, trophies and other prizes in the menus are drawn at your screen's resolution. "
-                                  "Off: at the game's own 640x448, like the menu art.",
+        Row& sharp = toggle("Sharp cars in menus",
+                            "Cars in the menus are drawn at your screen's resolution. Off: at the game's own 640x448, like "
+                            "the menu art.",
                             app.sharp_menu_models(), [a](bool v) {
                                 a->config().set("video", "sharp_menu_models", v ? "on" : "off");
                                 a->save_config();
@@ -909,7 +912,7 @@ private:
                           });
         gpu.restart = gpu_off != (app.gpu() == nullptr);
 #endif
-        if (gpu.restart) gpu.desc = "Takes effect after restarting GT3 Revisited.";
+        if (gpu.restart) gpu.desc = "Takes effect after restarting the game.";
 #if GT3R_GLES
         if (app.gpu() && app.gpu()->gles()) info("Graphics driver", render::gles::description());
         else
@@ -1136,12 +1139,6 @@ private:
                    play_se(*a, "cursor");
                    a->save_config();
                });
-        toggle("Surround cue", "GT3's rear-speaker phase trick for Pro Logic decoders. Off for stereo.",
-               au.voices().surround_cue(), [a](bool v) {
-                   a->audio().voices().set_surround_cue(v);
-                   a->config().set("audio", "surround_cue", v ? "on" : "off");
-                   a->save_config();
-               });
         if (!au.ok()) info("Audio device", "Not available", "No audio output device was found.");
         // Ours ([music] next_race; race/race_audio.h RaceMusic::set_first_song).
         const bool same = race::same_song_next_race(app.config().get("music", "next_race").value_or(""));
@@ -1171,14 +1168,14 @@ private:
         while (shown.size() > 1 && (shown.back() == '/' || shown.back() == '\\')) shown.pop_back();
         if (mobile) shown = shown.substr(shown.find_last_of("/\\") + 1);
         action("Music folder", std::string("{Cross}: choose another folder; its songs play where they are. ") + formats,
-               chosen ? shown : mobile ? "GT3 Revisited > music" : "Game's music folder", [this, a] { choose_music_folder(*a); });
+               chosen ? shown : mobile ? std::string(edition::kName) + " > music" : "Game's music folder", [this, a] { choose_music_folder(*a); });
         if (chosen)
             action("Use the game's music folder", "Back to the music folder in the game's user data folder.", "",
                    [a] { a->set_music_folder(""); });
         // Phones and tablets open only the game's folder (in the Files app).
         if (!mobile || !chosen)
             action("Open music folder",
-                   mobile ? "Opens it in the Files app (GT3 Revisited > music), to copy songs in."
+                   mobile ? "Opens it in the Files app (the game's folder > music), to copy songs in."
                           : "Shows it in the file manager, to copy songs in.",
                    "", [this, a] { open_music_folder(*a); });
         // Android: reading audio files not allowed (refused, or turned off in its settings).
@@ -1238,8 +1235,8 @@ private:
             saves_view_.shown = std::move(shown);
         }
         Row& r = action("Save folder",
-                        to_game_ ? std::string("Change it in Settings from GT3 Revisited's main menu.")
-                                 : std::string("{Cross}: choose another folder for GT Mode saves and replays, such as one a sync "
+                        to_game_ ? std::string("Change it in Settings from the home menu.")
+                                 : std::string("{Cross}: choose another folder for saves and replays, such as one a sync "
                                                "app keeps the same on your other devices. A folder without saves gets a copy "
                                                "of yours; one with saves is used as it is."),
                         saves_view_.shown, [this, a] { choose_save_folder(*a); });
@@ -1258,7 +1255,7 @@ private:
         // Phones and tablets open only the game's folder (in the Files app).
         if (!picked && (!mobile || !chosen))
             action("Open save folder",
-                   mobile ? "Opens it in the Files app (GT3 Revisited > saves)." : "Shows it in the file manager.", "",
+                   mobile ? "Opens it in the Files app (the game's folder > saves)." : "Shows it in the file manager.", "",
                    [this, a] {
                        const std::string dir = a->save_folder() + "saves";
                        host_make_dir(dir);
@@ -1268,7 +1265,7 @@ private:
                    });
         // The log file (base/log_file.h), in the user data folder.
         action("Show the log",
-               std::string(mobile ? "Opens the game's folder in the Files app (GT3 Revisited). "
+               std::string(mobile ? "Opens the game's folder in the Files app. "
                                   : "Shows the game's folder in the file manager. ") +
                    "Attach gt3r.log to a bug report, and gt3r.prev.log too after a crash: it holds the session before "
                    "this one. Your user name is left out of the folders they list.",
@@ -1388,7 +1385,7 @@ private:
                                        a->save_config();
                                    });
                 xbox.restart = in.xbox_rawinput() != SDL_GetHintBoolean(SDL_HINT_JOYSTICK_RAWINPUT, false);
-                if (xbox.restart) xbox.desc = "Takes effect after restarting GT3 Revisited.";
+                if (xbox.restart) xbox.desc = "Takes effect after restarting the game.";
             }
 #endif
             // The credit PromptFont asks for (third_party/fonts/promptfont).
@@ -2471,7 +2468,7 @@ private:
             // A disc of its own (disc_key): another serial than the releases'.
             if (d.key != region_key(d.region))
                 info("Saves and replays", "Its own (" + d.key + ")",
-                     "This disc keeps its GT Mode games, replays and mod choices apart from other discs' (saves/" + d.key +
+                     "This disc keeps its saves, replays and mod choices apart from other discs' (saves/" + d.key +
                          ", replays/" + d.key + "). It started with copies of the " + region_name(d.region) + " ones.");
             info("Race physics", disc_view_.physics, disc_view_.physics_desc);
             info("File", platform::disc_file_name(current), "");
@@ -2631,6 +2628,7 @@ private:
                    a->save_config();
                });
 
+        if (edition::kGameEvents) { // (GT Mode's and the arcade's: not in Race Edition)
         build_expert(app);
 
         // [game] new_car_asm / new_car_tcs = off (absent: stock): the levels of cars joining the GT Mode
@@ -2654,6 +2652,7 @@ private:
                "The TCS of cars you buy or win in GT Mode. Stock: the level the car comes with. Off: Level 0 on "
                "the car's Setting page, which turns it off. The car still counts as a normal car in events.",
                {"Stock", "Off"}, aids.tcs_off ? 1 : 0, [set_aid](int i) { set_aid(false, i == 1); });
+        }
 
         // [race] ai = pace | gt3 (absent: pace): who drives the CPU cars (docs/race-edition/PACE_AI.md). Read when a race
         // is built (RaceSetup, solo races); a replay keeps the drivers it was recorded with (StartEntry::pace_pm).
@@ -2746,6 +2745,7 @@ private:
         info("Relay server", server.empty() ? kDefaultServer : server,
              "Change it in the online lobby (Relay server). The update check asks the same server.");
 
+        if (developer_options(app)) {
         heading("Startup");
         bool hub = to_lower(app.config().get("app", "start").value_or("")) == "hub";
         choice("Start in",
@@ -2755,6 +2755,8 @@ private:
                    a->config().set("app", "start", i ? "hub" : "game");
                    a->save_config();
                });
+        }
+        heading("Files");
         info("Settings file", app.data_dir() + "config.ini");
     }
 
@@ -2790,7 +2792,8 @@ private:
 
     void switch_tab(App& app, int d) {
         if (tab_ == kAudio) stop_preview(app);
-        tab_ = (tab_ + d + kTabCount) % kTabCount;
+        do tab_ = (tab_ + d + kTabCount) % kTabCount;
+        while (!tab_shown(tab_));
         camera_page_ = select_camera_ = 0;
         sel_ = -1;
         scroll_ = 0;
@@ -2890,6 +2893,7 @@ private:
             poly(rr, {{x + s, y}, {x + w + s, y}, {x + w - s, y + h}, {x - s, y + h}}, c);
         };
         for (int t = 0; t < kTabCount; ++t) {
+            if (!tab_shown(t)) continue;
             const UiRect& r = lay_.tabs[t];
             const bool on = t == tab_;
             if (on) skew(r.x, r.y, r.w, r.h, focus_tabs_ ? kRedHi : kRed);
@@ -3298,6 +3302,8 @@ private:
 
 
 } // namespace
+
+bool developer_options(App& app) { return to_lower(app.config().get("app", "developer").value_or("")) == "on"; }
 
 std::unique_ptr<Screen> make_settings_screen(int tab, bool to_game, int focus) {
     return std::make_unique<SettingsScreen>(tab, to_game, focus);

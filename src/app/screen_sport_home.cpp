@@ -111,7 +111,7 @@ const char* const kTabHelp[kTabs] = {"Your custom races. Build a grid, a weekend
                                      "A series of races with points to the top 15, per class in multiclass.",
                                      "Any car, any course, alone on track. Chase your ghost.",
                                      "Open practice with other cars on track. No grid, no flag, no finish.",
-                                     "Game, controls, display and sound. Discs and developer tools.",
+                                     "Game, controls, display, sound and discs.",
                                      "Everything else in the game."};
 const int kTabIcons[kTabs] = {sport_icons::kRace, sport_icons::kChamp, sport_icons::kTt,
                               sport_icons::kDay,  sport_icons::kSet,   sport_icons::kExtra};
@@ -813,7 +813,7 @@ private:
             loaded_ = true;
             load_art(app);
             db_ok_ = app.vfs() && db_.load(*app.vfs());
-            build_grids();
+            build_grids(app);
         }
         read_data(app);
         music_tried_ = false;
@@ -1001,16 +1001,17 @@ private:
         item_ = std::min(item_, std::max(0, item_count() - 1));
         grow_.assign(size_t(std::max(1, item_count())), Spring{});
     }
-    void build_grids() {
+    void build_grids(App& app) {
         namespace I = sport_icons;
         settings_ = {
-            {I::kPad, "Controls", "Wheel, pad and keyboard. Assists.", [](App& a) { a.push(make_settings_screen(kSettingsTabControls)); }},
-            {I::kScreen, "Display", "Resolution, frame rate, HUD.", [](App& a) { a.push(make_settings_screen(1)); }},
-            {I::kSound, "Sound", "Volumes, music, engine mix.", [](App& a) { a.push(make_settings_screen(2)); }},
+            {I::kPad, "Controls", "Wheel, pad and keyboard.", [](App& a) { a.push(make_settings_screen(kSettingsTabControls)); }},
+            {I::kScreen, "Display", "Resolution, frame rate and detail.", [](App& a) { a.push(make_settings_screen(1)); }},
+            {I::kSound, "Sound", "Volumes and music.", [](App& a) { a.push(make_settings_screen(2)); }},
             {I::kRace, "Game", "Units, language, saving.", [](App& a) { a.push(make_settings_screen(0)); }},
             {I::kDisc, "Discs", "Your GT3 disc and disc library.", [](App& a) { a.push(make_settings_screen(kSettingsTabDisc)); }},
-            {I::kDev, "Developer options", "Viewers, test screens and tools.", [](App& a) { a.push(make_developer_screen()); }, true},
         };
+        if (developer_options(app))
+            settings_.push_back({I::kDev, "Developer options", "Viewers, test screens and tools.", [](App& a) { a.push(make_developer_screen()); }, true});
 #if !defined(SDL_PLATFORM_IOS)
         settings_.push_back({I::kQuit, "Quit game", "Back to the desktop.", [](App& a) { a.quit(); }, true});
 #endif

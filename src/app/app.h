@@ -452,6 +452,9 @@ std::unique_ptr<Screen> make_settings_screen(int tab = 0, bool to_game = false, 
 constexpr int kSettingsFocusExpert = 1;
 constexpr int kSettingsTabControls = 3;
 constexpr int kSettingsTabDisc = 7;
+// Race Edition: the developer tools' entries (the home menu's Settings tile, Settings > Startup) are shown with
+// config.ini's [app] developer = on.
+bool developer_options(App& app);
 // Settings -> Touch -> Customize layout: move, resize and hide the on-screen controls. `to_game`:
 // Settings was opened from the game's menus (make_settings_screen's to_game); Triangle then closes
 // this and Settings at once, back to the game (the screen pops itself, then calls it).

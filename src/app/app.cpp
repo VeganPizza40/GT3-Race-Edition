@@ -11,6 +11,7 @@
 #include "base/frame_clock.h"
 #include "base/log.h"
 #include "base/log_file.h"
+#include "platform/mac_dialog.h"
 #include "platform/crash_handlers.h"
 #include "disc/region.h"
 #include "gt3r_version.h"
@@ -172,6 +173,7 @@ bool App::init(int argc, char** argv) {
 #endif
     // Windowless: no gamepads, joysticks or sensors opened (the player's own stay theirs).
     const SDL_InitFlags input_flags = windowless_ ? 0 : SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_SENSOR;
+    platform::skip_window_restore();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | input_flags)) {
         LOG_ERROR("SDL_Init failed: %s", SDL_GetError());
         return false;

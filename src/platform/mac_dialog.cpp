@@ -39,6 +39,15 @@ id ns_window_of(SDL_Window* window) {
 } // namespace
 #endif
 
+void skip_window_restore() {
+#if defined(SDL_PLATFORM_MACOS)
+    id yes = reinterpret_cast<id (*)(id, SEL, BOOL)>(objc_msgSend)(cls("NSNumber"), sel_registerName("numberWithBool:"), YES);
+    id values = reinterpret_cast<id (*)(id, SEL, id, id)>(objc_msgSend)(
+        cls("NSDictionary"), sel_registerName("dictionaryWithObject:forKey:"), yes, ns_string("ApplePersistenceIgnoreState"));
+    call(send(cls("NSUserDefaults"), "standardUserDefaults"), "registerDefaults:", values);
+#endif
+}
+
 bool show_file_sheet(SDL_Window* window, bool save, const std::string& folder, const std::string& name,
                      std::function<void(std::string path)> done) {
 #if defined(SDL_PLATFORM_MACOS)

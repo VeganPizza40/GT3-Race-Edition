@@ -24,5 +24,8 @@ void refocus_after_dialog(SDL_Window* window);
 // macOS: closes the sheet open over `window` (a file dialog shown on it) as its Cancel button
 // does; the dialog's callback then runs as for a cancel. False without one, and elsewhere.
 bool cancel_window_sheet(SDL_Window* window);
+// macOS: no "reopen the windows?" alert at the start after a crash: the game has no windows macOS could restore, and the alert
+// holds the start until it is answered. For this run only (nothing is written to the player's settings). Call before SDL_Init.
+void skip_window_restore();
 
 } // namespace gt3r::platform

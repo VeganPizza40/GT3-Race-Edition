@@ -51,7 +51,7 @@ A **Championships** list on Quick race next to the saved custom races: New, then
   (count, skill, cars picked as the custom race picks them). The same cars and drivers every round, as a real series.
 - **Each round's settings** default to the series' (weekend sessions, time of day, tyre wear, BoP) and can be changed
   per round (a night round, a longer endurance finale).
-- **Points:** MotoGP's, 25-20-16-13-11-10-9-8-7-6-5-4-3-2-1 for the top 15 (in multiclass, per class). No bonus points. Ties: most wins, then best finish.
+- **Points:** 25-20-16-13-11-10-9-8-7-6-5-4-3-2-1 for the top 15 (in multiclass, per class). No bonus points. Ties: most wins, then best finish.
 
 ### Running it
 
@@ -70,6 +70,6 @@ dropped worst results, other points systems.
 
 ### Decisions
 
-1. MotoGP points, top 15 (changed from F1's), no bonuses.
+1. Points to the top 15 (changed from F1's), no bonuses.
 2. The field is fixed for the whole series.
 3. A retirement scores no points.

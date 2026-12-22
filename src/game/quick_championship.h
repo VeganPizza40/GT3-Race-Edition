@@ -1,5 +1,5 @@
 #pragma once
-// Race Edition's championships (docs/race-edition/PHASE5.md 5.4): a series of Quick race custom races with one field, MotoGP
+// Race Edition's championships (docs/race-edition/PHASE5.md 5.4): a series of Quick race custom races with one field,
 // points for the top 15 (per class in multiclass), standings between rounds. Each is a [quickrace_champ<n>] section of
 // config.ini: the series' custom race keys (the car, the field, the classes, the weekend ...) and its own: name, rounds,
 // points, results.
@@ -14,7 +14,7 @@ class IniDocument;
 
 namespace gt3r::game {
 
-// MotoGP's points, 1st to 15th.
+// The points, 1st to 15th.
 inline constexpr int kChampPoints[15] = {25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
 inline constexpr int kChampMaxRounds = 12;
 int champ_points(int place); // 0-based place in the class: its points (0 past 15th)

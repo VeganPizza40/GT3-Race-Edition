@@ -2714,7 +2714,9 @@ private:
                                    : at.kind == ChItem::Add     ? "{Cross} one more round (12 at most)"
                                    : at.kind == ChItem::Restart ? "Every entrant back to 0 points, from round 1 (press twice)"
                                    : at.kind == ChItem::Delete  ? "Deletes this championship (press twice)"
-                                                                : "Race the next round";
+                                                                : c.finished() ? "The championship is over: Restart to race it again, or add a round"
+                                   : c.rounds.size() < 2 ? "Add a second round first: a championship has 2 at least"
+                                                                                : "Race the next round";
             const float hy = v.y(col_bottom()) - v.s(44);
             ui.fill(v.x(bx), hy, v.s(bw), v.s(44), Color{0, 0, 0, 77});
             ui.text_face(FontFace::Body, v.s(17), v.x(bx + 22), hy + v.s(28), Ui::expand_prompts(hint), champ_note_.empty() ? kDim : kAmber);
@@ -2810,7 +2812,7 @@ private:
             sport_start_button(ui, items.back().d, sel == i, c.finished() ? "FINISHED" : "START ROUND " + std::to_string(c.done() + 1), steps, i);
         }
         ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
-                     Ui::expand_prompts("{Cross} Choose    {Triangle} Back    {Start} Start round"), Color{214, 210, 206});
+                     Ui::expand_prompts(std::string("{Cross} Choose    {Triangle} Back") + (c.finished() ? "" : "    {Start} Start round")), Color{214, 210, 206});
     }
 
     // Behind a Sport page: the home scene (or a dark backdrop of its own), dimmed.
@@ -3841,7 +3843,10 @@ private:
         std::string name = pc.name;
         while (name.size() > 4 && text_w(ns, name) > room) name.pop_back();
         label(ui, X + v.s(22), Y + v.s(82), name, ns);
-        ui.text_face(FontFace::Wide, v.s(12), X + v.s(22), Y + v.s(106), upper(car_facts(car_key(pc), true)), kAmber);
+        const std::string facts = upper(car_facts(car_key(pc), true)); // (a long class name: smaller, clear of the picture)
+        float fem = v.s(12);
+        if (const float w = ui_font::width(FontFace::Wide, fem, facts), fit = W - v.s(22 + 182 + 12); w > fit) fem *= fit / w;
+        ui.text_face(FontFace::Wide, fem, X + v.s(22), Y + v.s(106), facts, kAmber);
         art_.car_icon(app, car_icon_name(pc), SDL_FRect{X + W - v.s(182), Y + v.s(44), v.s(160), v.s(90)});
         // Its colour and gearbox.
         std::string paint = "Colour " + std::to_string(paint_at + 1);

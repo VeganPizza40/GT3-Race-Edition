@@ -1,4 +1,4 @@
-// Race Edition's championships (game/quick_championship.h): MotoGP points, per class, retirements, standings, storage.
+// Race Edition's championships (game/quick_championship.h): points, per class, retirements, standings, storage.
 
 #include "test_framework.h"
 

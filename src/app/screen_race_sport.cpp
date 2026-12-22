@@ -637,8 +637,8 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     };
     cap(16, "POS");
     cap(220, "CAR");
-    cap(880, points ? (total ? "" : "THIS RACE") : "CLASS");
-    cap(Wd - 24, points ? (total ? "TOTAL" : "") : "TIME", true);
+    if (!points) cap(880, "CLASS");
+    cap(Wd - 24, points ? (total ? "TOTAL" : "THIS RACE") : "TIME", true);
     for (int k = 0; k < shown; ++k) {
         const int i = first + k;
         const double rt = t - 0.3 - 0.12 * k; // (each row a little after the one above)

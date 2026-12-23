@@ -39,9 +39,11 @@
 // `save=<name>`, `start` and `grid=<car>:<paint>:<skill>/...` (skill 0..3 easy .. professional; a Gran Turismo Concept
 // disc's levels 0..2 normal .. ace).
 
+#include "gt4/gt4_courses.h"
 #include "race/time_of_day.h"
 #include "race/track_day.h"
 #include "base/edition.h"
+#include "game/course_groups.h"
 #include "game/quick_championship.h"
 #include "game/race_classes.h"
 #include "race/tire_strategy.h"
@@ -784,7 +786,7 @@ private:
     std::string course_name(const std::string& label) const {
         for (const data::Course& c : db_.courses())
             if (c.label == label && !c.name.empty()) return ascii(c.name);
-        return label;
+        return db_.courses().empty() ? label : game::missing_course_name(label);
     }
 
     // A car id the menus use (base car label, or a variant / arcade car label) -> its base car.
@@ -1307,6 +1309,7 @@ private:
 
     void read_custom(const IniDocument& cfg, const std::string& section) {
         custom_ = {};
+        origin_ = cfg, stood_ = {}, origin_section_ = section; // (what is missing now is kept: keep_missing)
         custom_.course = cfg.get(section, "course").value_or("");
         custom_.laps = std::clamp(std::atoi(cfg.get(section, "laps").value_or("3").c_str()), 1, kMaxLaps);
         custom_.car = find_car(cfg.get(section, "car").value_or(""));
@@ -1348,7 +1351,39 @@ private:
         grid_.read(cfg, section);
     }
 
+    // Whether the race read last names a car or a course that is not there now (a GT4 disc or a mod taken away).
+    bool origin_missing() const {
+        auto text = [&](const std::string& key) { return origin_.get(origin_section_, key).value_or(""); };
+        const std::string course = text("course"), car = text("car"), car2 = text("car2");
+        if (!course.empty() && std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == course; })) return true;
+        if (!car.empty() && find_car(car) < 0) return true;
+        if (!car2.empty() && find_car(car2) < 0) return true;
+        for (const std::string& l : OpponentGrid::labels(origin_, origin_section_))
+            if (!l.empty() && grid_car(l) < 0) return true;
+        return false;
+    }
+    // The race with others in the place of what is missing (custom_defaults): as it stands then. Only what the player
+    // changes from it is written over what was saved, so the race is whole again once the disc or the mod is back.
+    void keep_missing() {
+        stood_ = {};
+        if (!origin_missing()) return;
+        write_shown(stood_, origin_section_);
+        LOG_INFO("Quick race: %s names cars or a course that are not there: others stand in, the saved race is kept", origin_section_.c_str());
+    }
+    bool stand_ins() const { return !stood_.sections().empty(); }
+
     void write_custom(IniDocument& cfg, const std::string& section) const {
+        if (!stand_ins()) return write_shown(cfg, section);
+        IniDocument now;
+        write_shown(now, origin_section_);
+        for (const IniDocument::Section& sec : now.sections())
+            for (const auto& [key, value] : sec.entries) {
+                const auto was = origin_.get(origin_section_, key);
+                cfg.set(section, key, was && stood_.get(origin_section_, key) == value ? *was : value);
+            }
+    }
+    // The race as the page shows it.
+    void write_shown(IniDocument& cfg, const std::string& section) const {
         cfg.set(section, "course", custom_.course);
         cfg.set(section, "laps", std::to_string(custom_.laps));
         cfg.set(section, "car", car_key(cars_[size_t(custom_.car)]));
@@ -1403,6 +1438,7 @@ private:
         grid_.set_player(custom_.car, custom_.paint);
         if (first) custom_.opponent_cars = kOcClass, apply_opponent_cars(app);
         if (custom_.players == 2) second_defaults(app);
+        keep_missing();
     }
 
     // Player 2's first car: another of the player's car's class (as an opponent of Same class), else the same in another colour.
@@ -1525,14 +1561,14 @@ private:
         return r;
     }
 
-    // The last custom race, and the saved races on courses this disc has.
+    // The last custom race, and the saved races.
     void read_saved(App& app) {
         last_custom_ = summary(app, kCustomSection);
         saved_.clear();
         for (const IniDocument::Section& sec : app.config().sections())
             if (sec.name.rfind(kSavedSection, 0) == 0) {
                 CustomSummary r = summary(app, sec.name);
-                if (!r.name.empty() && has_course(app, r.course)) saved_.push_back(std::move(r));
+                if (!r.name.empty()) saved_.push_back(std::move(r)); // (its course missing: another stands in, keep_missing)
             }
     }
 
@@ -1547,7 +1583,8 @@ private:
                 if (cfg.get(sec.name, "name").value_or("") == name) section = sec.name;
             }
         if (section.empty()) section = kSavedSection + std::to_string(last + 1);
-        write_custom(cfg, section);
+        if (section == origin_section_ || section == saved_section_) write_custom(cfg, section);
+        else write_shown(cfg, section); // (a new race: the cars it shows, not the missing ones they stand in for)
         cfg.set(section, "name", name);
         app.save_config();
         saved_section_ = section, saved_name_ = name;
@@ -2326,6 +2363,8 @@ private:
         std::string section;
         game::QuickChampionship c;
     };
+    IniDocument origin_, stood_;  // the race read last: the settings as they were; as shown, others standing in (keep_missing)
+    std::string origin_section_;
     std::vector<ChampEntry> champs_;
     int champ_at_ = -1; // the championship on its page (champs_), -1 none
     int champ_sel_ = 0, champ_round_ = 0, champ_round_sel_ = 0;
@@ -2374,7 +2413,7 @@ private:
         read_custom(cfg, kCustomSection);
         custom_.players = 1, grid_.set_players(1); // (one player's series)
         custom_defaults(app);
-        write_custom(cfg, section);
+        write_shown(cfg, section);
         game::QuickChampionship c;
         c.name = "Championship " + std::to_string(last + 1);
         c.rounds = {{custom_.course, custom_.laps, -1}};
@@ -2454,6 +2493,13 @@ private:
             picker_sound(app, "cancel");
             return;
         }
+        for (size_t i = size_t(c.done()); i < c.rounds.size(); ++i)
+            if (std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& k) { return k.label == c.rounds[i].course; })) {
+                champ_note_ = "Round " + std::to_string(i + 1) + ": " + course_name(c.rounds[i].course) + " is not there now" +
+                              (gt4::is_course(c.rounds[i].course) ? ": it needs your GT4 disc" : "") + ". Or change the round's course";
+                picker_sound(app, "cancel");
+                return;
+            }
         for (size_t i = size_t(c.done()); i < c.rounds.size(); ++i)
             if (const int limit = course_grid_limit(app, c.rounds[i].course); limit < grid_.shown()) {
                 champ_note_ = "Round " + std::to_string(i + 1) + ": " + course_name(c.rounds[i].course) + "'s grid takes " +
@@ -4031,7 +4077,7 @@ private:
         day_ = {};
         day_.course = cfg.get("quickrace", "day_course").value_or("trialmt");
         if (std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == day_.course; }) && !courses_.empty())
-            day_.course = courses_[0].label;
+            day_.course = has_course(app, "trialmt") ? "trialmt" : courses_[0].label;
         const int car = find_car(cfg.get("quickrace", "day_car").value_or("r34_gtr_v_99"));
         day_.car = car >= 0 ? car : std::max(0, find_car("r34_gtr_v_99"));
         day_.paint = num("day_paint", 0, 0, 9999);
@@ -4442,7 +4488,7 @@ private:
         const IniDocument& cfg = app.config();
         tt_course_ = cfg.get("quickrace", "tt_course").value_or("trialmt");
         if (std::none_of(courses_.begin(), courses_.end(), [&](const PickerCourse& c) { return c.label == tt_course_; }) && !courses_.empty())
-            tt_course_ = courses_[0].label;
+            tt_course_ = has_course(app, "trialmt") ? "trialmt" : courses_[0].label;
         const int car = find_car(cfg.get("quickrace", "tt_car").value_or("r34_gtr_v_99"));
         tt_car_ = car >= 0 ? car : std::max(0, find_car("r34_gtr_v_99"));
         tt_paint_ = std::max(0, std::atoi(cfg.get("quickrace", "tt_paint").value_or("0").c_str()));
@@ -4470,7 +4516,7 @@ private:
     // A record's or replay's car: its name on the list (the label when the list lacks it).
     std::string tt_car_name(const std::string& label) const {
         const int i = find_car(label);
-        return i >= 0 ? cars_[size_t(i)].name : label;
+        return i >= 0 ? cars_[size_t(i)].name : grid_car(label) >= 0 ? label : game::missing_car_name(label);
     }
     // "<course>_<car>_YYYYMMDD-HHMMSS.gt3replay": its car.
     std::string tt_replay_car(const race::ReplayFile& f) const {
@@ -4496,7 +4542,11 @@ private:
     void tt_action(App& app, int row, int h, bool cross) {
         if (tt_list_) {
             tt_rep_sel_ = std::clamp(row, 0, std::max(0, int(tt_replays_.size()) - 1));
-            if (cross && !tt_replays_.empty()) start_tt(app, tt_replays_[size_t(tt_rep_sel_)].path);
+            if (cross && !tt_replays_.empty()) {
+                const race::ReplayFile& f = tt_replays_[size_t(tt_rep_sel_)];
+                if (grid_car(tt_replay_car(f)) < 0) return picker_sound(app, "cancel"); // (its car is not there now: the hint says so)
+                start_tt(app, f.path);
+            }
             return;
         }
         switch (row) {
@@ -4643,7 +4693,11 @@ private:
             if (!tt_list_) hits_.add(to_ui(d), kHitRow, tr.row);
         }
         if (tt_list_ || sel < 2 || sel > 4) ch_cur_sel_ = -1, ch_cur_.placed = false;
-        const std::string hint = tt_list_    ? "{Cross} watch the replay    {Triangle} back to the settings"
+        const std::string gone = tt_list_ && !tt_replays_.empty() ? tt_replay_car(tt_replays_[size_t(std::clamp(tt_rep_sel_, 0, int(tt_replays_.size()) - 1))]) : std::string();
+        const std::string hint = !gone.empty() && grid_car(gone) < 0
+                                     ? gone.ends_with("_gt4") ? "This replay's car is from Gran Turismo 4: it is not there now"
+                                                              : "This replay's car is not there now"
+                               : tt_list_    ? "{Cross} watch the replay    {Triangle} back to the settings"
                                : sel == 0    ? "{Cross} choose from every course    {Left}{Right} the next"
                                : sel == 1    ? "{Cross} choose from every car, and its colour"
                                : sel == 2    ? "{Left}{Right} change    {Square} anywhere on the page"

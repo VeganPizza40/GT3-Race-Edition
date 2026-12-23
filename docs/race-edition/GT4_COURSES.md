@@ -303,3 +303,12 @@ Pace AI does not take a car standing on a bend of the grid for a lost one.
 On dirt a car knocked down to a crawl in first gear could stay there (6 km/h for 18 s at Grand Canyon: the clutch locked, the engine at
 1,900 rpm, the wheels slipping). GT3's driver now lets the clutch out until the revs are up and launches again (tick_ai.cpp ai_step;
 StartEntry::relaunch, race record version 15, online protocol 9; `GT3R_RELAUNCH=0` in gt3tool to compare).
+
+## Without a GT4 disc
+
+GT4 content is optional: with no disc (and no `gt4_cars` mod) its courses, cars, and the classes and themes only they fill are
+left out of every list. A saved race, championship or Track Day that names something missing opens with others standing in, and
+what was saved is kept: only what the player changes is written (`keep_missing`, `write_custom` in `screen_quick_race.cpp`).
+A championship round on a missing course does not start and says why; so does a replay whose car is missing. The menus call them
+by `game::missing_course_name` / `missing_car_name`. Checked 2026-12-23 with an empty data folder: a race in every class and
+theme that has GT3 cars, a disc moved away, a GT3 disc given as the GT4 one, and a disc added to an empty folder.

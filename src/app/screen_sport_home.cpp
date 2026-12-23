@@ -30,6 +30,7 @@
 #include "base/file.h"
 #include "formats/png_reader.h"
 #include "formats/text/charset.h"
+#include "game/course_groups.h"
 #include "game/data/car_database.h"
 #include "game/quick_championship.h"
 #include "game/race_classes.h"
@@ -908,13 +909,16 @@ private:
         if (db_ok_)
             for (const data::Course& c : db_.courses())
                 if (c.label == label) return c.name.empty() ? c.label : ascii(game_name(c.name));
-        return label;
+        return db_ok_ && !label.empty() ? game::missing_course_name(label) : label;
     }
     std::string car_name(const std::string& label) const {
         if (!db_ok_) return label;
         std::string base = label;
         if (const data::Car* c = db_.car(base)) return c->latin_name.empty() ? c->label : ascii(game_name(c->latin_name));
-        return label;
+        if (const data::CarVariant* v = db_.variant(base); v && v->car != base) return car_name(v->car);
+        for (const data::CarVariant& v : db_.arcade_cars())
+            if (v.label == base && v.car != base && db_.car(v.car)) return car_name(v.car);
+        return label.empty() ? label : game::missing_car_name(label);
     }
     RaceRow race_row(const IniDocument& cfg, const std::string& section) const {
         RaceRow r;

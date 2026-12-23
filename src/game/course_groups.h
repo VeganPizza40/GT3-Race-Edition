@@ -16,6 +16,11 @@ CourseGame course_game(const std::string& label);
 // The track a course is a layout of ("r_suzuka_east_gt4" -> "suzuka"; "r_tahitimaze" -> "tahiti").
 std::string course_track(const std::string& label);
 
+// What the menus call a saved race's course or car that is not there now (a GT4 disc or a mod taken away): a GT4 course's
+// own name; else "GT4 car", "Missing car", "Missing track".
+std::string missing_course_name(const std::string& label);
+std::string missing_car_name(const std::string& label);
+
 struct CourseTrack {
     std::string key, name; // "suzuka", "Suzuka Circuit"
     CourseGame game = CourseGame::GT3;

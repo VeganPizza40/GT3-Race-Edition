@@ -95,4 +95,12 @@ std::vector<CourseTrack> course_tracks(const std::vector<std::string>& labels, c
     return out;
 }
 
+std::string missing_course_name(const std::string& label) {
+    for (const gt4::CourseEntry& e : gt4::course_list())
+        if (label == e.label) return e.name;
+    return "Missing track";
+}
+
+std::string missing_car_name(const std::string& label) { return ends(label, "_gt4") ? "GT4 car" : "Missing car"; }
+
 } // namespace gt3r::game

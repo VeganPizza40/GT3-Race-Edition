@@ -2882,7 +2882,7 @@ private:
         g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
         const View& v = sv_;
         SDL_Renderer* rr = ui.renderer();
-        if (!draw_backdrop(app, ui, frame_dt_, 4)) // (no home menu behind: a dark backdrop of its own)
+        if (!draw_backdrop(app, ui, frame_dt_, 5)) // (Settings; no home menu behind: a dark backdrop of its own)
             quad(rr, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
         ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 70});
         sport::heading(ui, v, camera_page_ ? "CAMERA" : "SETTINGS", to_game_ ? "Back to the game with Triangle" : "", 1);

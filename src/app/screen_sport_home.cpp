@@ -104,17 +104,18 @@ struct GridItem {
     bool quiet = false;
 };
 
-enum Tab { kRace, kChamp, kTime, kDay, kSettings, kExtras, kTabs };
-const char* const kTabNames[kTabs] = {"Race", "Championship", "Time Trial", "Track Day", "Settings", "Extras"};
-const char* const kTabLabels[kTabs] = {"RACE", "CHAMPIONSHIP", "TIME TRIAL", "TRACK DAY", "SETTINGS", "EXTRAS"};
+enum Tab { kRace, kChamp, kTime, kDay, kOnline, kSettings, kExtras, kTabs };
+const char* const kTabNames[kTabs] = {"Race", "Championship", "Time Trial", "Track Day", "Online", "Settings", "Extras"};
+const char* const kTabLabels[kTabs] = {"RACE", "CHAMPIONSHIP", "TIME TRIAL", "TRACK DAY", "ONLINE", "SETTINGS", "EXTRAS"};
 const char* const kTabHelp[kTabs] = {"Your custom races. Build a grid, a weekend and a class mix.",
                                      "A series of races with points to the top 15, per class in multiclass.",
                                      "Any car, any course, alone on track. Chase your ghost.",
                                      "Open practice with other cars on track. No grid, no flag, no finish.",
+                                     "Race other players over the internet. Coming soon.",
                                      "Game, controls, display, sound and discs.",
                                      "Everything else in the game."};
 const int kTabIcons[kTabs] = {sport_icons::kRace, sport_icons::kChamp, sport_icons::kTt,
-                              sport_icons::kDay,  sport_icons::kSet,   sport_icons::kExtra};
+                              sport_icons::kDay,  sport_icons::kOnline, sport_icons::kSet,   sport_icons::kExtra};
 
 std::unique_ptr<Screen> registered(const char* id) {
     for (const ScreenEntry& e : screen_registry())
@@ -711,6 +712,7 @@ private:
         case kChamp: return int(champs_.size()) + 1;
         case kTime: return 1;
         case kDay: return 1;
+        case kOnline: return 0; // (coming soon: a card only)
         case kSettings: return int(settings_.size());
         case kExtras: return int(extras_.size());
         default: return 0;
@@ -1500,7 +1502,7 @@ private:
         const int n = item_count();
         const int shown = std::min(n, kRows);
         const float list_h = kHeadH + float(std::max(1, shown)) * kRowH;
-        ui.fill(LX, LY, v.s(list_w()), v.s(list_h), with_alpha(kGlass, alpha));
+        ui.fill(LX, LY, v.s(list_w()), v.s(tab_ == kOnline ? 0 : list_h), with_alpha(kGlass, alpha));
         const float CX = 1316 + ex_, CW = 560;
         auto row_text = [&](int i, float col, const std::string& s, bool name, Color c) {
             if (!row_shown(i)) return;
@@ -1571,6 +1573,9 @@ private:
             card(ui, CX, CW, alpha, "TRACK DAY", "Open track, open pits",
                  {{"Cars", "You and up to 31 others"}, {"Courses", "Any course"}, {"Session", "No grid, no flag, no finish"}, {"Pits", "Change tyres, car or traffic"}},
                  "START A TRACK DAY");
+        } else if (tab_ == kOnline) {
+            card(ui, 44, 700, alpha, "COMING SOON", "Online",
+                 {{"What", "Race other players online"}, {"Status", "Not ready yet"}}, "");
         }
     }
     // A small class chip (the player's red, others dark); returns its width (window units).

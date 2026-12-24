@@ -38,6 +38,9 @@ struct GlbMaterialSettings;
 namespace gt3r::race {
 struct ModLamps;
 }
+namespace gt3r::scene {
+struct Texture;
+}
 
 namespace gt3r::data {
 
@@ -472,12 +475,15 @@ public:
     u16 add_unistring(std::string_view s) { return u16(unistr_.add(s)); }
     u16 add_string(std::string_view s) { return u16(paramstr_.add(s)); }
     void add_label(std::string_view l) { names_.add(l); }
-    void add_mod_car(ModCar m);
+    // tire_name is the [model] tire value as written, for the Mods screen (ModCar::tire is its host path).
+    void add_mod_car(ModCar m, const std::string& tire_name = {});
     void rebuild() { decode(); }
     const std::vector<ModCar>& mod_cars() const { return mod_cars_; }
     const std::vector<ModMaker>& mod_makers() const { return mod_makers_; }
     void add_mod_maker(ModMaker m);
     const ModCar* mod_car(const std::string& label) const;
+    // Loaded on the first draw or when the Mods screen asks for warnings. Cars sharing a PNG share its pixels.
+    std::shared_ptr<const scene::Texture> mod_car_tire(const ModCar& car) const;
     // A course of a mod's own, from <mod>/courses/<label>.ini ([course] name, surface = tarmac | dirt, pictures): a record
     // in the course table, and its menu art in mod_courses(). Its course file is <label> in the disc's course folder
     // (the mod's files/courses/US/<label>). A label the disc has is refused. Call rebuild() afterwards.
@@ -492,9 +498,10 @@ public:
     // Problems found while loading mod cars (one line each, naming the file).
     const std::vector<std::string>& mod_car_errors() const { return mod_car_errors_; }
     void add_mod_car_error(std::string e) { mod_car_errors_.push_back(std::move(e)); }
-    // Things a loaded mod car shows differently than its author may expect (one line each, naming the file): textures
-    // of its body the game draws white (gltf.h glb_image_warnings).
-    const std::vector<std::string>& mod_car_warnings() const { return mod_car_warnings_; }
+    // Things a mod car or event shows differently than its author may expect (one line each, naming the file): textures
+    // of a car's body the game draws white (gltf.h glb_image_warnings); what an event leaves out or changes
+    // (mod_events.h load_mod_event_files). Asking for warnings also checks the mod cars' tire pictures.
+    const std::vector<std::string>& mod_car_warnings() const;
     void add_mod_car_warning(std::string w) { mod_car_warnings_.push_back(std::move(w)); }
 
 private:
@@ -525,7 +532,9 @@ private:
     std::vector<ModCourse> mod_courses_;
     std::vector<ModEvent> mod_events_;
     std::vector<std::string> mod_car_errors_;
-    std::vector<std::string> mod_car_warnings_;
+    struct TirePictures;
+    std::shared_ptr<TirePictures> mod_tires_;
+    mutable std::vector<std::string> mod_car_warnings_;
     std::string error_;
     bool unsupported_ = false;
 };

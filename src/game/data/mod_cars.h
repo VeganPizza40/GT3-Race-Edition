@@ -93,6 +93,8 @@ struct ModCarDef {
     float model_lower_mm = 0; // [model] lower_mm: move the body down (negative = up)
     std::string wheel; // [model] wheel: a rim from the disc (wheel/<label>) instead of the donor's
     std::vector<std::string> paint_wheels; // [model] paint_wheels: that rim in each of [paints], in their order (none: `wheel`)
+    // [model] tire: a PNG (relative to the mod folder) for the tires' tread and sidewall instead of the donor's picture
+    std::string tire;
     race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (race/car_lamp_list.h)
     // [material.<name>] a body of its own's lighting and reflections, per material by name (GlbMaterialSettings)
     std::vector<GlbMaterialSettings> materials;

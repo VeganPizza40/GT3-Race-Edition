@@ -6,6 +6,7 @@
 #include "base/file.h"
 #include "base/log.h"
 #include "formats/db/gt_db.h"
+#include "formats/model/car_model.h"
 #include "formats/model/gltf.h"
 #include "formats/text/charset.h"
 #include "vfs/vfs.h"
@@ -406,6 +407,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     std::istringstream names(v);
                     for (std::string w; names >> w;) d.paint_wheels.push_back(w);
                 }
+                else if (key == "tire") d.tire = v;
                 else if (key == "lower_mm") {
                     if (auto n = num()) d.model_lower_mm = float(*n);
                 }
@@ -759,6 +761,7 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     choose_arcade_class(def, float(weight), ps, m);
     m.driver_side = def.driver_side;
     m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
+    m.tire = mod_path(def.file, def.tire);
     m.picture = mod_path(def.file, def.picture);
     m.thumb = mod_path(def.file, def.thumb);
     m.logo = mod_path(def.file, def.logo);
@@ -1169,6 +1172,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
         choose_arcade_class(def, float(weight), peak_kw * 1.35962f * float(output_pct) / 100.0f, m);
     }
     m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
+    m.tire = mod_path(def.file, def.tire);
     m.driver_side = def.driver_side;
     m.model_lower = def.model_lower_mm * 0.001f;
     m.wheel_room_front_mm = def.wheel_room_front_mm, m.wheel_room_rear_mm = def.wheel_room_rear_mm;
@@ -1242,6 +1246,22 @@ void load_mod_car_files(CarDatabase& db, const std::vector<std::string>& files, 
                     LOG_WARN("Mod car %s: %s: %s", f.c_str(), def->model_file.c_str(), w.c_str());
                     db.add_mod_car_warning(f + ": " + w);
                 }
+        // A tire picture the game cannot draw (CarBodyMod::tire): said here too; the donor's tires are drawn.
+        if (!def->tire.empty()) {
+            std::string problem;
+            try {
+                const std::optional<Bytes> png = read_host_file(mod_path(f, def->tire));
+                if (!png) throw FormatError("cannot read it");
+                tire_picture(*png);
+            } catch (const std::exception& e) {
+                problem = e.what();
+            }
+            if (!problem.empty()) {
+                const std::string w = "[model] tire " + def->tire + ": " + problem + "; the donor's tires are drawn";
+                LOG_WARN("Mod car %s: %s", f.c_str(), w.c_str());
+                db.add_mod_car_warning(f + ": " + w);
+            }
+        }
         any = true;
     }
     if (any) db.rebuild();

@@ -77,6 +77,8 @@ CarBodyMod body_mod_for_car(const data::CarDatabase& db, const std::string& car_
         out.materials = m->materials;
     }
     if (!out.glb && f.active()) out.fit = fit;
+    // (a painted rim, [model] paint_wheels, goes on both axles)
+    out.wheel_rear = out.wheel.empty() ? m->wheel_rear : out.wheel;
     if (out.wheel.empty()) out.wheel = m->wheel;
     out.tire = db.mod_car_tire(*m);
     out.tire_front = db.mod_car_tire(*m, 0);

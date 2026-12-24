@@ -93,6 +93,8 @@ struct ModCarDef {
     float model_lower_mm = 0; // [model] lower_mm: move the body down (negative = up)
     std::string wheel; // [model] wheel: a rim from the disc (wheel/<label>) instead of the donor's
     std::vector<std::string> paint_wheels; // [model] paint_wheels: that rim in each of [paints], in their order (none: `wheel`)
+    // [model] wheel_front, wheel_rear: one axle's own rim, in place of `wheel` there
+    std::string wheel_front, wheel_rear;
     // [model] tire: a PNG (relative to the mod folder) for the tires' tread and sidewall instead of the donor's picture;
     // tire_front, tire_rear: one axle's own (in place of `tire` there)
     std::string tire, tire_front, tire_rear;

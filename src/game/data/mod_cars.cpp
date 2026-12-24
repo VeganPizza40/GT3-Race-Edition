@@ -407,6 +407,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     for (std::string w; names >> w;) d.paint_wheels.push_back(w);
                 }
                 else if (key == "tire") d.tire = v;
+                else if (key == "tire_front") d.tire_front = v;
+                else if (key == "tire_rear") d.tire_rear = v;
                 else if (key == "lower_mm") {
                     if (auto n = num()) d.model_lower_mm = float(*n);
                 }
@@ -761,12 +763,14 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     m.driver_side = def.driver_side;
     m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
     m.tire = mod_path(def.file, def.tire);
+    m.tire_front = mod_path(def.file, def.tire_front);
+    m.tire_rear = mod_path(def.file, def.tire_rear);
     m.picture = mod_path(def.file, def.picture);
     m.thumb = mod_path(def.file, def.thumb);
     m.logo = mod_path(def.file, def.logo);
     m.icon = mod_path(def.file, def.icon);
     m.tag = def.tag;
-    db.add_mod_car(std::move(m), def.tire);
+    db.add_mod_car(std::move(m), {def.tire, def.tire_front, def.tire_rear});
     return true;
 }
 
@@ -1172,6 +1176,8 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     }
     m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
     m.tire = mod_path(def.file, def.tire);
+    m.tire_front = mod_path(def.file, def.tire_front);
+    m.tire_rear = mod_path(def.file, def.tire_rear);
     m.driver_side = def.driver_side;
     m.model_lower = def.model_lower_mm * 0.001f;
     m.wheel_room_front_mm = def.wheel_room_front_mm, m.wheel_room_rear_mm = def.wheel_room_rear_mm;
@@ -1211,7 +1217,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     if (def.fit_body && def.model.empty()) { // also used for the shadows under a glTF body
         m.fit = {float(d_len), float(d_wb), float(d_width), float(d_height), float(len), float(wb), float(width), float(height)};
     }
-    db.add_mod_car(std::move(m), def.tire);
+    db.add_mod_car(std::move(m), {def.tire, def.tire_front, def.tire_rear});
     return true;
 }
 

@@ -766,7 +766,7 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     m.paint_wheels = def.paint_wheels;
     m.wheel = def.wheel_front.empty() ? def.wheel : def.wheel_front;
     m.wheel_rear = def.wheel_rear.empty() ? def.wheel : def.wheel_rear;
-    m.tire = mod_path(def.file, def.tire);
+    m.tire = tire_used(def) ? mod_path(def.file, def.tire) : std::string(); // (unused beside both axles' own)
     m.tire_front = mod_path(def.file, def.tire_front);
     m.tire_rear = mod_path(def.file, def.tire_rear);
     m.picture = mod_path(def.file, def.picture);
@@ -1181,7 +1181,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     m.paint_wheels = def.paint_wheels;
     m.wheel = def.wheel_front.empty() ? def.wheel : def.wheel_front;
     m.wheel_rear = def.wheel_rear.empty() ? def.wheel : def.wheel_rear;
-    m.tire = mod_path(def.file, def.tire);
+    m.tire = tire_used(def) ? mod_path(def.file, def.tire) : std::string(); // (unused beside both axles' own)
     m.tire_front = mod_path(def.file, def.tire_front);
     m.tire_rear = mod_path(def.file, def.tire_rear);
     m.driver_side = def.driver_side;

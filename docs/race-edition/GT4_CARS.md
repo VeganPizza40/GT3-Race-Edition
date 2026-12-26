@@ -1,17 +1,26 @@
 # Race Edition: Gran Turismo 4's cars
 
-GT4 cars that GT3 lacks, added as an ordinary car mod (`mods/gt4_cars`) made on the player's machine from their own
-GT4 disc. Nothing of GT4 is kept with the game: the converter reads the disc each time.
+GT4 cars that GT3 lacks, made by the game on the player's machine from their own GT4 disc (Settings > Disc & saves > GT4
+disc, or the first start's prompt). Nothing of GT4 is kept with the game.
+
+- `src/gt4/gt4_cars.ini`: the list, with what GT4's database does not say (maker, name, donor, drag, grip, road tests).
+- `src/gt4/gt4_cars.*`: each car's file, from the disc's database (`spec_db.*`: the formats of `specdb/<version>/`) and its
+  car file (`car_body.*`: body, evening and night body, showroom body, rims; `car_picture.*`: its picture in the car lists,
+  drawn without the GPU).
+- `gt4::Prebuild` makes the courses, then the cars, on a thread of its own, into `<data>/gt4/cars.new`; finished, that takes
+  the place of `<data>/gt4/cars`, which the Vfs scans as a mod the game made (`Vfs::set_made_mod`: id `gt4_cars`, not in the
+  Mods page, in place of a `mods/gt4_cars` of the player's). They join on the home menu (`App::poll_gt4`), never in a race.
+  All 95 take about 10 seconds. Another disc, or a new `kCarsVersion`, makes them again.
+
+To make them into a folder, or only some:
 
 ```bash
-python3 tools/gt4_cars/make_gt4_cars.py <gt3tool> <gt4tool> <GT3 disc> <GT4 disc> <mods folder>
+gt3tool gt4-cars <GT3 disc> <GT4 disc> <out folder> [GT4 car label ...]
 ```
 
-`gt4tool` is GT4 Revisited's tool, `gt3tool` this repository's. With the game itself (`gt3r`) as a sixth argument it
-also makes the car lists' pictures (`car_icons.py`, alone: `car_icons.py <gt3r> <GT3 disc> <mods folder> [car ...]`):
-the car viewer renders each car from the front left, as GT3's own photos show its cars, once on magenta and once on its
-clear colour; the two give each pixel's cover (windows included) and the car is set on the photos' grey, 256 x 136, in
-`images/<label>_icon.png` (`[dealer] icon`). The cars' names end in "(GT4)" (`[car] tag`), not "(mod)".
+Until 2026-12-27 a Python tool made them with GT4 Revisited's `gt4tool` (below, `make_gt4_cars.py`, `gt4tool`, `gt4-car` and
+`gt4-wheel` are what it used). The game's cars were checked against that tool's: all 475 models are the same files, and so are
+the specifications but for torque figures 1 N m apart (that tool read them in ft.lb).
 
 ## What comes from where
 

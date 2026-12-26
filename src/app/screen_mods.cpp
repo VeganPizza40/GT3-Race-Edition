@@ -248,7 +248,7 @@ public:
             return;
         }
         if (job_) return; // reading or unpacking: wait (leaving included)
-        const int n = int(app.vfs()->mods().size());
+        const int n = int(app.vfs()->player_mods().size());
         if (int v = m.vertical(); v && n) {
             sel_ = std::clamp(sel_ + v, 0, n - 1);
             follow_sel_ = true;
@@ -267,7 +267,7 @@ public:
         layout(ui);
         const UiRect& S = ui.safe();
         const bool touch = ui.touch();
-        const auto& mods = app.vfs()->mods();
+        const auto& mods = app.vfs()->player_mods();
         sel_ = std::clamp(sel_, 0, std::max(0, int(mods.size()) - 1));
 
         // Top bar: back, title, actions.
@@ -373,7 +373,7 @@ private:
     }
 
     void toggle(App& app, int i) {
-        const ModInfo& mod = app.vfs()->mods()[size_t(i)];
+        const ModInfo mod = app.vfs()->player_mods()[size_t(i)];
         if (!mod.for_disc) {
             say(mod.name + " is made for other discs (" + discs_text(mod) + "): it stays off on this one.", true);
             return;
@@ -390,7 +390,7 @@ private:
     }
 
     void rescan(App& app) {
-        const auto& mods = app.vfs()->mods();
+        const auto& mods = app.vfs()->player_mods();
         const std::string keep = sel_ < int(mods.size()) ? mods[size_t(sel_)].id : std::string();
         app.rescan_mods();
         cars_loaded_ = false;
@@ -398,7 +398,7 @@ private:
     }
 
     void select(App& app, const std::string& id) {
-        const auto& mods = app.vfs()->mods();
+        const auto& mods = app.vfs()->player_mods();
         for (size_t i = 0; i < mods.size(); ++i)
             if (mods[i].id == id) sel_ = int(i), follow_sel_ = true;
         sel_ = std::clamp(sel_, 0, std::max(0, int(mods.size()) - 1)); // it was removed
@@ -511,7 +511,7 @@ private:
     }
 
     void ask_remove(App& app, int i) {
-        const ModInfo& mod = app.vfs()->mods()[size_t(i)];
+        const ModInfo mod = app.vfs()->player_mods()[size_t(i)];
         confirm_ = Confirm{};
         confirm_.kind = Confirm::Remove;
         confirm_.title = "Remove " + with_version(mod.name, mod.version) + "?";
@@ -541,7 +541,7 @@ private:
         }
         if (c.kind != Confirm::Remove || !yes) return;
         std::string name = c.mod_id, err;
-        for (const ModInfo& m : app.vfs()->mods())
+        for (const ModInfo& m : app.vfs()->player_mods())
             if (m.id == c.mod_id) name = m.name;
         if (!remove_mod_folder(app.mods_dir(), c.mod_id, &err)) {
             say("Could not remove " + name + ": " + err, true);

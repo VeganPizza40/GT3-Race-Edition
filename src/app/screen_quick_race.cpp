@@ -241,7 +241,17 @@ public:
 
     void update(App& app, double dt) override {
         frame_dt_ = float(dt);
-        if (!init_) init(app);
+        if (!init_) init(app), content_ = app.content_revision();
+        if (content_ != app.content_revision()) { // (the GT4 disc added on the course page: this page again, with its courses)
+            const std::string page = page_ == Page::TrackDay || day_pick_ ? "page=day"
+                                   : page_ == Page::TimeTrial || tt_pick_ ? "page=tt"
+                                   : champ_at_ >= 0 && (page_ == Page::Champ || page_ == Page::ChampRound || champ_edit_ || champ_pick_)
+                                       ? "champ=" + champ_section()
+                                   : saved_name_.empty() ? "page=custom" : "race=" + saved_name_;
+            app.pop();
+            app.push(make_quick_race_screen(page));
+            return;
+        }
         if (in_race_) { // back from the race
             in_race_ = false;
             app.input().set_seats(std::nullopt); // (two players: the settings' controllers again)
@@ -329,7 +339,7 @@ public:
     }
     void render_page(App& app, Ui& ui) {
         // A screen pushed from another's update renders before its own first update.
-        if (!init_) init(app);
+        if (!init_) init(app), content_ = app.content_revision();
         ui.clear();
         hits_.clear();
         if (!error_.empty()) {
@@ -2368,6 +2378,7 @@ private:
     std::vector<ChampEntry> champs_;
     int champ_at_ = -1; // the championship on its page (champs_), -1 none
     int champ_sel_ = 0, champ_round_ = 0, champ_round_sel_ = 0;
+    int content_ = 0; // App::content_revision when the lists were read
     bool champ_edit_ = false;      // the custom race page edits the series' settings
     bool champ_pick_ = false;      // the course picker chooses a round's course
     std::string champ_running_;    // the championship whose round is racing

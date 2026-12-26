@@ -1580,7 +1580,7 @@ void CoursePicker::open(const std::vector<PickerCourse>& courses, int selected,
     sel_ = std::clamp(selected, 0, std::max(0, int(courses.size()) - 1));
     prev_ = -1;
     tracks_.clear();
-    level_ = 1, tab_ = 0, track_ = 0, focus_ = sel_;
+    level_ = 1, tab_ = 0, track_ = 0, focus_ = sel_, offer_lit_ = false;
     if (sport_ && !courses.empty()) {
         std::vector<std::string> labels, names;
         for (const PickerCourse& c : courses) labels.push_back(c.label), names.push_back(c.name);
@@ -1670,8 +1670,19 @@ CoursePicker::Result CoursePicker::activate(App& app) {
     return Result::Chosen;
 }
 
+bool CoursePicker::offers_gt4(App& app) const {
+#if defined(SDL_PLATFORM_IOS)
+    return false; // (App::show_gt4_dialog: not there yet)
+#else
+    return grouped() && level_ == 0 && app.gt4_disc().empty();
+#endif
+}
+
 void CoursePicker::set_tab(App& app, int tab) {
-    if (!grouped() || level_ != 0 || tab == tab_) return;
+    if (!grouped() || level_ != 0) return;
+    if (offer_lit_ && tab == tab_) return offer_lit_ = false, picker_sound(app, "cursor");
+    if (tab == tab_) return;
+    offer_lit_ = false;
     bool any = false;
     for (const game::CourseTrack& tr : tracks_) any = any || int(tr.game) == tab;
     if (!any) return picker_sound(app, "disable");
@@ -1795,8 +1806,17 @@ CoursePicker::Result CoursePicker::update_input(App& app) {
             } else if (h->id == kStripArrow) {
                 move(app, focus_ + h->arg);
             } else if (h->id == kTab) {
-                set_tab(app, h->arg);
+                if (h->arg == 1 && offers_gt4(app)) offer_lit_ = true, picker_sound(app, "ok"), app.show_gt4_dialog();
+                else set_tab(app, h->arg);
             }
+        }
+        if (offer_lit_ && !offers_gt4(app)) offer_lit_ = false;
+        if (offer_lit_) { // on the GT4 tab's offer
+            if (m.pressed(PadButton::Cross)) picker_sound(app, "ok"), app.show_gt4_dialog();
+            else if (m.horizontal() || m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle) || m.pressed(PadButton::L2) ||
+                     m.pressed(PadButton::R2))
+                offer_lit_ = false, picker_sound(app, "cursor");
+            return Result::None;
         }
         int hz = m.horizontal();
         if (m.pressed(PadButton::L1)) hz = -10;
@@ -1804,6 +1824,7 @@ CoursePicker::Result CoursePicker::update_input(App& app) {
         if (hz && gn) move(app, focus_ + hz);
         if (level_ == 0 && (m.pressed(PadButton::L2) || m.pressed(PadButton::R2))) { // the next game that has tracks
             const int d = m.pressed(PadButton::R2) ? 1 : -1;
+            if (tab_ == 0 && d > 0 && offers_gt4(app)) return offer_lit_ = true, picker_sound(app, "cursor"), Result::None;
             for (int k = 1; k < game::kCourseGames; ++k) {
                 const int g = (tab_ + d * k + game::kCourseGames) % game::kCourseGames;
                 bool any = false;
@@ -2483,12 +2504,32 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
     std::array<int, game::kCourseGames> count{};
     for (const game::CourseTrack& tr : tracks_) ++count[size_t(tr.game)];
     for (int k : count) games += k > 0;
+    const gt4::Prebuild* adding = count[1] ? nullptr : app.gt4_adding(); // (the disc added, its courses not made yet)
+    const bool offer = (offers_gt4(app) || adding) && !count[1];
+    games += offer;
     if (tracks && games > 1) {
         float x = 44;
         const float y = 700, h = 92;
         for (int g = 0; g < game::kCourseGames; ++g) {
+            if (g == 1 && offer) { // no GT4 disc: the tab offers to add one
+                const float X = v.x(x), Y = v.y(y), W = v.s(400), H = v.s(h);
+                if (offer_lit_) focus_bar(r, v, X, Y, W, H);
+                else ui.fill(X, Y, W, H, Color{20, 18, 22, 184});
+                Style gs;
+                gs.em = v.s(36), gs.color = offer_lit_ ? white : kDim;
+                label(ui, v.x(x + 26), v.y(y + 58), "GT4", gs);
+                ui.text_face(FontFace::Wide, v.s(12), v.x(x + 130), v.y(y + 40), 
+                             adding ? "BEING ADDED: " + std::to_string(adding->done()) + " OF " + std::to_string(adding->total()) : "+ ADD YOUR GT4 DISC",
+                             offer_lit_ ? white : kAmber);
+                ui.text_face(FontFace::Body, v.s(17), v.x(x + 130), v.y(y + 66), 
+                             adding ? "They join on the home menu" : std::to_string(gt4::course_list().size()) + " more courses",
+                             offer_lit_ ? white : kDim);
+                if (!adding) hits_.add({X, Y, W, H}, kTab, g);
+                x += 404;
+                continue;
+            }
             if (!count[size_t(g)]) continue;
-            const bool on = g == tab_;
+            const bool on = g == tab_ && !offer_lit_;
             const float lw = g == 0 ? 126 : g == 1 ? 170 : 0, lh = g == 0 ? 78 : 46;
             const std::string num = std::to_string(count[size_t(g)]) + (count[size_t(g)] == 1 ? " TRACK" : " TRACKS");
             const float nw = ui_font::width(FontFace::Wide, v.s(10), num) / v.k;
@@ -2517,7 +2558,7 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
         }
     }
     if (tracks)
-        sport_prompts(ui, v, sy, games > 1 ? "{Cross} Choose    {Triangle} Back    {Left/Right} Track    {L2}/{R2} Game"
+        sport_prompts(ui, v, sy, offer_lit_ ? "{Cross} Add your GT4 disc    {Triangle} Back" : games > 1 ? "{Cross} Choose    {Triangle} Back    {Left/Right} Track    {L2}/{R2} Game"
                                            : "{Cross} Choose    {Triangle} Back    {Left/Right} Track",
                       "{L1} {R1} \xc3\x97" "10");
     else if (layouts)

@@ -13,6 +13,8 @@
 // Everything is laid out in a 1920x1080 design space scaled into the window. The scene behind (step 2 of
 // Phase 6: course scenes recorded on the player's machine, or live) is a dark red gradient for now.
 
+#include "gt4/gt4_cars.h"
+#include "gt4/gt4_courses.h"
 #include "app/app.h"
 #include "app/home_scene.h"
 #include "app/online_pickers.h"
@@ -252,6 +254,7 @@ public:
         if (intro_) return leave_intro(app);
         const int h = hit(pe.x, pe.y);
         if (h < 0) return;
+        if (ask_) return ask_choose(app, h - kAskHit);
         tap(app, h);
         if (app.pushing()) scene_.release(app); // (another screen opened: the live scene goes)
     }
@@ -275,6 +278,12 @@ public:
                       aspect_);
         const float dt = std::min(float(dt_d), 1.0f / 20);
         const u64 now = SDL_GetTicks();
+        if (loaded_ && content_ != app.content_revision()) { // (the GT4 disc's courses and cars came or went)
+            db_ok_ = app.vfs() && db_.load(*app.vfs());
+            read_data(app);
+            place_cursor(false);
+        }
+        content_ = app.content_revision();
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         if (edit_in_ >= 0 && !intro_ && edit_in_-- == 0) return activate(app, true);
         last_tick_ = now;
@@ -282,6 +291,7 @@ public:
         music(app, dt);
 
         const MenuInput& m = app.menu();
+        if (ask_) return update_ask(app, m);
         // On the menu itself only (no panel open): Triangle (Esc, Backspace) closes the game, as the power button does;
         // Select (Tab) goes back to the start screen.
         if (!open_ && m.pressed(PadButton::Triangle)) return app.quit();
@@ -355,7 +365,9 @@ public:
         draw_top(ui);
         if (open < 0.99f) draw_tiles(ui, 1 - open);
         if (open > 0.01f) draw_panel(ui, open);
-        draw_prompts(ui);
+        draw_adding(app, ui);
+        if (ask_) draw_ask(app, ui);
+        else draw_prompts(ui);
 
         // The slash wipe when a panel opens.
         if (slash_ < 0.5f) wipe(r, intro::ease_in_out(slash_ / 0.5f));
@@ -363,6 +375,87 @@ public:
     }
 
 private:
+    // --- the GT4 disc ---
+    // Once, the first time the menu opens without a GT4 disc: whether the player has one to add (from the mockup
+    // approved 2026-12-26). [gt4] asked = on once answered; Settings has it from then on.
+    static constexpr int kAskHit = 300;
+    bool ask_ = false;
+    int ask_sel_ = 0;
+    int content_ = 0; // App::content_revision as last read
+    void ask_choose(App& app, int which) {
+        if (which < 0 || which > 1) return;
+        ask_sel_ = which;
+        sound(app, which == 0 ? "ok" : "cancel");
+        if (which == 0) return app.show_gt4_dialog(); // (open until a disc is chosen)
+        end_ask(app);
+    }
+    void end_ask(App& app) {
+        ask_ = false;
+        app.config().set("gt4", "asked", "on");
+        app.save_config();
+    }
+    void update_ask(App& app, const MenuInput& m) {
+        if (!app.gt4_disc().empty()) return end_ask(app); // (added)
+        if (const int hz = m.horizontal(); hz && ask_sel_ != (hz > 0)) ask_sel_ = hz > 0, sound(app, "cursor");
+        if (m.pressed(PadButton::Cross)) return ask_choose(app, ask_sel_);
+        if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) ask_choose(app, 1);
+    }
+    void draw_ask(App& app, Ui& ui) {
+        SDL_Renderer* r = ui.renderer();
+        const View& v = view_;
+        ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 166});
+        hits_.clear(); // (nothing behind it)
+        const float x = 480 + ex_ / 2, y = 300 + ey_ / 2, w = 960, h = 462;
+        ui.fill(v.x(x), v.y(y), v.s(w), v.s(h), Color{14, 11, 12, 242});
+        ui.fill(v.x(x), v.y(y), v.s(w), v.s(4), kRed);
+        ui.text_face(FontFace::Wide, v.s(14), v.x(x + 40), v.y(y + 48), "OPTIONAL", kRedHi);
+        Style t;
+        t.em = v.s(54), t.color = kCream;
+        label(ui, v.x(x + 40), v.y(y + 104), "GOT GRAN TURISMO 4 TOO?", t);
+        const std::string bad = app.gt4_error().substr(0, app.gt4_error().find(". ")); // (its first sentence)
+        std::string line = bad.empty() ? "Add a disc image made from your own copy and its tracks and cars join the game." : bad + ".";
+        Style b = plain(FontFace::Body, v.s(23), bad.empty() ? Color{214, 210, 206} : kAmber);
+        b.scale = std::min(1.0f, v.s(w - 80) / std::max(1.0f, text_w(b, line)));
+        label(ui, v.x(x + 40), v.y(y + 156), line, b);
+        const std::pair<size_t, const char*> counts[] = {{gt4::course_list().size(), "MORE COURSES"}, {gt4::car_count(), "MORE CARS"}};
+        for (int i = 0; i < 2; ++i) {
+            const float sx = x + 40 + float(i) * 220;
+            Style n;
+            n.em = v.s(46), n.color = kAmber;
+            label(ui, v.x(sx), v.y(y + 240), std::to_string(counts[i].first), n);
+            ui.text_face(FontFace::Wide, v.s(12), v.x(sx), v.y(y + 266), counts[i].second, kDim);
+        }
+        ui.text_face(FontFace::Body, v.s(20), v.x(x + 470), v.y(y + 226), "Everything else works without it. You can", kDim);
+        ui.text_face(FontFace::Body, v.s(20), v.x(x + 470), v.y(y + 254), "add it any time in Settings \xe2\x80\xba Discs.", kDim);
+        auto button = [&](int which, float bx, float bw, const char* s) {
+            const bool on = ask_sel_ == which;
+            const float X = v.x(bx), Y = v.y(y + 318), W = v.s(bw), H = v.s(84);
+            poly(r, {{X + W * 0.04f, Y + H * 0.08f}, {X + W, Y}, {X + W * 0.96f, Y + H}, {X, Y + H}}, on ? kRed : Color{42, 37, 38});
+            Style st;
+            st.em = v.s(on ? 38 : 34), st.color = on ? Color{255, 255, 255} : Color{214, 210, 206};
+            label(ui, X + (W - text_w(st, s)) / 2, Y + H / 2 + v.s(13), s, st);
+            add_hit(bx, y + 318, bw, 84, kAskHit + which);
+        };
+        button(0, x + 40, 520, "ADD GT4 DISC");
+        button(1, x + 580, 340, "NOT NOW");
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + ey_), "{Cross} Select    {Left/Right} Choose    {Triangle} Not now", Color{214, 210, 206});
+    }
+    // The GT4 disc's courses and cars being made, at the top right.
+    void draw_adding(App& app, Ui& ui) {
+        const gt4::Prebuild* p = app.gt4_adding();
+        if (!p || !p->total()) return;
+        const View& v = view_;
+        const float x = 1420 + ex_, y = open_ ? 890 + ey_ : 178, w = 456; // (a panel open: under its card)
+        ui.fill(v.x(x), v.y(y), v.s(w), v.s(118), Color{18, 14, 15, 219});
+        Style t;
+        t.em = v.s(28), t.color = kCream;
+        label(ui, v.x(x + 24), v.y(y + 42), "Adding Gran Turismo 4", t);
+        ui.text_face(FontFace::Body, v.s(18), v.x(x + 24), v.y(y + 70),
+                     std::to_string(p->done()) + " of " + std::to_string(p->total()) + ". You can keep playing.", kDim);
+        ui.fill(v.x(x + 24), v.y(y + 88), v.s(w - 48), v.s(8), Color{58, 51, 52});
+        ui.fill(v.x(x + 24), v.y(y + 88), v.s((w - 48) * float(p->done()) / float(p->total())), v.s(8), kRed);
+    }
+
     // --- state ---
     bool loaded_ = false;
     u64 last_tick_ = 0;
@@ -817,6 +910,9 @@ private:
             load_art(app);
             db_ok_ = app.vfs() && db_.load(*app.vfs());
             build_grids(app);
+#if !defined(SDL_PLATFORM_IOS) // (no picker for it there yet)
+            ask_ = app.vfs() && app.gt4_disc().empty() && !app.config().get("gt4", "asked");
+#endif
         }
         read_data(app);
         music_tried_ = false;
@@ -1014,7 +1110,7 @@ private:
             {I::kScreen, "Display", "Resolution, frame rate and detail.", [](App& a) { a.push(make_settings_screen(1)); }},
             {I::kSound, "Sound", "Volumes and music.", [](App& a) { a.push(make_settings_screen(2)); }},
             {I::kRace, "Game", "Units, language, saving.", [](App& a) { a.push(make_settings_screen(0)); }},
-            {I::kDisc, "Discs", "Your GT3 disc and disc library.", [](App& a) { a.push(make_settings_screen(kSettingsTabDisc)); }},
+            {I::kDisc, "Discs", "Your GT3 disc, disc library and GT4 disc.", [](App& a) { a.push(make_settings_screen(kSettingsTabDisc)); }},
         };
         if (developer_options(app))
             settings_.push_back({I::kDev, "Developer options", "Viewers, test screens and tools.", [](App& a) { a.push(make_developer_screen()); }, true});

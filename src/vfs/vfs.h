@@ -41,6 +41,7 @@ struct ModInfo {
     bool active() const { return enabled && for_disc; }
     size_t texture_count() const { return textures.size() + pcsx2_pictures.size(); }
     std::string root; // absolute path to the mod directory
+    bool made = false; // the game's own (Vfs::set_made_mod): always on, not in the player's lists
     std::vector<std::string> files; // VOL-relative paths provided
     std::vector<std::string> cars;  // host paths of cars/*.ini (game/data/mod_cars.h)
     std::vector<std::string> makers; // host paths of makers/*.ini
@@ -76,6 +77,10 @@ public:
     // this disc, else [mods] (the choices before discs had their own).
     void scan_mods(const std::string& mods_dir, const IniDocument* config);
     const std::vector<ModInfo>& mods() const { return mods_; }
+    std::vector<ModInfo> player_mods() const; // those of the mods folder (not one the game made)
+    // A mod folder the game makes itself, outside the mods folder (the GT4 cars, gt4/gt4_cars.h): scanned with the
+    // others from the next scan_mods on, in place of a mod of the same id there. An empty root takes it out.
+    void set_made_mod(std::string id, std::string root) { made_id_ = std::move(id), made_root_ = std::move(root); }
     void set_mod_enabled(const std::string& id, bool enabled);
 
     bool exists(const std::string& path) const;
@@ -161,6 +166,7 @@ private:
     };
     std::map<std::string, ModRim> rims_;
     Generated generated_;
+    std::string made_id_, made_root_;
     std::string generated_host(const std::string& p) const; // "" when not generated or it cannot be made
 };
 

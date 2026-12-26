@@ -8,6 +8,7 @@
 #include "formats/png_writer.h"
 #include "formats/tex1.h"
 #include "gt4/course_import.h"
+#include "gt4/gt4_cars.h"
 #include "gt4r/disc/disc.h"
 #include "gt4r/menu/image_pack.h"
 #include "vfs/vfs.h"
@@ -178,15 +179,30 @@ DiscCheck check_disc(const std::string& path) {
     return c;
 }
 
-std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir) {
-    const CourseEntry* e = entry(label);
-    if (!e) return "";
-    const std::string out = cache_dir + "/files/" + label, key_path = out + ".key";
+namespace {
+
+// What a cached course file was made by and from.
+std::string course_key(const std::string& label, const std::string& disc_path, const std::string& cache_dir, std::string* edits_out = nullptr) {
     char want[64];
     std::snprintf(want, sizeof want, "converter %d\n", kConverterVersion);
     // (a line editor's changes: tools' Hong Kong line page; their text is part of the key, so a change makes it again)
     const std::string edits = text_of(read_host_file(cache_dir + "/line_edits/" + label + ".json"));
-    const std::string key = want + std::string("disc ") + disc_path + "\n" + (edits.empty() ? "" : "edits " + edits + "\n");
+    if (edits_out) *edits_out = edits;
+    return want + std::string("disc ") + disc_path + "\n" + (edits.empty() ? "" : "edits " + edits + "\n");
+}
+bool course_made(const std::string& label, const std::string& disc_path, const std::string& cache_dir) {
+    const std::string out = cache_dir + "/files/" + label;
+    return host_path_exists(out) && text_of(read_host_file(out + ".key")) == course_key(label, disc_path, cache_dir);
+}
+
+} // namespace
+
+std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir) {
+    const CourseEntry* e = entry(label);
+    if (!e) return "";
+    const std::string out = cache_dir + "/files/" + label, key_path = out + ".key";
+    std::string edits;
+    const std::string key = course_key(label, disc_path, cache_dir, &edits);
     std::lock_guard lock(g_mutex);
     if (host_path_exists(out) && text_of(read_host_file(key_path)) == key) return out;
     try {
@@ -299,13 +315,35 @@ bool course_movie(const std::string& label, const std::string& disc_path,
     return true;
 }
 
-Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir) {
+Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir) : total_(course_list().size() + car_count()) {
     if (!vfs || disc_path.empty() || !host_path_exists(disc_path)) return;
     thread_ = std::thread([this, vfs = std::move(vfs), disc_path = std::move(disc_path), cache_dir = std::move(cache_dir)] {
+        const bool cars = !cars_made(cache_dir, disc_path);
+        busy_ = cars || std::any_of(course_list().begin(), course_list().end(), [&](const CourseEntry& e) {
+            return !course_made(e.label, disc_path, cache_dir);
+        });
+        bool made = false;
         for (const CourseEntry& e : course_list()) {
             if (stop_) return;
-            course_file(*vfs, e.label, disc_path, cache_dir);
+            if (!course_made(e.label, disc_path, cache_dir)) made |= !course_file(*vfs, e.label, disc_path, cache_dir).empty();
+            ++done_;
         }
+        if (made) ready_ = true;
+        if (cars && !stop_) {
+            try {
+                const size_t before = done_;
+                if (make_cars(disc_path, cars_building(cache_dir), {}, [&](size_t done, size_t, const std::string&, const std::string&) {
+                        done_ = before + done;
+                        return !stop_.load();
+                    })) {
+                    LOG_INFO("GT4 cars: made from the GT4 disc");
+                    ready_ = true;
+                }
+            } catch (const std::exception& ex) {
+                LOG_ERROR("GT4 cars: %s", ex.what());
+            }
+        }
+        busy_ = false;
     });
 }
 
@@ -314,7 +352,7 @@ Prebuild::~Prebuild() {
     if (thread_.joinable()) thread_.join();
 }
 
-void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir) {
+void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir, bool made_only) {
     Vfs::Generated g;
     g.mod_id = "gt4";
     if (!disc_path.empty()) {
@@ -328,6 +366,7 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
                 continue;
             // a course made before is raced even while the disc is away
             if (!host_path_exists(disc_path) && !host_path_exists(cache_dir + "/files/" + e.label)) continue;
+            if (made_only && host_path_exists(disc_path) && !course_made(e.label, disc_path, cache_dir)) continue;
             g.courses.push_back(ini);
             const std::string label = e.label;
             g.files["courses/US/" + label] = [&vfs, label, disc_path, cache_dir] { return course_file(vfs, label, disc_path, cache_dir); };

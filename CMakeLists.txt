@@ -52,6 +52,16 @@ add_custom_command(OUTPUT ${GT3R_RACE_CLASSES_SRC}
   COMMENT "Embedding the car classes"
   VERBATIM)
 target_sources(gt3r_engine PRIVATE ${GT3R_RACE_CLASSES_SRC})
+# The GT4 cars the game makes from the player's GT4 disc (src/gt4/gt4_cars.ini; gt4/gt4_cars.h).
+set(GT3R_GT4_CARS_SRC ${CMAKE_BINARY_DIR}/generated/gt4_cars_data.cpp)
+add_custom_command(OUTPUT ${GT3R_GT4_CARS_SRC}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${GT3R_GT4_CARS_SRC} -DNAMESPACE=gt3r::gt4_cars_data
+          -DNAMES=kCars -DFILES=${CMAKE_SOURCE_DIR}/src/gt4/gt4_cars.ini
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/gt4/gt4_cars.ini ${CMAKE_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  COMMENT "Embedding the GT4 car list"
+  VERBATIM)
+target_sources(gt3r_engine PRIVATE ${GT3R_GT4_CARS_SRC})
 target_include_directories(gt3r_engine PUBLIC src)
 target_link_libraries(gt3r_engine PUBLIC SDL3::SDL3 ZLIB::ZLIB chdr-static)
 if(GT3R_LIBTOOL_QUIET)

@@ -36,6 +36,7 @@
 #include "race/exact_setup.h"
 #include "race/replay_library.h"
 #include "render/video_settings.h"
+#include "gt4/gt4_cars.h"
 #include "gt4/gt4_courses.h"
 
 #include <algorithm>
@@ -493,9 +494,23 @@ void App::set_gt4_disc(const std::string& path) {
     save_config();
     if (!vfs_) return;
     gt4_prebuild_.reset();
-    gt4::attach(*vfs_, path, data_dir_ + "gt4");
+    race::forget_course_ahead(); // (its thread reads through the Vfs)
+    gt4::attach(*vfs_, path, data_dir_ + "gt4", true);
+    vfs_->set_made_mod(gt4::kCarsModId, path.empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
     rescan_mods(); // the course lists are made again with the mods
+    ++content_revision_;
     gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, path, data_dir_ + "gt4");
+}
+
+// The GT4 courses and cars made in the background join the game on the home menu: no race or list is open there.
+void App::poll_gt4() {
+    if (!vfs_ || !gt4_prebuild_ || !gt4_prebuild_->ready() || screens_.size() != 1 || !screens_.back()->update_prompts()) return;
+    gt4_prebuild_->take();
+    race::forget_course_ahead(); // (its thread reads through the Vfs; the Prebuild's only the GT3 disc under it)
+    gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true);
+    vfs_->set_made_mod(gt4::kCarsModId, gt4::cars_folder(data_dir_ + "gt4"));
+    rescan_mods();
+    ++content_revision_;
 }
 
 void App::set_mod_enabled(const std::string& id, bool enabled) {
@@ -534,8 +549,9 @@ std::string App::open_disc(const std::string& path) {
         disc_ = std::move(disc);
         // (the Vfs keeps its disc: readers hold the Vfs, which reads the disc's volume)
         vfs_ = std::shared_ptr<Vfs>(new Vfs(&disc_->volume()), [disc = disc_](Vfs* v) { delete v; });
+        vfs_->set_made_mod(gt4::kCarsModId, gt4_disc().empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
         vfs_->scan_mods(mods_dir(), &config_);
-        gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4");
+        gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true);
         gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
         race::prepare_program_data(*vfs_); // on a thread, while the menus open
         texture_pack::set_pack(vfs_->textures());
@@ -910,6 +926,7 @@ void App::show_open_dialog() {
 
 void App::show_gt4_dialog() {
     if (windowless_) {
+        if (const char* pick = SDL_getenv("GT3R_GT4_PICK")) return set_gt4_dialog_result(pick); // (tests: the file chosen)
         LOG_INFO("Windowless run: no file dialog");
         return;
     }
@@ -1027,6 +1044,7 @@ SDL_AppResult App::iterate() {
     updates().poll(*this);
     music_.poll();
     apply_screen_changes();
+    poll_gt4();
     Screen* top = screens_.empty() ? nullptr : screens_.back().get();
     discord_status().frame(*this, top && top->update_prompts());
     updates().frame(*this, top && top->update_prompts());

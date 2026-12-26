@@ -40,14 +40,16 @@ struct DiscCheck {
 DiscCheck check_disc(const std::string& path);
 
 // Puts the GT4 courses into `vfs` (its disc GT3's), from the GT4 disc at `disc_path`, cache in `cache_dir`
-// (<data dir>/gt4). An empty path takes them out. Cheap: no disc is read until a course file is.
-void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir);
+// (<data dir>/gt4). An empty path takes them out. Cheap: no disc is read until a course file is. `made_only`: only the
+// courses whose files are made (the game's: its lists read every course file, and would wait for each to be made; a
+// Prebuild makes the others, and attaching again brings them in).
+void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir, bool made_only = false);
 
 // The course file of `label` (a course_list() label) for `vfs`'s GT3 disc: the cached one when it was made by this
 // converter from this disc, else made now and cached. "" when it cannot be (logged). For attach's files and tests.
 std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir);
 
-// Makes the listed courses that are not cached yet on a thread of its own, one after another, so that the menus need
+// Makes the listed courses, then the cars (gt4_cars.h), that are not cached yet on a thread of its own, one after another, so that the menus need
 // not wait for them (a course asked for meanwhile waits only for the one being made; course_file's lock). Destroying
 // it stops after the course being made. It keeps `vfs` alive meanwhile; the disc's reads are locked (File::read_at).
 class Prebuild {
@@ -57,8 +59,19 @@ public:
     Prebuild(const Prebuild&) = delete;
     Prebuild& operator=(const Prebuild&) = delete;
 
+    // While there is something to make: how many courses and cars are done, of how many.
+    bool busy() const { return busy_; }
+    size_t done() const { return done_; }
+    size_t total() const { return total_; }
+    // Courses (after the last of them) or cars (after them) were made that the game has not taken in yet: attach again,
+    // and take in cars_folder(cache_dir).
+    bool ready() const { return ready_; }
+    void take() { ready_ = false; }
+
 private:
-    std::atomic<bool> stop_{false};
+    std::atomic<bool> stop_{false}, busy_{false}, ready_{false};
+    std::atomic<size_t> done_{0};
+    size_t total_ = 0;
     std::thread thread_;
 };
 

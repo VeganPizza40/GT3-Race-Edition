@@ -6,6 +6,7 @@
 // the key list.
 
 #include "app/app.h"
+#include "gt4/gt4_cars.h"
 #include "gt4/gt4_courses.h"
 #include "base/edition.h"
 #include "app/gles_probe.h"
@@ -2516,8 +2517,8 @@ private:
         const std::string path = app.gt4_disc();
         if (path.empty()) {
             action("Add your GT4 disc...",
-                   "With your Gran Turismo 4 disc as well, its courses race here: each is made from your disc the first "
-                   "time you race it, then kept. Pick a .iso or .chd made from your own disc.",
+                   "Optional. With your Gran Turismo 4 disc as well, its courses and cars join the game: made from your disc "
+                   "in the background, once, then kept. Pick a .iso or .chd made from your own disc.",
                    "", [a] { a->show_gt4_dialog(); });
         } else {
             const bool there = host_path_exists(path);
@@ -2536,7 +2537,11 @@ private:
             info("GT4 courses", std::to_string(n) + " courses" + (made < n ? " (" + std::to_string(made) + " made)" : ""),
                  names + ". In the course lists with the GT3 courses. " +
                      std::string(made == n ? "All made and kept in the game's data folder (gt4)."
-                                           : "Each is made from your disc while the game starts (a second or so), then kept."));
+                                           : "Each is made from your disc in the background, then kept."));
+            const bool cars = host_path_exists(app.data_dir() + "gt4/cars/mod.ini");
+            info("GT4 cars", std::to_string(gt4::car_count()) + " cars" + (cars ? "" : " (being made)"),
+                 "In the car lists with the GT3 cars, marked GT4. Made from your disc after the courses, then kept; they join "
+                 "the lists on the home menu.");
         }
         if (!app.gt4_error().empty()) info("Last GT4 error", app.gt4_error());
     }

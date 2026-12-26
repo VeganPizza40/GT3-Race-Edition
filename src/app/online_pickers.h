@@ -341,6 +341,9 @@ private:
     void move(App& app, int to);    // the strip's focus
     Result activate(App& app);      // Cross on the focus
     void set_tab(App& app, int tab);
+    // The GT4 tab while there is no GT4 disc: it offers to add one (lit: Cross opens the file dialog).
+    bool offers_gt4(App& app) const;
+    bool offer_lit_ = false;
     std::vector<game::CourseTrack> tracks_;
     int level_ = 1, tab_ = 0, track_ = 0, focus_ = 0;
     void render_sport(App& app, Ui& ui, PickerArt& art);

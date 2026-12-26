@@ -306,9 +306,14 @@ StartEntry::relaunch, race record version 15, online protocol 9; `GT3R_RELAUNCH=
 
 ## Without a GT4 disc
 
-GT4 content is optional: with no disc (and no `gt4_cars` mod) its courses, cars, and the classes and themes only they fill are
+GT4 content is optional: with no disc its courses, cars, and the classes and themes only they fill are
 left out of every list. A saved race, championship or Track Day that names something missing opens with others standing in, and
 what was saved is kept: only what the player changes is written (`keep_missing`, `write_custom` in `screen_quick_race.cpp`).
 A championship round on a missing course does not start and says why; so does a replay whose car is missing. The menus call them
 by `game::missing_course_name` / `missing_car_name`. Checked 2026-12-23 with an empty data folder: a race in every class and
 theme that has GT3 cars, a disc moved away, a GT3 disc given as the GT4 one, and a disc added to an empty folder.
+
+Players are offered to add one: once on the first home menu (`[gt4] asked`), on the course picker's GT4 tab, and in Settings.
+The courses and cars are then made in the background, the home menu showing how many are done. A course is listed only once its
+file is made (`gt4::attach`'s `made_only`: the lists read every course file, and waited for each to be made: the menu stood still
+for a minute), so after a converter change the courses are back in the lists when they are made again.

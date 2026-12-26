@@ -78,12 +78,16 @@ bool mod_for_disc(const std::vector<std::string>& discs, std::string_view key, s
 void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
     mods_.clear();
     const std::string key = disc_key(), section = mods_section(), serial = base_ ? base_->serial() : std::string();
-    for (const std::string& id : list_host_dir(mods_dir)) {
-        std::string root = mods_dir + "/" + id;
+    std::vector<std::pair<std::string, std::string>> found; // id, folder
+    for (const std::string& id : list_host_dir(mods_dir))
+        if (made_root_.empty() || id != made_id_) found.emplace_back(id, mods_dir + "/" + id);
+    if (!made_root_.empty()) found.emplace_back(made_id_, made_root_);
+    for (const auto& [id, root] : found) {
         if (!host_is_directory(root)) continue;
         ModInfo mod;
         mod.id = id;
         mod.root = root;
+        mod.made = !made_root_.empty() && id == made_id_;
         mod.name = mod.id;
         mod.pcsx2_folder = root + "/replacements";
         if (auto ini = IniDocument::load(root + "/mod.ini")) {
@@ -106,7 +110,7 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
                 if (!trim(d).empty()) mod.discs.emplace_back(trim(d));
         }
         mod.for_disc = mod_for_disc(mod.discs, key, serial);
-        if (config) {
+        if (config && !mod.made) {
             std::optional<std::string> on = config->get(section, mod.id);
             if (!on) on = config->get("mods", mod.id);
             if (on) mod.enabled = to_lower(*on) != "off" && *on != "0";
@@ -143,6 +147,13 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
         return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
     });
     rebuild_index();
+}
+
+std::vector<ModInfo> Vfs::player_mods() const {
+    std::vector<ModInfo> out;
+    for (const ModInfo& m : mods_)
+        if (!m.made) out.push_back(m);
+    return out;
 }
 
 void Vfs::set_mod_enabled(const std::string& id, bool enabled) {

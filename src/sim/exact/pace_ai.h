@@ -66,6 +66,9 @@ struct PaceProfile {
     // Over the plan onto a long straight (pace_drive): 0 never, 1 in practice too (its trials found it quicker), 2 in the race
     // only, untried (before pace_rev 1).
     u8 wide_exit = 2;
+    // 1, 2: sharper steering (pace_drive): twice the answer to the turning rate's error, and the bend seen 0.3 or 0.6 as far ahead,
+    // so the car does not turn in early and cut inside its line. Formula tyres' cars practise with it too (pace_sharp).
+    u8 sharp = 0;
 };
 // The speeds from the model and scales: each point's cornering speed, then braking back from every point within the grip
 // left over (a friction ellipse), around the lap twice. top: the car's top speed.
@@ -133,6 +136,10 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
 // The model's first guess for a car, from its tyres, downforce and brakes as GT3's planner reads them (ai_corner_speed,
 // ai_braking), before practice corrects it.
 PaceModel pace_model_guess(const Car& c);
+
+// Whether a car's tyres may suit the sharper steering (PaceProfile::sharp): a formula car's, their grip at its most at a smaller
+// slip angle (0.175 rad) than the others' (0.209).
+bool pace_sharp(const Car& c);
 
 // Practice: after a lap, each point's scale up where the car had grip to spare, down before where it went over.
 // Returns the points that went over.

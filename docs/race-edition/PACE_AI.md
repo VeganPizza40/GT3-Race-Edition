@@ -48,6 +48,14 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   - *Trials.* One best lap may be luck: the quickest three plans and the best eased 1.5 % each drive two laps unchanged and
     the best pair wins. Last, the winner is tried running wide 10 % over the plan onto long straights; before, every car did
     that in races, untried (High Speed Ring: 58.7 s in practice, 61 s in the race).
+- **Rules 2** (2026-12-27, record as rules 1's; the rest of rules 1 unchanged): *sharper steering for formula tyres.* Those tyres
+    are at their best at a smaller slip angle (0.175 rad, the others 0.209), and the steering below turned such a car in early:
+    it ran 1 to 1.5 m inside its line through tight corners and struck the inside kerbs (Hong Kong's last chicanes: 68 -> 51 and
+    58 -> 37 km/h). A car on them practises three times: as before, and with twice the yaw feedback and the curvature seen 0.3 or
+    0.6 as far ahead (`PaceProfile::sharp`); the quickest plan is kept, the plain one within 0.2 %. Formula Gran Turismo alone,
+    76 layouts: -1.3 % mean, 69 quicker or level, worst +1.2 % (r_20r60r_gt4), Hong Kong 67.6 -> 64.5 s. The same steering made
+    GT500, Le Mans and GT300 cars 0.3-0.9 % slower, so they keep the plain one.
+    Not at Laguna Seca (`course_sharp`): Formula fields bunched up at 2.4 km more often.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

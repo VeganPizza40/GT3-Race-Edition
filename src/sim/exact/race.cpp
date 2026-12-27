@@ -396,6 +396,12 @@ bool course_keeps_off(u64 road_hash) {
     return road_hash != 0x3f5324fc43db016bull; // r_route5_dry
 }
 
+// Whether a car on formula tyres may practise with the sharper steering (PaceProfile::sharp): not at Laguna Seca, where a field
+// of them bunched up at 2.4 km more often and lapped slower for it.
+bool course_sharp(u64 road_hash) {
+    return road_hash != 0x0d4a5f8181d0c6c5ull; // laguna
+}
+
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
@@ -461,14 +467,16 @@ std::string practice_key(const RaceSetup& ps) {
     return std::string(reinterpret_cast<const char*>(b.data()), b.size());
 }
 
-std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, const PacePath& path, const Car& car,
-                                                std::atomic<int>* lap_now) {
+// `sharp`: with the sharper steering (PaceProfile::sharp); `result` (when set) the time of the plan's pair of trial laps.
+std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t i, const PacePath& path, const Car& car,
+                                                std::atomic<int>* lap_now, u8 sharp, double* result) {
     RaceSetup ps = practice_setup(s, i);
     auto sh = std::make_shared<PaceShared>();
     sh->path = path;
     auto prof = std::make_shared<PaceProfile>();
     prof->m = pace_model_guess(car);
     const F top = car.p.top_speed;
+    prof->sharp = sharp;
     pace_speeds(path, *prof, top);
     sh->cars = {prof};
     ps.pace = sh;
@@ -566,7 +574,22 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
         }
     }
     if (best_score < 1e29) *prof = best;
+    if (result) *result = trial_best;
     return prof;
+}
+
+// Since pace_rev 2 a car on formula tyres practises again with the sharper steering, both ways
+// (PaceProfile::sharp); the quickest plan is kept, the plain one unless another is 0.2 % quicker.
+std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, u64 road_hash, const PacePath& path, const Car& car,
+                                                std::atomic<int>* lap_now) {
+    if (s.entries[i].pace_rev < 2 || !pace_sharp(car) || !course_sharp(road_hash)) return pace_practice_one(s, i, path, car, lap_now, 0, nullptr);
+    double t[3] = {1e30, 1e30, 1e30};
+    std::shared_ptr<const PaceProfile> plan[3];
+    for (u8 k = 0; k < 3; ++k) plan[k] = pace_practice_one(s, i, path, car, lap_now, k, &t[k]);
+    if (std::getenv("GT3R_PACE_LOG"))
+        std::fprintf(stderr, "pace practice car %zu: two laps %.2f s, with the sharper steering %.2f and %.2f s\n", i, t[0], t[1], t[2]);
+    const size_t q = t[2] < t[1] ? 2 : 1;
+    return t[q] < t[0] * 0.998 ? plan[q] : plan[0];
 }
 
 } // namespace
@@ -656,7 +679,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
             for (size_t k; (k = next.fetch_add(1)) < todo.size();) {
                 running[k] = 1;
                 try {
-                    got[k] = pace_practice(s, todo[k], sh->path, cars_[todo[k]], &lap[k]);
+                    got[k] = pace_practice(s, todo[k], course_->road_hash, sh->path, cars_[todo[k]], &lap[k]);
                 } catch (...) {
                     std::lock_guard<std::mutex> lock(m);
                     if (!failed) failed = std::current_exception();

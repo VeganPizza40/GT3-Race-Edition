@@ -483,6 +483,10 @@ void pace_speeds(const PacePath& path, PaceProfile& prof, F top) {
         }
 }
 
+bool pace_sharp(const Car& c) {
+    return (tire_record(c.p, 0, 0).peak_slip + tire_record(c.p, 1, 0).peak_slip) * kHalf < F(0.19f);
+}
+
 PaceModel pace_model_guess(const Car& c) {
     const Driver& d = c.ai;
     const TireRecord& rf = tire_record(c.p, 0, 0);
@@ -919,7 +923,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F psi = ee::atan2(p0.tx * fy - p0.ty * fx, p0.tx * fx + p0.ty * fy);
 
     // Steering: the curvature ahead (over the next 0.2 s), less the offset and heading error seen from a look-ahead L.
-    const s32 ahead = 1 + ee::to_int(av * F(0.15f) * knob(3) / kStep);
+    const s32 ahead = 1 + ee::to_int(av * F(0.15f) * knob(3) * (prof.sharp == 1 ? F(0.3f) : prof.sharp == 2 ? F(0.6f) : kOne) / kStep);
     F kff = kZero;
     for (s32 k = 0; k <= ahead; ++k) kff = kff + path.p[path.wrap(s64(i0) + k)].kappa;
     kff = kff / ee::int_to_f(ahead + 1);
@@ -942,7 +946,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F yerr = rdes - c.yaw_rate;
     const F ilim = apeak * F(0.5f);
     st.alpha_i = clampf(st.alpha_i + yerr * c.dt * F(0.5f) * knob(6), -ilim, ilim);
-    F alpha = aff + st.alpha_i + yerr * d.yaw_gain * F(0.1f) * knob(0);
+    F alpha = aff + st.alpha_i + yerr * d.yaw_gain * F(0.1f) * knob(0) * (prof.sharp ? kTwo : kOne);
     static std::atomic<bool> once{false}; // (practices run on several threads)
     if (std::getenv("GT3R_PACE_LOG") && !once.exchange(true)) {
         std::fprintf(stderr, "pace: yaw gain %.3f peak slip %.3f lat %.2f k %.5f brake %.2f\n", d.yaw_gain.host(), apeak.host(),

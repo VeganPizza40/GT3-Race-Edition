@@ -119,7 +119,7 @@ Bytes car_picture(const std::vector<const scene::Model*>& parts) {
                 for (int k = 0; k < 4; ++k) c[k] = q[0] * t.p[0].c[k] + q[1] * t.p[1].c[k] + q[2] * t.p[2].c[k];
                 if (t.tex) texel(*t.tex, mix(&Point::u), mix(&Point::v), tx);
                 const float a = t.blend ? std::clamp(tx[3] * c[3], 0.0f, 1.0f) : 1.0f;
-                if ((t.prim->flags & scene::kAlphaTest) && tx[3] * c[3] <= std::max(t.prim->alpha_ref, 0.03f)) continue;
+                if ((t.prim->flags & scene::kAlphaTest) && tx[3] * c[3] <= (t.prim->alpha_ref >= 0 ? t.prim->alpha_ref : 0.03f)) continue;
                 const float light = mix(&Point::light), shine = mix(&Point::shine) * 255.0f;
                 for (int k = 0; k < 3; ++k) {
                     float& d = rgb[at * 3 + size_t(k)];

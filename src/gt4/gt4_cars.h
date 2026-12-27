@@ -14,7 +14,7 @@
 namespace gt3r::gt4 {
 
 // The converter's version: cars made by another are made again.
-constexpr int kCarsVersion = 1;
+constexpr int kCarsVersion = 2;
 // The id of the mod the cars are to the game's loaders.
 constexpr const char* kCarsModId = "gt4_cars";
 

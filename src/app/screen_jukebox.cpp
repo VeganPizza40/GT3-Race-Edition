@@ -161,7 +161,8 @@ private:
 
 std::unique_ptr<Screen> make_jukebox_screen() { return std::make_unique<JukeboxScreen>(); }
 
-GT3R_REGISTER_PLAYER_SCREEN(jukebox, "jukebox", "Music jukebox", "Play the soundtrack streamed from your disc.", 6,
+// (players get the page in Gran Turismo 3: Sport's look, screen_sport_extras.cpp)
+GT3R_REGISTER_SCREEN(jukebox, "jukebox_full", "Music jukebox (sequences, reverb)", "Play the soundtrack streamed from your disc.", 6,
                      [] { return make_jukebox_screen(); });
 
 } // namespace gt3r

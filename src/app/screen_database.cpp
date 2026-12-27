@@ -726,7 +726,8 @@ private:
 
 } // namespace
 
-GT3R_REGISTER_PLAYER_SCREEN(database, "database", "Car database",
+// (players get the page in Gran Turismo 3: Sport's look, screen_sport_extras.cpp)
+GT3R_REGISTER_SCREEN(database, "database_full", "Car database (GT Mode data, exports)",
                      "Browse the car catalogue: specs, torque curves, upgrades and the events each car may enter.", 10,
                      [] { return std::make_unique<DatabaseScreen>(); });
 

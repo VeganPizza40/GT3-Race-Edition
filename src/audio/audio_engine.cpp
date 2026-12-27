@@ -346,6 +346,7 @@ void SDLCALL AudioEngine::feed_voices(void* user, SDL_AudioStream* stream, int a
     if (frames == 0) frames = 1;
     std::vector<s16> buf(frames * 2);
     self->voices_.mix(buf.data(), frames);
+    if (self->sequencer_.active()) self->tap(buf.data(), frames, 2, u32(VoiceMixer::kRate));
     SDL_PutAudioStreamData(stream, buf.data(), int(buf.size() * sizeof(s16)));
 }
 
@@ -643,10 +644,46 @@ void SDLCALL AudioEngine::feed(void* user, SDL_AudioStream* stream, int addition
     try {
         size_t got = self->music_->read(buf.data(), frames);
         if (got == 0) self->music_finished_ = true;
-        else SDL_PutAudioStreamData(stream, buf.data(), int(got * ch * sizeof(s16)));
+        else {
+            self->tap(buf.data(), got, ch, self->music_->sample_rate());
+            SDL_PutAudioStreamData(stream, buf.data(), int(got * ch * sizeof(s16)));
+        }
     } catch (const std::exception& ex) {
         LOG_ERROR("Music stream error: %s", ex.what());
         self->music_finished_ = true;
+    }
+}
+
+void AudioEngine::tap(const s16* pcm, size_t frames, u32 channels, u32 rate) {
+    if (!channels) return;
+    std::lock_guard lock(tap_mutex_);
+    tap_rate_ = rate ? rate : 48000;
+    for (size_t i = frames > kTap ? frames - kTap : 0; i < frames; ++i) {
+        tap_[tap_at_] = (float(pcm[i * channels]) + float(pcm[i * channels + channels - 1])) / 65536.0f;
+        tap_at_ = (tap_at_ + 1) % kTap;
+    }
+}
+
+void AudioEngine::music_bands(float* out, int n) const {
+    float x[kTap];
+    float rate;
+    {
+        std::lock_guard lock(tap_mutex_);
+        for (size_t i = 0; i < kTap; ++i) x[i] = tap_[(tap_at_ + i) % kTap];
+        rate = float(tap_rate_);
+    }
+    for (size_t i = 0; i < kTap; ++i) x[i] *= 0.5f - 0.5f * std::cos(6.2831853f * float(i) / float(kTap)); // (Hann)
+    for (int b = 0; b < n; ++b) { // Goertzel, 50 Hz to 8 kHz in even steps of pitch
+        const float hz = 50.0f * std::pow(160.0f, (float(b) + 0.5f) / float(n)), w = 2 * std::cos(6.2831853f * hz / rate);
+        float s1 = 0, s2 = 0;
+        for (float v : x) {
+            const float s0 = v + w * s1 - s2;
+            s2 = s1, s1 = s0;
+        }
+        const float power = std::max(0.0f, s1 * s1 + s2 * s2 - w * s1 * s2), level = std::sqrt(power) * 4 / float(kTap);
+        // (music falls with pitch: higher bands lifted; -62..-8 dB over the bar)
+        const float db = 20 * std::log10(level + 1e-6f) + 16 * float(b) / float(n);
+        out[b] = std::clamp((db + 62) / 54, 0.0f, 1.0f);
     }
 }
 

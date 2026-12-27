@@ -6,7 +6,9 @@
 // (formats/pcsx2_textures.h), docs/MODDING.md "Texture packs".
 
 #include "app/app.h"
+#include "app/online_pickers.h"
 #include "app/screen_registry.h"
+#include "app/sport_widgets.h"
 #include "base/config.h"
 #include "base/file.h"
 #include "base/log.h"
@@ -177,6 +179,7 @@ public:
     bool clickable(float x, float y) const override { return target_at(x, y).kind != Target::None; }
 
     void on_event(App& app, const SDL_Event& e) override {
+        hover_.event(e), hover_.take();
         if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && is_zip_name(e.drop.data)) {
             if (!job_ && !confirm_) begin_install(app, e.drop.data);
             return;
@@ -215,7 +218,9 @@ public:
         }
     }
 
-    void update(App& app, double) override {
+    void update(App& app, double dt) override {
+        dt_ = float(dt);
+        if (sport_) sport::menu_music(app, dt);
         // Testing and screenshots: GT3R_MOD_ZIP=<archive> installs it as if picked;
         // GT3R_PCSX2_PACK=<folder> registers that PCSX2 pack as if picked; GT3R_SAVE_TEXTURES=1 saves
         // every texture as if confirmed.
@@ -248,6 +253,12 @@ public:
             return;
         }
         if (job_) return; // reading or unpacking: wait (leaving included)
+        if (tools_) { // (the Sport look's More tools)
+            if (const int v = m.vertical()) tools_sel_ = (tools_sel_ + v + 3) % 3;
+            if (m.pressed(PadButton::Cross)) activate(app, {kToolTargets[tools_sel_]});
+            else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) tools_ = false;
+            return;
+        }
         const int n = int(app.vfs()->player_mods().size());
         if (int v = m.vertical(); v && n) {
             sel_ = std::clamp(sel_ + v, 0, n - 1);
@@ -257,6 +268,11 @@ public:
         if (m.pressed(PadButton::Square) && n) ask_remove(app, sel_);
         if (m.pressed(PadButton::Start)) pick(app);
         if (m.pressed(PadButton::Select) && can_open_folder()) open_folder(app);
+        if (sport_) { // (the rarer tools behind one button)
+            if (m.pressed(PadButton::Circle)) tools_ = true, tools_sel_ = 0;
+            if (m.pressed(PadButton::Triangle)) app.pop();
+            return;
+        }
         if (m.pressed(PadButton::Circle) && can_install()) ask_save_textures(app);
         if (m.pressed(PadButton::R1)) ask_add_pack(app);
         if (m.pressed(PadButton::L1) && can_install()) app.push(make_new_livery_screen());
@@ -264,6 +280,8 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        sport_ = !ui.touch(); // (a touch screen keeps the finger-sized page)
+        if (sport_) return render_sport(app, ui);
         layout(ui);
         const UiRect& S = ui.safe();
         const bool touch = ui.touch();
@@ -330,12 +348,12 @@ private:
     static constexpr const char* kConvertLabel = "PCSX2 pack";
 
     struct Target {
-        enum Kind { None, Back, Install, Open, Textures, Convert, Livery, Remove, Row, Toggle, Yes, No, Stop } kind = None;
+        enum Kind { None, Back, Install, Open, Textures, Convert, Livery, Remove, Row, Toggle, Yes, No, Stop, Tools, CloseTools } kind = None;
         int index = 0;
         bool operator==(const Target& o) const { return kind == o.kind && index == o.index; }
     };
     struct Layout {
-        UiRect back, install, open, textures, convert, livery, list, details, remove, yes, no, stop;
+        UiRect back, install, open, textures, convert, livery, list, details, remove, yes, no, stop, tools, turn;
         float bar_bottom = 20, strip_y = 318, row_h = 30;
     };
     struct Confirm {
@@ -350,6 +368,7 @@ private:
     // --- actions ---
 
     void activate(App& app, const Target& t) {
+        if (t.kind != Target::None) tools_ = false;
         switch (t.kind) {
         case Target::Back: app.pop(); break;
         case Target::Install: pick(app); break;
@@ -368,6 +387,8 @@ private:
         case Target::Stop:
             if (texture_job_) texture_job_->cancel();
             break;
+        case Target::Tools: tools_ = true, tools_sel_ = 0; break;
+        case Target::CloseTools: break;
         case Target::None: break;
         }
     }
@@ -911,6 +932,14 @@ private:
         }
         if (texture_job_) return lay_.stop.w > 0 && lay_.stop.contains(x, y) ? Target{Target::Stop} : Target{};
         if (job_) return {};
+        if (tools_) {
+            if (lay_.livery.contains(x, y)) return {Target::Livery};
+            if (lay_.textures.contains(x, y)) return {Target::Textures};
+            if (lay_.convert.contains(x, y)) return {Target::Convert};
+            return {Target::CloseTools};
+        }
+        if (sport_ && lay_.tools.contains(x, y)) return {Target::Tools};
+        if (sport_ && !rows_.empty() && lay_.turn.contains(x, y)) return {Target::Toggle, sel_};
         if (lay_.back.contains(x, y)) return {Target::Back};
         if (lay_.install.w > 0 && lay_.install.contains(x, y)) return {Target::Install};
         if (lay_.open.w > 0 && lay_.open.contains(x, y)) return {Target::Open};
@@ -925,6 +954,228 @@ private:
             }
         return {};
     }
+
+    // --- Gran Turismo 3: Sport's look (mockup approved 2026-12-27) ---
+
+    static constexpr Target::Kind kToolTargets[3] = {Target::Livery, Target::Textures, Target::Convert};
+
+    bool under(const UiRect& d) const { // the mouse over a box (design units)
+        float x = 0, y = 0;
+        return hover_.hover_pos(x, y) && sport::window_rect(sv_, d).contains(x, y);
+    }
+    UiRect sport_button(Ui& ui, const UiRect& d, std::string_view label, bool main, bool focus = false) {
+        sport::button(ui, sv_, d, label, main, focus || under(d));
+        return sport::window_rect(sv_, d);
+    }
+    // What a mod adds, in a few words.
+    static std::string adds(const ModInfo& mod) {
+        std::string out;
+        auto count = [&](size_t n, const char* one, const char* many) {
+            if (n) out += (out.empty() ? "" : ", ") + std::to_string(n) + " " + (n == 1 ? one : many);
+        };
+        count(mod.courses.size(), "course", "courses");
+        count(mod.cars.size(), "car", "cars");
+        count(mod.events.size(), "event", "events");
+        count(mod.liveries.size(), "livery", "liveries");
+        count(mod.wheels.size(), "wheel", "wheels");
+        count(mod.texture_count(), "texture", "textures");
+        if (out.empty()) count(mod.files.size(), "game file", "game files");
+        return out.empty() ? "Nothing to load" : out;
+    }
+    static std::string stem(const std::string& path) {
+        const std::string f = path.substr(path.find_last_of('/') + 1);
+        return f.substr(0, f.find_last_of('.'));
+    }
+
+    void render_sport(App& app, Ui& ui) {
+        using namespace sport;
+        ui.clear();
+        g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+        float ex = 0, ey = 0;
+        sv_ = fit_view(ui, &ex, &ey);
+        const View& v = sv_;
+        page_back(app, ui, v, dt_, 6);
+        lay_ = {};
+        const auto& mods = app.vfs()->player_mods();
+        const int n = int(mods.size());
+        sel_ = std::clamp(sel_, 0, std::max(0, n - 1));
+        const auto on = std::count_if(mods.begin(), mods.end(), [](const ModInfo& m) { return m.active(); });
+        heading(ui, v, "MODS", "Extras \xe2\x80\xba " + (n ? std::to_string(on) + " of " + std::to_string(n) + " on" : std::string("None installed")), 1);
+        const float bottom = 1080 + ey - 82, pw = 724, lw = 1920 + ex - 88 - 28 - pw, buttons = bottom - 76;
+
+        // The list.
+        constexpr float kRow = 72, kTop = 270;
+        const UiRect box{44, 226, lw, buttons - 24 - 226};
+        glass(ui, v, box);
+        rows_.assign(mods.size(), UiRect{});
+        toggles_.assign(mods.size(), UiRect{});
+        lay_.row_h = v.s(kRow);
+        lay_.list = window_rect(v, {44, kTop, lw, box.y + box.h - kTop});
+        const float ax = 44 + lw * 0.6f, tx = 44 + lw - 124;
+        if (n) {
+            body(ui, v, FontFace::Wide, 12, 72, 254, "MOD", kDisc);
+            body(ui, v, FontFace::Wide, 12, ax, 254, "ADDS", kDisc);
+            body(ui, v, FontFace::Wide, 12, tx + 16, 254, "ON", kDisc);
+            const float content = lay_.row_h * float(n);
+            if (follow_sel_) scroll_ = std::clamp(scroll_, lay_.row_h * float(sel_ + 1) - lay_.list.h, lay_.row_h * float(sel_));
+            scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, content - lay_.list.h));
+            const SDL_Rect clip{int(lay_.list.x), int(lay_.list.y), int(std::ceil(lay_.list.w)), int(std::ceil(lay_.list.h))};
+            SDL_SetRenderClipRect(ui.renderer(), &clip);
+            const float cy = kTop + float(sel_) * kRow - scroll_ / v.k;
+            if (sel_ != cur_sel_ || std::abs(cy - cur_y_) > 0.5f) cur_.to(48, cy + 2, lw - 8, kRow - 5, 0, u32(sel_ + 1) * 2654435761u, cur_sel_ >= 0);
+            cur_sel_ = sel_, cur_y_ = cy;
+            cur_.step(std::min(dt_, 0.05f));
+            cur_.draw(ui.renderer(), v, 1);
+            for (int i = 0; i < n; ++i) {
+                const ModInfo& mod = mods[size_t(i)];
+                const float y = kTop + float(i) * kRow - scroll_ / v.k;
+                if (y + kRow < kTop || y > box.y + box.h) continue;
+                const UiRect row{44, y, lw, kRow - 1};
+                rows_[size_t(i)] = window_rect(v, row);
+                toggles_[size_t(i)] = window_rect(v, {tx - 14, y, 90, kRow - 1});
+                const bool s = i == sel_;
+                if (!s) ui.fill(v.x(44), v.y(y + kRow - 1), v.s(lw), std::max(1.0f, v.s(1)), kLine);
+                if (!s && under(row)) glass(ui, v, row, Color{255, 255, 255, 14});
+                title(ui, v, 28, 72, y + 45, mod.name, s || mod.active() ? Color{255, 255, 255} : kDisc, ax - 72 - 24);
+                body(ui, v, FontFace::Wide, 11.5f, ax, y + 41, capitals(mod.for_disc ? adds(mod) : "For other discs"), s ? Color{255, 227, 216} : kDisc, tx - ax - 24);
+                sport::toggle(ui, v, tx, y + kRow / 2, mod.active(), s);
+            }
+            SDL_SetRenderClipRect(ui.renderer(), nullptr);
+            if (content > lay_.list.h) {
+                const float h = lay_.list.h * lay_.list.h / content;
+                ui.fill(lay_.list.right() - v.s(5), lay_.list.y + (lay_.list.h - h) * scroll_ / (content - lay_.list.h), v.s(4), h, Color{255, 255, 255, 70});
+            }
+        } else {
+            title(ui, v, 40, 84, 420, "No mods installed yet", kCream);
+            body(ui, v, FontFace::Body, 24, 86, 468, "Install one from a .zip file, or copy mod folders into the mods folder.", kInk, lw - 90);
+            body(ui, v, FontFace::Body, 20, 86, 504, "A mod is a folder with a mod.ini; see the modding guide.", kDim, lw - 90);
+        }
+        const float bw = (lw - 28) / 3;
+        lay_.install = sport_button(ui, {44, buttons, bw + 80, 76}, "INSTALL A MOD (.ZIP)", true);
+        lay_.open = sport_button(ui, {44 + bw + 94, buttons, bw - 40, 76}, "OPEN FOLDER", false);
+        lay_.tools = sport_button(ui, {44 + bw * 2 + 68, buttons, bw - 40, 76}, "MORE TOOLS", false);
+        if (!message_.empty()) body(ui, v, FontFace::Body, 19, 46, bottom + 24, message_, message_bad_ ? Color{255, 130, 110} : Color{120, 220, 120}, 1920 + ex - 92);
+        render_sport_mod(app, ui, {44 + lw + 28, 226, pw, bottom - 226}, n ? &mods[size_t(sel_)] : nullptr);
+        prompts(ui, v, ey, n ? "{Up/Down} Mod    {Cross} On, off    {Square} Remove    {Start} Install    {Select} Open folder    {Circle} More tools    {Triangle} Back"
+                             : "{Start} Install    {Select} Open folder    {Circle} More tools    {Triangle} Back");
+
+        if (tools_) render_sport_tools(ui);
+        if (job_ || texture_job_) render_sport_progress(ui);
+        if (confirm_) {
+            const UiRect d = dialog(ui, v, confirm_.title, confirm_.lines, 90);
+            const float w = 300, y = d.y + d.h - 104;
+            lay_.no = sport_button(ui, {d.x + d.w - 60 - w, y, w, 64}, "CANCEL", !confirm_.focus_yes, !confirm_.focus_yes);
+            lay_.yes = sport_button(ui, {d.x + d.w - 74 - w * 2, y, w, 64}, capitals(confirm_.yes), confirm_.focus_yes, confirm_.focus_yes);
+        }
+    }
+
+    // The chosen mod: its course's logo and map or its car, what it is and adds, who made it, and what did not load.
+    void render_sport_mod(App& app, Ui& ui, const UiRect& d, const ModInfo* mod) {
+        using namespace sport;
+        const View& v = sv_;
+        glass(ui, v, d);
+        if (!mod) return;
+        const float x = d.x + 38, w = d.w - 76, by = d.y + d.h - 80;
+        float y = d.y;
+        if (mod->active() && (!mod->courses.empty() || !mod->cars.empty())) {
+            glass(ui, v, {d.x, d.y, d.w, 250}, Color{33, 28, 29});
+            if (!mod->courses.empty()) {
+                const std::string c = stem(mod->courses.front());
+                art_.course_logo(app, c, SDL_FRect{v.x(d.x + 36), v.y(d.y + 60), v.s(300), v.s(130)});
+                art_.course_map(app, c, SDL_FRect{v.x(d.x + 390), v.y(d.y + 18), v.s(300), v.s(214)});
+            } else {
+                art_.car_icon(app, stem(mod->cars.front()), SDL_FRect{v.x(d.x + d.w / 2 - 190), v.y(d.y + 24), v.s(380), v.s(202)});
+            }
+            y += 250;
+        }
+        title(ui, v, 44, x - 2, y + 62, mod->name, kCream, w);
+        std::string state = mod->version.empty() ? "" : "VERSION " + capitals(mod->version) + " \xc2\xb7 ";
+        state += !mod->for_disc ? "FOR OTHER DISCS" : mod->enabled ? "ON" : "OFF";
+        body(ui, v, FontFace::Wide, 13, x, y + 92, state, kAmber, w);
+        y += 132;
+        auto lines = [&](const std::string& s, float em, float lead, size_t most, Color c) {
+            std::vector<std::string> l = wrap(v, FontFace::Body, em, s, w);
+            if (l.size() > most) l.resize(most), l.back() += "...";
+            for (const std::string& k : l) {
+                if (y > by - 14) return;
+                body(ui, v, FontFace::Body, em, x, y, k, c, w), y += lead;
+            }
+        };
+        auto part = [&](const char* head, const std::string& s, size_t most) {
+            if (s.empty() || y > by - 50) return;
+            y += 14;
+            body(ui, v, FontFace::Wide, 12, x, y, head, Color{255, 106, 58});
+            y += 28;
+            lines(s, 20, 27, most, kInk);
+        };
+        lines(mod->description, 20, 28, 4, Color{214, 210, 206});
+        part("ADDS", adds(*mod) + (mod->for_disc || mod->discs.empty() ? "" : ", for " + discs_text(*mod) + " discs"), 2);
+        const std::string wrong = problems(app, *mod);
+        part("DID NOT LOAD", wrong, 3);
+        part("MADE BY", mod->author, wrong.empty() ? 3 : 1);
+        part("FOLDER", "mods/" + mod->id, 1);
+        const float bw = (w - 14) / 2;
+        lay_.turn = sport_button(ui, {x - 2, by, bw, 58}, mod->enabled ? "TURN OFF" : "TURN ON", true);
+        lay_.remove = sport_button(ui, {x + bw + 12, by, bw, 58}, "REMOVE", false);
+    }
+
+    // Why some of a mod's cars or wheels are not in the game.
+    std::string problems(App& app, const ModInfo& mod) {
+        if (mod.cars.empty() && mod.wheels.empty()) return {};
+        if (!cars_loaded_) cars_loaded_ = true, db_ok_ = db_.load(*app.vfs());
+        std::string out;
+        auto add = [&](const std::string& file, const std::string& why) { out += (out.empty() ? "" : "; ") + stem(file) + ": " + why; };
+        for (const std::string& file : mod.cars)
+            for (const std::string& e : db_.mod_car_errors())
+                if (e.rfind(file + ": ", 0) == 0) add(file, e.substr(file.size() + 2));
+        for (const std::string& file : mod.wheels)
+            for (const ModWheelDef& m : app.vfs()->mod_wheels())
+                if (m.file == file && !m.error.empty()) add(file, m.error);
+        return out;
+    }
+
+    void render_sport_tools(Ui& ui) {
+        using namespace sport;
+        const View& v = sv_;
+        static constexpr const char* kTools[3][2] = {{"NEW LIVERY", "Paint a car your own way."},
+                                                     {"SAVE TEXTURES", "Every picture on the disc, as PNG files to make a texture pack from."},
+                                                     {"PCSX2 PACK", "Use a texture pack made for the PCSX2 emulator."}};
+        const UiRect d = dialog(ui, v, "MORE TOOLS", {}, 280);
+        UiRect* const at[3] = {&lay_.livery, &lay_.textures, &lay_.convert};
+        for (int i = 0; i < 3; ++i) {
+            const float y = d.y + 140 + float(i) * 88;
+            const UiRect row{d.x + 50, y, d.w - 100, 80};
+            const bool on = i == tools_sel_;
+            glass(ui, v, row, on ? kRed : under(row) ? Color{255, 255, 255, 34} : Color{255, 255, 255, 16});
+            title(ui, v, 28, d.x + 74, y + 50, kTools[i][0], Color{255, 255, 255});
+            body(ui, v, FontFace::Body, 20, d.x + 330, y + 47, kTools[i][1], on ? Color{255, 255, 255} : kDim, d.w - 400);
+            *at[i] = window_rect(v, row);
+        }
+        body(ui, v, FontFace::Wide, 14, d.x + 60, d.y + d.h - 26, "{Cross} Open    {Triangle} Close", kDim);
+    }
+
+    void render_sport_progress(Ui& ui) {
+        using namespace sport;
+        const View& v = sv_;
+        const bool textures = texture_job_ != nullptr;
+        const bool reading = !textures && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Planned);
+        const float p = textures ? texture_job_->progress() : reading ? 0 : job_->progress();
+        const UiRect d = dialog(ui, v, textures ? "SAVING TEXTURES" : reading ? "READING THE MOD" : "INSTALLING",
+                                {textures ? (texture_job_->cancelled() ? "Stopping..." : "The disc's pictures, saved as PNG files.") : job_name_}, textures ? 130 : 50);
+        const float y = d.y + 192;
+        ui.fill(v.x(d.x + 60), v.y(y), v.s(d.w - 120), v.s(8), Color{68, 60, 60});
+        ui.fill(v.x(d.x + 60), v.y(y), v.s((d.w - 120) * p), v.s(8), kRed);
+        if (!reading) text_right(ui, v, FontFace::Body, 20, d.x + d.w - 60, y - 14, std::to_string(int(p * 100)) + "%", kAmber);
+        if (textures && !texture_job_->cancelled()) lay_.stop = sport_button(ui, {d.x + d.w - 360, d.y + d.h - 88, 300, 60}, "STOP", true);
+    }
+
+    bool sport_ = false, tools_ = false;
+    int tools_sel_ = 0, cur_sel_ = -1;
+    float dt_ = 0, cur_y_ = 0;
+    sport::View sv_;
+    sport::Shard cur_;
+    PointerInput hover_; // (where the mouse is; clicks go through gesture_)
+    PickerArt art_;
 
     Layout lay_;
     std::vector<UiRect> rows_, toggles_; // last frame's, for taps

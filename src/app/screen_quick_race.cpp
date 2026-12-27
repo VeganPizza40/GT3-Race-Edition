@@ -5212,6 +5212,7 @@ private:
         if (!error_.empty()) return;
         if (s.page == "tt" || s.page == "tt_replays") { // (the home menu's Time Trial; tests: its replays' list)
             open_tt(app);
+            if (int k = s.car.empty() ? -1 : find_car(s.car); k >= 0) tt_car_ = k, tt_paint_ = 0; // (the car database's)
             if (s.page == "tt_replays") tt_action(app, 4, 0, true);
             return;
         }
@@ -5291,6 +5292,7 @@ private:
             for (size_t k = 0; k < s.grid.size(); ++k) grid_.set_place(int(k), s.grid[k]);
         }
         custom_defaults(app);
+        if (from_home_ && !s.car.empty() && s.grid.empty()) apply_opponent_cars(app); // (the car database's: the field follows the car)
         if (!s.classes.empty()) {
             custom_.multiclass = s.classes != "off";
             custom_.by_theme = game::is_theme_key(s.classes);

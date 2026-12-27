@@ -156,7 +156,17 @@ public:
     // `music` the stream still moves on (its position, its end), unheard.
     void capture(s16* out, size_t frames, bool music);
 
+    // How loud the music is now in `n` bands from low to high, each 0..1 (the jukebox's bars): what was last handed to the
+    // device, the stream's or, without one, the voices' (a sequence).
+    void music_bands(float* out, int n) const;
+
 private:
+    void tap(const s16* pcm, size_t frames, u32 channels, u32 rate); // music_bands' samples
+    static constexpr size_t kTap = 2048;
+    mutable std::mutex tap_mutex_;
+    float tap_[kTap] = {};
+    size_t tap_at_ = 0;
+    u32 tap_rate_ = 48000;
     bool load_sequences(Vfs& vfs);
     bool play_sequence_file(Vfs& vfs, const std::string& path, int index, float volume);
     void start_stream(std::unique_ptr<MusicStream> stream, std::shared_ptr<Bytes> data, float volume, bool resume,

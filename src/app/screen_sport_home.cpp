@@ -19,6 +19,7 @@
 #include "app/online_pickers.h"
 #include "app/opponent_grid.h"
 #include "app/race_logo.h"
+#include "menu/menu_scene.h"
 #include "app/screen_registry.h"
 #include "app/sport_icons.h"
 #include "app/sport_look.h"
@@ -128,20 +129,21 @@ std::unique_ptr<Screen> registered(const char* id) {
 
 // --- the screen --------------------------------------------------------------------------------
 // --- the start screen ----------------------------------------------------------------------------
-// Shown once when the game opens, while the home scenes load (and, the first time, record): the logo as a race start, on
-// GT3's "getacar" (played once, then silence until Start), from the mockup approved 2026-12-27. The music's moments,
-// measured on the US disc's str13a.ads: a stab at 0 s, a swell 0.5-2 s, nine drum hits speeding up 1.95-3.5 s, a snare
-// roll 3.6-4.55 s, the crash at 4.55 s, the beat from 9.25 s (80 bpm).
-// G, T and 3 slam in on the first three hits, the start lights drop in on the fourth, come on with the other five and hold through the
-// roll while a light sweeps the letters; on the crash the lights go out, the menu's red blade cuts the name, RACE EDITION is
-// stamped under it, with a white flash, a ring, a shake and the menu's slash wipe. PRESS START (the menu's jagged button)
-// shows once the scenes are ready and the mark has landed; its letters pulse with the beat from 9.25 s.
+// Shown once when the game opens, while the home scenes load (and, the first time, record): GT3's logo built
+// on GT3's "getacar" (played once, then silence until Start), from the mockup approved 2026-12-09
+// (start-screen v6). Its moments, measured on the US disc's str13a.ads: a stab at 0 s, a swell 0.5-2 s, drum
+// hits speeding up 1.95-3.5 s, a snare roll 3.6-4.55 s, the crash at 4.55 s, the beat from 9.25 s (80 bpm).
+// The blue G and the red T step in from either side a hit at a time, lock together through the roll while the
+// GRAN TURISMO line flickers on and a light sweeps the mark; the crash flashes white, throws a ring, shakes,
+// stamps RACE EDITION and sweeps the menu's slash wipe across. PRESS START (the menu's jagged button) shows once the
+// scenes are ready and the mark has landed; its letters pulse with the beat from 9.25 s.
+// (A drawn logo and start lights took its place 2026-12-27; back 2026-12-28 at the player's wish. The logo is read from the
+// player's own disc as the game runs: nothing of it ships. A disc without it shows the game's own mark, race_logo.h.)
 namespace intro {
 constexpr float kSwell0 = 0.5f, kSwell1 = 2.0f, kRoll0 = 3.6f, kCrash = 4.55f, kPulse = 9.25f, kBeats2 = 1.5f;
 constexpr float kHits[] = {1.95f, 2.15f, 2.40f, 2.60f, 2.83f, 3.05f, 3.27f, 3.42f, 3.50f};
 constexpr float kKicks[] = {4.70f, 5.45f, 6.20f, 6.95f, 7.30f, 7.80f, 8.15f};
 constexpr int kHitCount = int(sizeof(kHits) / sizeof(kHits[0]));
-constexpr int kLetters = int(race_logo::kLetters), kLights = 5, kLight0 = kHitCount - kLights; // (kLight0 - 1: they drop in)
 float clamp01(float x) { return std::clamp(x, 0.0f, 1.0f); }
 float ease_out(float x) { return 1 - std::pow(1 - clamp01(x), 3.0f); }
 float decay(float t, float at, float len) { const float d = t - at; return d < 0 || d > len ? 0.0f : 1 - d / len; }
@@ -183,6 +185,39 @@ void ring(SDL_Renderer* r, float cx, float cy, float rad, float w, Color c) {
     SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 }
 
+// GT3's mark split by colour: the blue G, the red T (each with the dark rim beside it) and the rest (the GRAN
+// TURISMO 3 line).
+void split_logo(const std::vector<u8>& rgba, int w, int h, std::vector<u8>& g, std::vector<u8>& t, std::vector<u8>& txt) {
+    std::vector<u8> cls(size_t(w) * size_t(h), 0);
+    for (int i = 0; i < w * h; ++i) {
+        const u8* p = &rgba[size_t(i) * 4];
+        if (p[3] < 20) continue;
+        if (p[2] > p[0] + 40 && p[2] > p[1]) cls[size_t(i)] = 1;
+        else if (p[0] > p[2] + 60 && p[0] > p[1] + 60) cls[size_t(i)] = 2;
+        else cls[size_t(i)] = 3;
+    }
+    const int text_top = h * 150 / 217; // (the line starts below the mark's foot)
+    std::vector<u8> out = cls;
+    for (int y = 0; y < std::min(h, text_top); ++y)
+        for (int x = 0; x < w; ++x) {
+            if (cls[size_t(y * w + x)] != 3) continue;
+            int best = 1 << 30, which = 3;
+            for (int dy = -8; dy <= 8; ++dy)
+                for (int dx = -8; dx <= 8; ++dx) {
+                    const int yy = y + dy, xx = x + dx;
+                    if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+                    const u8 c = cls[size_t(yy * w + xx)];
+                    if ((c == 1 || c == 2) && dx * dx + dy * dy < best) best = dx * dx + dy * dy, which = c;
+                }
+            out[size_t(y * w + x)] = u8(which);
+        }
+    auto take = [&](std::vector<u8>& dst, u8 which) {
+        dst.assign(rgba.size(), 0);
+        for (int i = 0; i < w * h; ++i)
+            if (out[size_t(i)] == which) std::copy_n(&rgba[size_t(i) * 4], 4, &dst[size_t(i) * 4]);
+    };
+    take(g, 1), take(t, 2), take(txt, 3);
+}
 } // namespace intro
 
 bool g_intro_done = false; // the start screen shows once a run
@@ -430,7 +465,10 @@ private:
     bool music_tried_ = false, scripted_ = false;
     bool intro_song_ = false; // the start screen's song goes on into the menu
     View view_;
-    race_logo::Logo logo_;
+    race_logo::Logo logo_; // the game's own mark: for a disc without GT3's logo
+    // GT3's logo, from the disc: the start screen's and the menu's corner.
+    SizedTexture disc_logo_;
+    float disc_logo_w_ = 0, disc_logo_h_ = 0;
     // Each icon at the two sizes it is drawn: the tabs' and the Settings and Extras tiles'.
     std::array<SizedTexture, sport_icons::kCount> icons_, big_icons_;
     int tab_ = 0, item_ = 0, tile_ = 0;
@@ -459,11 +497,12 @@ private:
     };
     std::vector<Hit> hits_;
     // --- the start screen (see intro above) ---
-    bool intro_ = false, intro_music_ = false, intro_ready_ = false;
+    bool intro_ = false, intro_music_ = false, intro_ready_ = false, intro_split_ = false;
     double intro_t_ = 0;    // seconds into getacar: its audible position while it plays, the clock after
     double intro_wait_ = 0; // seconds shown (a scene that never readies lets Start through after 2 minutes)
     float intro_fixed_ = -1; // (tests: GT3R_INTRO=<s> holds the moment shown)
     float intro_press_ = 0, intro_bg_ = 0, intro_leave_ = -1;
+    SizedTexture intro_g_, intro_t_tex_, intro_txt_, intro_white_;
     Rng shake_rng_{7};
 
     void begin_intro() {
@@ -471,6 +510,16 @@ private:
         if (g_intro_done || (!fixed && (SDL_getenv("GT3R_HOME") || SDL_getenv("GT3R_HOME_BG")))) return;
         intro_ = true;
         if (fixed) intro_fixed_ = float(std::atof(fixed));
+    }
+    void split_intro_logo() {
+        if (intro_split_ || disc_logo_.rgba.empty()) return;
+        intro_split_ = true;
+        std::vector<u8> g, t, txt;
+        intro::split_logo(disc_logo_.rgba, disc_logo_.w, disc_logo_.h, g, t, txt);
+        for (auto [dst, src] : {std::pair{&intro_g_, &g}, std::pair{&intro_t_tex_, &t}, std::pair{&intro_txt_, &txt}})
+            dst->rgba = std::move(*src), dst->w = disc_logo_.w, dst->h = disc_logo_.h;
+        intro_white_.rgba = disc_logo_.rgba, intro_white_.w = disc_logo_.w, intro_white_.h = disc_logo_.h;
+        for (size_t i = 0; i < intro_white_.rgba.size(); i += 4) intro_white_.rgba[i] = intro_white_.rgba[i + 1] = intro_white_.rgba[i + 2] = 255;
     }
     // Select on the menu: the start screen again, from the top (getacar, the logo), the scenes already playing.
     void replay_intro(App& app) {
@@ -564,7 +613,8 @@ private:
         if (warm > 0.003f) {
             auto a = [&](Color c) { return with_alpha(c, warm); };
             quad(r, 0, 0, W, H, a({34, 22, 20}), a({22, 18, 20}), a({10, 8, 9}), a({16, 10, 9}));
-            glow(r, W / 2, H * 0.42f, W * 0.55f, H * 0.6f, a({110, 32, 10, 170}), a({80, 22, 6, 60}));
+            quad(r, 0, 0, W * 0.45f, H, a({120, 30, 6, 70}), a({120, 30, 6, 0}), a({120, 30, 6, 0}), a({120, 30, 6, 50}));
+            quad(r, W * 0.6f, 0, W * 0.4f, H, a({120, 30, 6, 0}), a({120, 30, 6, 40}), a({120, 30, 6, 30}), a({120, 30, 6, 0}));
         }
         const Color clear{0, 0, 0, 0};
         quad(r, 0, 0, W, H * 0.25f, Color{0, 0, 0, 90}, Color{0, 0, 0, 90}, clear, clear);
@@ -572,147 +622,136 @@ private:
         quad(r, 0, 0, W * 0.3f, H, Color{0, 0, 0, 130}, clear, clear, Color{0, 0, 0, 130});
         quad(r, W * 0.7f, 0, W * 0.3f, H, clear, Color{0, 0, 0, 130}, Color{0, 0, 0, 130}, clear);
 
-        // The roll trembles the mark, the crash shakes it.
-        const float rr = t - kCrash, sh = rr >= 0 && rr < 0.35f ? (1 - rr / 0.35f) * 6.5f : t >= kRoll0 && rr < 0 ? 1.6f * (t - kRoll0) / (kCrash - kRoll0) : 0;
+        // The crash shakes the mark and what is round it.
+        const float rr = t - kCrash, sh = rr >= 0 && rr < 0.35f ? (1 - rr / 0.35f) * 6 : 0;
         View sv = v;
-        sv.ox += v.s(shake_rng_.j(sh)), sv.oy += v.s(shake_rng_.j(sh));
+        sv.ox += v.s(shake_rng_.j(sh / 2)), sv.oy += v.s(shake_rng_.j(sh / 2));
 
         // The glow behind: rising through the roll, bright at the crash, breathing on the kicks after.
         float kick = 0;
         for (float k : kKicks) kick = std::max(kick, decay(t, k, 0.35f));
         const float ga = t >= kCrash ? std::min(1.0f, 0.25f + 0.5f * kick + 0.5f * std::max(0.0f, 1 - rr / 0.6f))
-                                     : 0.5f * clamp01((t - kRoll0) / (kCrash - kRoll0));
-        if (ga > 0.003f) glow(r, sv.x(960), sv.y(430), sv.s(500), sv.s(260), Color{255, 86, 38, u8(140 * ga)}, Color{220, 58, 18, u8(38 * ga)});
+                                     : 0.35f * clamp01((t - kRoll0) / (kCrash - kRoll0));
+        if (ga > 0.003f) glow(r, sv.x(960), sv.y(380), sv.s(320), sv.s(180), Color{255, 86, 38, u8(140 * ga)}, Color{220, 58, 18, u8(38 * ga)});
 
-        // The mark: a letter a hit, from alternate sides, then a start light a hit; the crash cuts it.
+        // The mark: the G and the T step in a hit at a time, each lit on its hit; they lock in through the roll while
+        // the GRAN TURISMO line flickers on faster and faster; all of it lands, punched, on the crash.
         int n = 0;
         float flash = 0;
         for (int i = 0; i < kHitCount; ++i) {
             if (t >= kHits[i]) n = i + 1;
             flash = std::max(flash, decay(t, kHits[i], 0.14f));
         }
-        const bool landed = t >= kCrash;
-        const float roll = !landed ? clamp01((t - kRoll0) / (kCrash - kRoll0)) : 0;
-        const float punch = landed ? 1 + 0.13f * std::max(0.0f, 1 - rr / 0.25f) : 1 + 0.02f * flash;
-        constexpr float S = 1.12f; // the logo's units to the page's
-        const float mx = logo_.width / 2 + 5, my = race_logo::kHeight / 2; // punched about its middle
-        auto X = [&](float x) { return sv.x(961 + 1.12f + (x - mx) * S * punch); };
-        auto Y = [&](float y) { return sv.y(290 + (my + (y - my) * punch) * S); };
-        auto P2 = [&](SDL_FPoint p) -> SDL_FPoint { return {X(p.x), Y(p.y)}; };
-        const float sweep = t >= kRoll0 && t < kCrash + 0.4f ? -90 + (t - kRoll0) / (kCrash + 0.4f - kRoll0) * (logo_.width + 180) : -1000;
-        // A part: its shadow (8 units down and right), itself, and the light on it: `lit` all over, `sweep` a band.
-        auto part = [&](race_logo::Part& p, float dx, float dy, float op, float lit) {
-            if (op <= 0.004f || !logo_.ok) return;
-            SDL_Texture* tex = p.tex.at(r, sv.s(p.w * S) / g_pixel, sv.s(p.h * S) / g_pixel); // (made at the resting size)
+        const float step = float(n) / kHitCount;
+        float gO = n ? 0.18f + 0.55f * step : 0, tO = gO, gX = -90 * (1 - step), tX = 90 * (1 - step), txO = 0;
+        if (t >= kRoll0 && t < kCrash) {
+            const float q = (t - kRoll0) / (kCrash - kRoll0), hz = 8 + 40 * q;
+            gO = tO = 0.75f + 0.2f * q, gX = tX = 0;
+            txO = std::sin(t * hz * 6.2831853f) > 0 ? 0.25f + 0.6f * q : 0.05f;
+        }
+        float punch = 1 + 0.03f * flash;
+        if (t >= kCrash) gO = tO = txO = 1, gX = tX = 0, punch = 1 + 0.08f * std::max(0.0f, 1 - rr / 0.25f);
+        const bool even = n > 0 && (n - 1) % 2 == 0;
+        const float mw = disc_logo_w_ * 1.15f, mh = disc_logo_h_ * 1.15f, cy = 250 + mh / 2;
+        split_intro_logo();
+        auto piece = [&](SizedTexture& st, float dx, float op, float lit) {
+            if (op <= 0.004f || disc_logo_h_ <= 0) return;
+            SDL_Texture* tex = st.at(r, v.s(mw) / g_pixel, v.s(mh) / g_pixel); // (made at the resting size)
             if (!tex) return;
-            auto strip = [&](float ox, std::initializer_list<std::pair<float, SDL_FColor>> stops) { // (x of the part, colour)
-                std::vector<SDL_Vertex> vs;
-                std::vector<int> idx;
-                for (const auto& [x, c] : stops)
-                    for (float y : {0.0f, p.h}) vs.push_back({{X(p.x + dx + x + ox), Y(p.y + dy + y + ox)}, c, {x / p.w, y / p.h}});
-                for (int i = 0; i + 3 < int(vs.size()); i += 2) idx.insert(idx.end(), {i, i + 2, i + 3, i, i + 3, i + 1});
-                SDL_RenderGeometry(r, tex, vs.data(), int(vs.size()), idx.data(), int(idx.size()));
+            const SDL_FRect d{sv.x(960 + (-mw / 2 + dx) * punch), sv.y(cy - mh / 2 * punch), sv.s(mw * punch), sv.s(mh * punch)};
+            auto at = [&](float ox, float oy, float a) {
+                SDL_SetTextureAlphaMod(tex, u8(std::clamp(a, 0.0f, 1.0f) * 255));
+                const SDL_FRect o{d.x + ox, d.y + oy, d.w, d.h};
+                SDL_RenderTexture(r, tex, nullptr, &o);
             };
-            auto all = [&](float ox, Color c, float a) {
-                SDL_FColor f = fcol(c);
-                f.a = std::clamp(a, 0.0f, 1.0f);
-                strip(ox, {{0, f}, {p.w, f}});
-            };
-            all(8, Color{0, 0, 0}, op), all(0, kCream, op);
-            if (lit > 0.003f) all(0, Color{255, 255, 255}, op * lit);
-            const float c = sweep - p.x - dx, half = 75;
-            if (c + half > 0 && c - half < p.w) {
-                auto at = [&](float x) { return SDL_FColor{1, 1, 1, std::max(0.0f, 1 - std::fabs(x - c) / half) * op}; };
-                const float l = std::max(0.0f, c - half), h = std::min(p.w, c + half), m = std::clamp(c, l, h);
-                strip(0, {{l, at(l)}, {m, at(m)}, {h, at(h)}});
+            SDL_SetTextureColorMod(tex, 0, 0, 0); // its shadow, soft and below; a dark rim
+            for (int i = 0; i < 5; ++i) at(v.s(float(i % 3 - 1) * 5), v.s(6 + float(i / 3) * 4), op * 0.16f);
+            for (int i = 0; i < 8; ++i) at(v.s(1.2f) * std::cos(float(i) * 0.785f), v.s(1.2f) * std::sin(float(i) * 0.785f), op * 0.55f);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+            at(0, 0, op);
+            if (lit > 0.003f) { // brighter: itself again, added
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_ADD);
+                for (float a = 2.2f * lit; a > 0; a -= 1) at(0, 0, op * std::min(1.0f, a));
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
             }
+            SDL_SetTextureAlphaMod(tex, 255);
         };
-        const float cut = landed ? ease_out(rr / 0.09f) : 0;
-
-        // The start lights, over the letters: they drop in on a hit of their own and go once they are out.
-        const float drop = t - kHits[kLight0 - 1];
-        const float lamps = drop >= 0 ? clamp01(0.3f + drop / 0.12f) * (landed ? 1 - clamp01((rr - 0.35f) / 0.4f) : 1) : 0;
-        if (lamps > 0) {
-            auto a = [&](Color c) { return with_alpha(c, lamps); };
-            auto round = [&](float cx, float cy, float rad, Color c) {
-                std::vector<SDL_FPoint> p;
-                for (int i = 0; i < 40; ++i) p.push_back({sv.x(cx + rad * std::cos(float(i) * 0.15707963f)), sv.y(cy + rad * std::sin(float(i) * 0.15707963f))});
-                poly(r, p, c);
-            };
-            auto box = [&](float cx, float cy, float w, float h, float rad, Color c) {
-                std::vector<SDL_FPoint> p;
-                for (int q = 0; q < 4; ++q)
-                    for (int i = 0; i <= 5; ++i) {
-                        const float an = (float(q) + float(i) / 5) * 1.5707963f;
-                        const float ox = q == 0 || q == 3 ? 1.0f : -1.0f, oy = q < 2 ? 1.0f : -1.0f;
-                        p.push_back({sv.x(cx + ox * (w / 2 - rad) + rad * std::cos(an)), sv.y(cy + oy * (h / 2 - rad) + rad * std::sin(an))});
-                    }
-                poly(r, p, c);
-            };
-            const float up = -150 * (1 - ease_out(drop / 0.12f));
-            quad(r, sv.x(700), sv.y(172 + up), sv.s(520), sv.s(6), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}));
-            for (int i = 0; i < kLights; ++i) {
-                const float cx = 760 + 100 * float(i), cy = 216 + up, at = kHits[kLight0 + i], hot = landed ? 0 : decay(t, at, 0.16f);
-                const bool on = !landed && n > kLight0 + i;
-                box(cx, cy, 76, 84, 10, a({58, 50, 52})), box(cx, cy, 72, 80, 8, a({23, 18, 20}));
-                if (on) glow(r, sv.x(cx), sv.y(cy), sv.s(70 + 20 * hot), sv.s(70 + 20 * hot), a(Color{255, 58, 18, u8(170 + 60 * hot)}), a(Color{255, 58, 18, 70}));
-                round(cx, cy, 28, a({0, 0, 0}));
-                round(cx, cy, 25, a(on ? Color{200, 30, 4} : Color{43, 21, 18}));
-                if (on) glow(r, sv.x(cx), sv.y(cy), sv.s(25), sv.s(25), a({255, 217, 200}), a({255, 74, 36, 200}));
-                if (hot > 0) round(cx, cy, 25, a(Color{255, 255, 255, u8(204 * hot)}));
-            }
+        piece(intro_g_, gX, gO, even ? flash : flash * 0.3f);
+        piece(intro_t_tex_, tX, tO, even ? flash * 0.3f : flash);
+        piece(intro_txt_, 0, txO, 0);
+        if (disc_logo_h_ <= 0 && t >= kCrash && logo_.ok) { // (not on this disc: the game's own mark)
+            const float k = 0.8f, w = logo_.whole.w * k, h = logo_.whole.h * k;
+            const SDL_FRect o{sv.x(960 - w / 2), sv.y(250), sv.s(w), sv.s(h)};
+            if (SDL_Texture* tex = logo_.whole.tex.at(r, o.w / g_pixel, o.h / g_pixel)) SDL_RenderTexture(r, tex, nullptr, &o);
         }
 
-        // Each letter's hit: a blade (the menu's slash) cuts past it, on alternate sides.
-        for (int i = 0; i < kLetters; ++i) {
+        // A light sweeps the mark through the roll.
+        if (t >= kRoll0 && t < kCrash + 0.4f && disc_logo_h_ > 0)
+            if (SDL_Texture* wt = intro_white_.at(r, v.s(mw) / g_pixel, v.s(mh) / g_pixel)) {
+                const float q = (t - kRoll0) / (kCrash + 0.4f - kRoll0), u = mw / 460;
+                const float c = (-230 + 920 * q) * u, half = 138 * u;
+                std::vector<SDL_Vertex> vs;
+                for (float y : {0.0f, mh}) {
+                    const float xc = c - 0.268f * (y - mh / 2);
+                    for (int k = -1; k <= 1; ++k) {
+                        const float x = std::clamp(xc + float(k) * half, 0.0f, mw);
+                        vs.push_back({{sv.x(960 + (x - mw / 2) * punch), sv.y(cy + (y - mh / 2) * punch)},
+                                      {1, 1, 1, k == 0 ? 0.85f : 0.0f}, {x / mw, y / mh}});
+                    }
+                }
+                const int idx[] = {0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4};
+                SDL_SetTextureBlendMode(wt, SDL_BLENDMODE_ADD);
+                SDL_RenderGeometry(r, wt, vs.data(), int(vs.size()), idx, 12);
+            }
+
+        // Each drum hit: a blade (the menu's slash) cuts past the mark, on alternate sides.
+        for (int i = 0; i < kHitCount; ++i) {
             const float d = t - kHits[i];
             if (d < 0 || d >= 0.22f) continue;
-            const float k = d / 0.22f, len = 300 + 60 * float(i % 3), sx = 0.4f + 0.6f * std::min(1.0f, k * 3);
-            const float left = i % 2 ? 1240 + k * 120 : 740 - len - k * 120, top = 330 + float((i * 53) % 130);
-            const float bcx = left + len / 2, rad = -14 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+            const float k = d / 0.22f, len = 260 + 60 * float(i % 3), sx = 0.4f + 0.6f * std::min(1.0f, k * 3);
+            const float left = i % 2 == 0 ? 700 - len * 0.2f - k * 120 : 1220 - len * 0.8f + k * 120, top = 300 + float((i * 53) % 140);
+            const float bcx = left + len / 2, bcy = top + 7, rad = -14 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
             auto P = [&](float x, float y) -> SDL_FPoint {
-                const float lx = x * sx - len / 2;
-                return {sv.x(bcx + lx * cs - y * sn), sv.y(top + lx * sn + y * cs)};
+                const float lx = (x - len / 2) * sx, ly = y - 7;
+                return {sv.x(bcx + lx * cs - ly * sn), sv.y(bcy + lx * sn + ly * cs)};
             };
-            poly(r, {P(0, 8), P(len, 0), P(len * 0.98f, 6), P(4, 14)}, with_alpha(i % 2 ? Color{255, 225, 210} : kRedHi, 1 - k));
+            const Color c = i % 4 == 1 || i % 4 == 3 ? Color{255, 225, 210} : kRedHi;
+            poly(r, {P(0, 8.4f), P(len, 0), P(len * 0.98f, 5.6f), P(len * 0.01f, 14)}, with_alpha(c, 1 - k));
         }
 
-        // The crash: a ring out of the mark.
-        if (rr >= 0 && rr < 0.9f) ring(r, sv.x(960), sv.y(470), sv.s(20 + rr * 1500), sv.s(4), Color{255, 120, 70, u8(230 * (1 - rr / 0.9f))});
-        if (!landed) {
-            for (int i = 0; i < kLetters; ++i) {
-                const float d = t - kHits[i];
-                if (d < 0) break;
-                const float k = ease_out(d / 0.13f);
-                part(logo_.letters[size_t(i)], (i % 2 ? 190.0f : -190.0f) * (1 - k), 0, std::min(1.0f, 0.25f + k) * (0.82f + 0.18f * roll),
-                     0.9f * decay(t, kHits[i], 0.18f));
-            }
-        } else if (logo_.ok) {
-            part(logo_.upper, race_logo::kShift * cut, -race_logo::kGap * cut, 1, 0);
-            part(logo_.lower, -race_logo::kShift * 0.4f * cut, race_logo::kGap * cut, 1, 0);
-            race_logo::Blade b = race_logo::blade(logo_.width, cut);
-            for (auto* q : {&b.pale, &b.red})
-                for (SDL_FPoint& p : *q) p = P2(p);
-            poly(r, b.pale, Color{255, 225, 210});
-            poly(r, b.red, kRed);
-            if (const float k = clamp01((rr - 0.08f) / 0.18f); k > 0) { // RACE EDITION, stamped
-                const float s = 1.7f - 0.7f * ease_out(k);
-                Style st;
-                st.shadow = false;
-                st.em = sv.s(race_logo::kUnderEm * s * S * punch);
-                for (int pass = 0; pass < 2; ++pass)
-                    for (size_t i = 0; i < race_logo::kUnder.size(); ++i) {
-                        st.color = with_alpha(pass ? kRedHi : Color{0, 0, 0}, k);
-                        const float o = pass ? 0.0f : 5 * s;
-                        label(ui, X(logo_.width / 2 + 2 + logo_.under_x[i] * s + o), Y(302 + 30 * s + o), race_logo::kUnder.substr(i, 1), st);
-                    }
-            }
+        // The crash: a ring out of the mark, RACE EDITION stamped under it.
+        if (rr >= 0 && rr < 0.9f) ring(r, sv.x(960), sv.y(375), sv.s((20 + rr * 1500) / 2), sv.s(3), Color{255, 120, 70, u8(230 * (1 - rr / 0.9f))});
+        if (t >= kCrash + 0.08f && disc_logo_h_ > 0) {
+            const float k = clamp01((t - kCrash - 0.08f) / 0.18f), s = 1.7f - 0.7f * ease_out(k);
+            Style sp;
+            sp.em = sv.s(64 * s), sp.color = with_alpha(kRedHi, k);
+            spaced(ui, sv.x(960), sv.y(532 + 19 * s), race_logo::kUnder, sp, sv.s(5 * s));
         }
 
-        // A red line under the letters, drawn out with the swell: the crash's blade takes its place.
-        if (const float k = ease_out((t - kSwell0) / (kSwell1 - kSwell0)); !landed && k > 0) {
-            auto P = [&](float x, float y) -> SDL_FPoint { return {sv.x(960 + x * k), sv.y(665 + (y - 665) * k)}; };
-            poly(r, {P(-430, 682), P(430, 640), P(418, 648), P(-420, 690)}, with_alpha(kRed, 0.9f));
+        // The menu's heading slash under it: drawn out with the swell, thrown wider on the crash.
+        {
+            float rw = ease_out((t - kSwell0) / (kSwell1 - kSwell0)) * 260 + decay(t, 0, 0.6f) * 220;
+            if (t >= kCrash) rw = 520 + 500 * std::max(0.0f, 1 - rr / 0.5f);
+            const float xmax = std::min(1.0f, rw / 520) * 640, sx = t >= kCrash ? 1 + 0.25f * std::max(0.0f, 1 - rr / 0.4f) : 1;
+            const float rad = -3 * 3.14159265f / 180, cs = std::cos(rad), sn = std::sin(rad);
+            auto draw = [&](std::vector<SDL_FPoint> p, Color c) {
+                std::vector<SDL_FPoint> out; // (clipped at x = xmax)
+                for (size_t i = 0; i < p.size(); ++i) {
+                    const SDL_FPoint a = p[i], b = p[(i + 1) % p.size()];
+                    if (a.x <= xmax) out.push_back(a);
+                    if ((a.x <= xmax) != (b.x <= xmax)) out.push_back({xmax, a.y + (b.y - a.y) * (xmax - a.x) / (b.x - a.x)});
+                }
+                if (out.size() < 3) return;
+                for (SDL_FPoint& q : out) {
+                    const float x = q.x * sx, y = q.y - 30;
+                    q = {sv.x(660 + x * cs - y * sn), sv.y(610 + x * sn + y * cs)};
+                }
+                poly(r, out, c);
+            };
+            if (xmax > 1) {
+                draw({{0, 31.2f}, {640, 0}, {633.6f, 18}, {3.84f, 37.2f}}, Color{255, 225, 210});
+                draw({{12.8f, 27}, {576, 3.6f}, {572.8f, 12.6f}, {14.72f, 33.6f}}, kRed);
+            }
         }
 
         // PRESS START: the menu's jagged red button, once the scenes are ready and the mark has landed; its letters
@@ -1109,6 +1148,32 @@ private:
             }
         }
         race_logo::make(logo_);
+        // GT3's logo from the disc's title screen (arcade1.pmb, page ar/push_start: the 400 x 250 element).
+        if (!app.vfs()) return;
+        std::string lang = app.language();
+        if (!app.vfs()->exists("menu/" + lang + "/arcade1.pmb")) lang = "US";
+        try {
+            const menu::MenuScene scene = menu::MenuScene::load(*app.vfs(), "menu/" + lang + "/arcade1.pmb");
+            for (const menu::Page& pg : scene.file().pages) {
+                if (pg.name != "ar/push_start") continue;
+                for (const menu::Layer& l : pg.layers)
+                    for (const menu::Element& e : l.elements)
+                        if (e.image && std::fabs(e.w - 400) < 1 && std::fabs(e.h - 250) < 1 && e.image->image < scene.images().size()) {
+                            const menu::MenuImage& img = scene.images()[e.image->image];
+                            if (img.rgba.empty()) continue;
+                            // The mark and its GRAN TURISMO 3 line (rows 0-216 of 250), without the A-spec line under them.
+                            const int rows = std::min(int(img.height), int(img.height) * 217 / 250);
+                            const u8* bytes = reinterpret_cast<const u8*>(img.rgba.data());
+                            disc_logo_.rgba.assign(bytes, bytes + size_t(img.width) * size_t(rows) * 4);
+                            disc_logo_.w = int(img.width), disc_logo_.h = rows;
+                            disc_logo_w_ = float(img.width), disc_logo_h_ = float(rows);
+                            return;
+                        }
+            }
+            LOG_WARN("Home: GT3's logo not found on the disc");
+        } catch (const std::exception& ex) {
+            LOG_WARN("Home: GT3's logo: %s", ex.what());
+        }
     }
 
     // --- the shard's targets (design units) ---
@@ -1328,7 +1393,15 @@ private:
         quad(r, 0, v.y(87), v.x(250), v.s(2), kRed, kRed, kRed, kRed);
         quad(r, v.x(250), v.y(87), v.s(190), v.s(2), kRed, with_alpha(kRed, 0), with_alpha(kRed, 0), kRed);
         ui.fill(v.x(250), v.y(87), ui.width() - v.x(250), v.s(1), Color{255, 255, 255, 15});
-        if (logo_.ok) {
+        // GT3's logo from the disc (as on the start screen), RACE EDITION under it; the game's own mark on a disc without it.
+        if (disc_logo_h_ > 0) {
+            const float h = 68, w = h * disc_logo_w_ / disc_logo_h_;
+            const SDL_FRect dst = on_pixels(v.x(24), v.y(3), v.s(w), v.s(h));
+            if (SDL_Texture* t = disc_logo_.at(r, dst.w / g_pixel, dst.h / g_pixel)) SDL_RenderTexture(r, t, nullptr, &dst);
+            Style under;
+            under.em = v.s(17), under.color = kRedHi;
+            label(ui, v.x(24 + w / 2) - text_w(under, race_logo::kUnder) / 2, v.y(84), race_logo::kUnder, under);
+        } else if (logo_.ok) {
             const float k = 0.232f;
             const SDL_FRect dst = on_pixels(v.x(30), v.y(2), v.s(logo_.whole.w * k), v.s(logo_.whole.h * k));
             if (SDL_Texture* t = logo_.whole.tex.at(r, dst.w / g_pixel, dst.h / g_pixel)) SDL_RenderTexture(r, t, nullptr, &dst);

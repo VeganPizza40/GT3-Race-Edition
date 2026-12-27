@@ -43,6 +43,20 @@ elseif(TARGET gt3r AND APPLE)
     COMMENT "Building gt3r.icns")
   target_sources(gt3r PRIVATE ${_icns})
   set_source_files_properties(${_icns} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set(GT3R_PLIST_URL_TYPES "")
+  if(GT3R_DISCORD_STATUS) # Discord starts the game for a Join through discord-<application id> (app/presence.h)
+    set(GT3R_PLIST_URL_TYPES "	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Discord Join</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>discord-1570301497529344040</string>
+			</array>
+		</dict>
+	</array>")
+  endif()
   set_target_properties(gt3r PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST ${GT3R_PACKAGING_DIR}/Info.plist.in
     MACOSX_BUNDLE_ICON_FILE gt3r.icns
@@ -69,7 +83,7 @@ if(ANDROID OR IOS) # (packaged by Gradle, or installed from Xcode by each builde
 endif()
 
 set(_tools)
-if(TARGET gt3tool)
+if(TARGET gt3tool AND GT3R_PACKAGE_TOOLS)
   set(_tools gt3tool)
 endif()
 
@@ -78,18 +92,23 @@ if(APPLE)
   if(_tools)
     install(TARGETS ${_tools} RUNTIME DESTINATION .)
   endif()
-  install(FILES ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/LICENSE
-          ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.md DESTINATION .)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION . RENAME Barlow-OFL.txt)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION . RENAME PromptFont-OFL.txt)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION . RENAME Michroma-OFL.txt)
-  # Seal the finished bundle with an ad-hoc signature (no Apple account needed). The
+  install(FILES ${GT3R_PACKAGING_DIR}/README-mac.txt DESTINATION . RENAME "Read me first.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.md DESTINATION Licenses RENAME "Third-party notices.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION Licenses RENAME "GT3 Race Edition and GT3 Revisited.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/src/gt4r/LICENSE DESTINATION Licenses RENAME "GT4 Revisited.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION Licenses RENAME "Barlow font.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION Licenses RENAME "PromptFont.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION Licenses RENAME "Michroma font.txt")
+  # The app under the game's name, sealed with an ad-hoc signature (no Apple account needed). The
   # linker signs only the executable; without sealing the bundle's resources the
   # signature is invalid and macOS calls a downloaded copy "damaged" instead of
-  # offering Open Anyway (README "Installing").
-  install(CODE "execute_process(COMMAND codesign --force --deep --sign - \"\${CMAKE_INSTALL_PREFIX}/gt3r.app\" RESULT_VARIABLE _rc)
+  # offering Open Anyway (packaging/README-mac.txt).
+  install(CODE "set(_app \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/GT3 Race Edition.app\")
+    file(REMOVE_RECURSE \"\${_app}\")
+    file(RENAME \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/gt3r.app\" \"\${_app}\")
+    execute_process(COMMAND codesign --force --deep --sign - \"\${_app}\" RESULT_VARIABLE _rc)
     if(NOT _rc EQUAL 0)
-      message(FATAL_ERROR \"codesign (ad-hoc) of gt3r.app failed\")
+      message(FATAL_ERROR \"codesign (ad-hoc) of the app failed\")
     endif()")
 elseif(WIN32)
   install(TARGETS gt3r ${_tools} RUNTIME DESTINATION .)

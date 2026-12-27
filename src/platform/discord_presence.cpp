@@ -15,7 +15,9 @@
 #include <TargetConditionals.h>
 #endif
 
-#if defined(_WIN32)
+#if defined(GT3R_NO_DISCORD) // (-DGT3R_DISCORD_STATUS=OFF: Race Edition's public packages)
+#define GT3R_DISCORD 0
+#elif defined(_WIN32)
 #define GT3R_DISCORD 1
 #elif defined(__APPLE__) && !TARGET_OS_IPHONE
 #define GT3R_DISCORD 1

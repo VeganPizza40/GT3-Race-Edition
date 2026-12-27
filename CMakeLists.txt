@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(GT3Revisited VERSION 0.9.5 LANGUAGES C CXX)
+# Race Edition's own version (built on GT3 Revisited 0.9.5).
+project(GT3Revisited VERSION 1.0.0 LANGUAGES C CXX)
 
 # GT3 Revisited: an open reimplementation of the Gran Turismo 3 engine.
 # No game data is part of this project; everything is read at runtime from
@@ -13,6 +14,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(GT3R_BUILD_TOOLS "Build the gt3tool command line utility" ON)
 option(GT3R_BUILD_TESTS "Build unit tests" ON)
 option(GT3R_PROGRAM_TOOLS "Developer-only gt3tool commands" OFF)
+# Race Edition's public packages leave these out (tools/release/make-mac-release.sh): the Discord status, which shows
+# as GT3 Revisited until the game has a Discord entry of its own, and the command line tool.
+option(GT3R_DISCORD_STATUS "The Discord status and its settings (desktop)" ON)
+option(GT3R_PACKAGE_TOOLS "Put gt3tool in the packages" ON)
 
 if(IOS)
   # The warnings are the flags below, as on every platform, not Xcode's iOS defaults on top
@@ -63,6 +68,9 @@ add_custom_command(OUTPUT ${GT3R_GT4_CARS_SRC}
   VERBATIM)
 target_sources(gt3r_engine PRIVATE ${GT3R_GT4_CARS_SRC})
 target_include_directories(gt3r_engine PUBLIC src)
+if(NOT GT3R_DISCORD_STATUS)
+  target_compile_definitions(gt3r_engine PRIVATE GT3R_NO_DISCORD=1)
+endif()
 target_link_libraries(gt3r_engine PUBLIC SDL3::SDL3 ZLIB::ZLIB chdr-static)
 if(GT3R_LIBTOOL_QUIET)
   set_target_properties(gt3r_engine PROPERTIES STATIC_LIBRARY_OPTIONS ${GT3R_LIBTOOL_QUIET})

@@ -60,7 +60,11 @@ CarBodyMod body_mod_for_car(const data::CarDatabase& db, const std::string& car_
         // A custom colour or livery (paint indices past its own, race/custom_paints.h) over one of its paints.
         const std::optional<ResolvedPaint> custom = resolve_paint(out.paint_key, paint);
         const int own = std::max(custom ? custom->paint : paint, 0);
-        if (!m->paints.empty()) out.paint = m->paints[size_t(own) % m->paints.size()].second;
+        if (!m->paints.empty()) {
+            const size_t k = size_t(own) % m->paints.size();
+            out.paint = m->paints[k].second, out.paint_images = int(k);
+            if (k < m->paint_wheels.size()) out.wheel = m->paint_wheels[k];
+        }
         if (custom && custom->livery) out.livery = custom->livery, out.livery_paint = out.paint;
         if (custom && custom->computed) {
             out.paint.emplace();
@@ -72,7 +76,7 @@ CarBodyMod body_mod_for_car(const data::CarDatabase& db, const std::string& car_
             out.wheel_room = {float(*m->wheel_room_front_mm) * 0.001f, float(*m->wheel_room_rear_mm) * 0.001f};
     }
     if (!out.glb && f.active()) out.fit = fit;
-    out.wheel = m->wheel;
+    if (out.wheel.empty()) out.wheel = m->wheel;
     return out;
 }
 

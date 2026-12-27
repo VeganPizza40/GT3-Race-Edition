@@ -4085,7 +4085,7 @@ private:
         if (paint_at >= 0 && size_t(paint_at) < pal.size()) {
             const u32 rgb = pal[size_t(paint_at)].rgb;
             ui.fill(px, Y + v.s(119), v.s(16), v.s(16), Color{255, 255, 255, 130});
-            ui.fill(px + v.s(1), Y + v.s(120), v.s(14), v.s(14), Color{u8(rgb >> 16), u8(rgb >> 8), u8(rgb), 255});
+            ui.fill(px + v.s(1), Y + v.s(120), v.s(14), v.s(14), Color{u8(rgb), u8(rgb >> 8), u8(rgb >> 16), 255});
             px += v.s(24);
             paint += " of " + std::to_string(pal.size());
         }

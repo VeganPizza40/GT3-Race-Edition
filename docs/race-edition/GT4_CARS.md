@@ -63,7 +63,11 @@ Two things differ between GT4's car files and GT3's:
 GT4's wheel set needs no turning: its outer face is at x = 0 facing +x, as GT3's rims are. `gt4-wheel` scales it to
 GT3's rim unit: the tyre's radius less three quarters of its sidewall.
 
-Each car has one paint: GT4 paints a car by patching its textures, where GT3's mod cars tint their paint materials.
+Paints: a car has up to six of GT4's (`kMaxPaints`; 44 of the 96 have more than one, the Charger 29): its first, then each time
+the one least like those taken, by the colours in GT4's `VARIATION<language>` table (which also names them; race cars' are
+unnamed: "Colour 2"). GT4 paints a car by patching its textures, where GT3's mod cars tint their paint materials, so a car's
+models carry the textures of its other paints (`GlbExportOptions::paints`, `GlbOptions::paint_images`), and a paint whose rims
+look different has rims of its own (`[model] paint_wheels`).
 
 ## The cars (2026-12-15)
 

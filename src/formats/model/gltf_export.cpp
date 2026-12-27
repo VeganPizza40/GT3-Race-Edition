@@ -197,6 +197,7 @@ Bytes export_glb_layers(const std::vector<GlbLayer>& layers, const GlbExportOpti
     std::set<std::string> image_names;
     std::string last_image;
     std::set<int> used_textures; // glTF textures a material draws
+    std::vector<std::pair<int, int>> drawn_images; // (image, the model's texture it shows), for the other paints
     const bool grouped = layers.size() != 1 || !layers[0].name.empty();
     // The moving parts' animation: as long as the longest cycle (gltf_state::kMaxAnimationSeconds at most).
     float length = 0;
@@ -250,7 +251,10 @@ Bytes export_glb_layers(const std::vector<GlbLayer>& layers, const GlbExportOpti
         };
         const int first_texture = texture_count;
         std::vector<std::string> image_of, seen_of(model.textures.size());
-        for (const scene::Texture& tx : model.textures) add_image(tx, nullptr, {}), image_of.push_back(last_image);
+        for (const scene::Texture& tx : model.textures) {
+            drawn_images.emplace_back(image_count, int(image_of.size()));
+            add_image(tx, nullptr, {}), image_of.push_back(last_image);
+        }
         std::map<int, int> scaled_of; // model texture -> its copy as seen (-1: a texel past 0x80, none)
         auto scaled_texture = [&](int t) -> int {
             if (auto it = scaled_of.find(t); it != scaled_of.end()) return it->second;
@@ -268,6 +272,7 @@ Bytes export_glb_layers(const std::vector<GlbLayer>& layers, const GlbExportOpti
                             o |= u32(std::lround(float((c >> (8 * k)) & 0xFF) * gltf_state::kTexelScale)) << (8 * k);
                         c = o;
                     }
+                    drawn_images.emplace_back(image_count, t);
                     out = add_image(tx, &seen, ",\"extras\":{\"gt3r\":{\"texture\":" + std::to_string(t) + ",\"texelScale\":" +
                                                    num(gltf_state::kTexelScale) + "}}");
                     seen_of[size_t(t)] = last_image;
@@ -802,6 +807,34 @@ Bytes export_glb_layers(const std::vector<GlbLayer>& layers, const GlbExportOpti
     std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":" + quoted(app_identity().name) +
                        ",\"extras\":{\"gt3r\":{\"version\":1";
     json += "}}}";
+    // The other paints' textures, each picture once.
+    std::string paints;
+    if (opt.paints && layers.size() == 1 && layers[0].model) {
+        const scene::Model& model = *layers[0].model;
+        std::map<std::pair<int, std::vector<u32>>, int> images_of; // (texture, texels) -> image
+        for (const std::vector<scene::Texture>& in : *opt.paints) {
+            std::string pairs;
+            for (const auto& [image, t] : drawn_images) {
+                if (size_t(t) >= in.size()) continue;
+                const scene::Texture &own = model.textures[size_t(t)], &tx = in[size_t(t)];
+                const std::vector<u32> texels(tx.rgba.begin(), tx.rgba.end());
+                if (tx.width != own.width || tx.height != own.height || texels.empty() ||
+                    std::equal(texels.begin(), texels.end(), own.rgba.begin(), own.rgba.end()))
+                    continue;
+                auto it = images_of.find({t, texels});
+                if (it == images_of.end()) {
+                    const Bytes png = encode_png(tx.width, tx.height, texels);
+                    const int v = w.view(png.data(), png.size(), 0);
+                    images += ",{\"name\":" + quoted("paint" + std::to_string(images_of.size() + 1) + " tex" + std::to_string(t)) +
+                              ",\"bufferView\":" + std::to_string(v) + ",\"mimeType\":\"image/png\"}";
+                    it = images_of.emplace(std::pair{t, texels}, image_count++).first;
+                }
+                pairs += std::string(pairs.empty() ? "" : ",") + "[" + std::to_string(image) + "," + std::to_string(it->second) + "]";
+            }
+            paints += std::string(paints.empty() ? "" : ",") + "[" + pairs + "]";
+        }
+    }
+    if (!paints.empty()) json += ",\"extras\":{\"gt3r\":{\"paints\":[" + paints + "]}}";
     std::string used;
     if (unlit_used) used += "\"KHR_materials_unlit\"";
     if (specular_used) used += std::string(used.empty() ? "" : ",") + "\"KHR_materials_specular\"";

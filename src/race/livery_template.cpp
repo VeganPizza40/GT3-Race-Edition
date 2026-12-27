@@ -258,7 +258,7 @@ std::optional<LiveryTemplate> make_glb_livery_template(const std::vector<Bytes>&
     std::vector<GlbLiveryTexture> textures; // one per key, in file order
     try {
         for (const Bytes& f : files)
-            for (GlbLiveryTexture& t : glb_livery_textures(f, paint))
+            for (GlbLiveryTexture& t : glb_livery_textures(f, paint, 8192, paint_index))
                 if (std::none_of(textures.begin(), textures.end(), [&](const GlbLiveryTexture& x) { return x.key == t.key; }))
                     textures.push_back(std::move(t));
     } catch (const std::exception& e) {
@@ -340,7 +340,7 @@ std::map<u64, scene::Texture> livery_textures(const Vfs& vfs, const data::CarDat
     if (!mod && model.rfind(kModPaintKey, 0) == 0) return out;
     if (mod && !mod->model_files[0].empty()) {
         for (const Bytes& f : glb_files(*mod)) try {
-                for (GlbLiveryTexture& g : glb_livery_textures(f, own_paint(*mod, paint))) {
+                for (GlbLiveryTexture& g : glb_livery_textures(f, own_paint(*mod, paint), 8192, mod->paints.empty() ? 0 : int(size_t(std::max(paint, 0)) % mod->paints.size()))) {
                     scene::Texture t;
                     t.name = g.name;
                     t.width = g.width, t.height = g.height;

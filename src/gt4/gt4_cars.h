@@ -14,7 +14,9 @@
 namespace gt3r::gt4 {
 
 // The converter's version: cars made by another are made again.
-constexpr int kCarsVersion = 3;
+constexpr int kCarsVersion = 4;
+// The most paints a car gets of GT4's.
+constexpr int kMaxPaints = 6;
 // The id of the mod the cars are to the game's loaders.
 constexpr const char* kCarsModId = "gt4_cars";
 

@@ -15,10 +15,52 @@
 #include <set>
 
 namespace gt3r::gt4 {
+namespace {
+
+// The car's paints: in its file, else in the one next to it.
+ByteSpan paints_of(ByteSpan file, ByteSpan pat_file, const gt4r::car::CarFile& c) {
+    return c.body_paint && c.body_paint < file.size() ? file.subspan(c.body_paint) : pat_file;
+}
+
+// The body's texture and shape set in a paint.
+Bytes painted_set(ByteSpan file, ByteSpan pat_file, u32 paint) {
+    const gt4r::car::CarFile c = gt4r::car::CarFile::parse(file);
+    const ByteSpan pat = paints_of(file, pat_file, c), body = file.subspan(c.body);
+    return gt4r::car::paint_count(pat) > 0 ? gt4r::car::apply_paint(body, pat, paint) : Bytes(body.begin(), body.end());
+}
+
+scene::Model build_body(const Bytes& set, const std::string& model, int level, int brake) {
+    gt4r::mdls::Options mo;
+    mo.model = 0;
+    mo.scene.resolve_callbacks = true;
+    mo.scene.resolve_listed_only = true;
+    mo.scene.callback_values = {{0, brake}, {7, level}};
+    return gt4r::mdls::build_model(set, mo, model);
+}
+
+ByteSpan wheel_paints(ByteSpan file, const gt4r::car::CarFile& c) {
+    return c.wheel && c.wheel_paint && c.wheel_paint < file.size() ? file.subspan(c.wheel_paint) : ByteSpan{};
+}
+
+} // namespace
+
+u32 car_paint_count(ByteSpan file, ByteSpan pat) { return gt4r::car::paint_count(paints_of(file, pat, gt4r::car::CarFile::parse(file))); }
+
+std::vector<scene::Texture> car_body_textures(ByteSpan file, ByteSpan pat, const std::string& model, u32 paint, bool lights) {
+    return build_body(painted_set(file, pat, paint), model, lights ? 1 : 0, 0).textures;
+}
+
+bool car_rim_differs(ByteSpan file, u32 paint, u32 other) {
+    const gt4r::car::CarFile c = gt4r::car::CarFile::parse(file);
+    const ByteSpan pat = wheel_paints(file, c);
+    if (std::max(paint, other) >= gt4r::car::paint_count(pat)) return false;
+    const Bytes a = gt4r::car::apply_paint(file.subspan(c.wheel), pat, paint), b = gt4r::car::apply_paint(file.subspan(c.wheel), pat, other);
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::abs(int(a[i]) - int(b[i])) > 24) return true;
+    return false;
+}
 
 scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& model, u32 paint, float lift, bool lights) {
-    const ByteSpan file = car_file;
-    Bytes pat(pat_file.begin(), pat_file.end());
     // The body's lamps (docs/formats/model.md in GT4 Revisited, "Callbacks"): GT4 draws a lamp's lens in a switch,
     // callback 7 the lamp level (0 lights off, 1 on: the lit head and tail lenses) and callback 0 the brake (1: the
     // lit brake lenses). GT3 has no switches: the body is drawn with the brake off and the lights `lights` (on: the
@@ -26,19 +68,8 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
     // models"): the lit lenses of lights on self-lit ("lamp"); the brake's two cases both kept, its lit lenses drawn
     // only in GT3's brake body (while braking, and as tail lamps after sunset: "brakeon") and the unlit ones only
     // outside it ("brakeoff").
-    const gt4r::car::CarFile c = gt4r::car::CarFile::parse(file);
-    if (c.body_paint && c.body_paint < file.size()) pat = Bytes(file.begin() + ptrdiff_t(c.body_paint), file.end());
-    const bool painted = gt4r::car::paint_count(pat) > 0;
-    const Bytes set = painted ? gt4r::car::apply_paint(ByteSpan(file).subspan(c.body), pat, paint)
-                              : Bytes(file.begin() + ptrdiff_t(c.body), file.end());
-    auto build = [&](int level, int brake) {
-        gt4r::mdls::Options mo;
-        mo.model = 0;
-        mo.scene.resolve_callbacks = true;
-        mo.scene.resolve_listed_only = true;
-        mo.scene.callback_values = {{0, brake}, {7, level}};
-        return gt4r::mdls::build_model(set, mo, model);
-    };
+    const Bytes set = painted_set(car_file, pat_file, paint);
+    auto build = [&](int level, int brake) { return build_body(set, model, level, brake); };
     // The builds compared shape by shape: a primitive's mark is its texture and its triangles' corners.
     auto mark = [](const scene::Mesh& mesh, const scene::Primitive& p) {
         double sx = 0, sy = 0, sz = 0;
@@ -202,8 +233,9 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
     return m;
 }
 
-Bytes car_body_glb(const scene::Model& body) {
+Bytes car_body_glb(const scene::Model& body, const std::vector<std::vector<scene::Texture>>& paints) {
     GlbExportOptions go;
+    if (!paints.empty()) go.paints = &paints;
     go.glass_by_flag = true;
     go.reflections = true; // (the reflection passes above)
     return export_glb(body, go);
@@ -215,7 +247,7 @@ Bytes car_body_glb(const scene::Model& body) {
 // wheel and tire sets are in units of their own: across them the tire model's outer radius is the tire's, along x one
 // unit is the tire's width (car_model.cpp build_car); GT3 sizes a rim to the tyre's radius less three quarters of its
 // sidewall.
-Bytes car_rim_glb(ByteSpan file, const std::string& model, const std::string& tyre) {
+Bytes car_rim_glb(ByteSpan file, const std::string& model, const std::string& tyre, u32 paint) {
     unsigned w_mm = 0, aspect = 0, rim_in = 0;
     if (std::sscanf(tyre.c_str(), "%u/%uR%u", &w_mm, &aspect, &rim_in) != 3) {
         return {};
@@ -240,7 +272,10 @@ Bytes car_rim_glb(ByteSpan file, const std::string& model, const std::string& ty
     wo.model = 0;
     wo.scene.outside_sets[gt4r::mdls::kWheelFaceSlot] = gt4r::mdls::kWheelFaceSet;
     wo.scene.wheel_face = 0;
-    scene::Model rim = gt4r::mdls::build_model(ByteSpan(file).subspan(c.wheel), wo, model + "_rim");
+    const ByteSpan own = file.subspan(c.wheel), pat = wheel_paints(file, c);
+    // (its first paint is the set as it stands)
+    const Bytes set = paint && gt4r::car::paint_count(pat) ? gt4r::car::apply_paint(own, pat, paint) : Bytes(own.begin(), own.end());
+    scene::Model rim = gt4r::mdls::build_model(set, wo, model + "_rim");
     const float sr = radius / tr / gt3_unit, sx = width / (tx1 - tx0) / gt3_unit;
     for (scene::Mesh& m : rim.meshes)
         for (scene::Vertex& v : m.vertices) { // (the set's outer face is at x = 0 facing +x already, as GT3's)

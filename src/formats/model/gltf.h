@@ -43,6 +43,9 @@ struct ClutSet;
 
 struct GlbOptions {
     std::optional<std::array<float, 3>> paint; // replaces the paint materials' colour (0..1)
+    // The body's paint, for a file that carries its textures in several (GlbExportOptions::paints): 0 the textures its
+    // materials name, 1 up the others (past them: 0).
+    int paint_images = 0;
     bool reflections = true;                   // environment-map passes on paint and glass
     u32 max_texture_dim = 8192;                // larger embedded images are rejected (downloads: 2048)
     // A livery (race/custom_paints.h): its pictures over the textures, keyed by the embedded images as they
@@ -115,7 +118,7 @@ struct GlbLiveryTexture {
 // The textures of a .glb's triangles with UVs: every embedded PNG drawn, one per key, and the paint materials
 // that have none. Throws FormatError on malformed files.
 std::vector<GlbLiveryTexture> glb_livery_textures(ByteSpan file, const std::optional<std::array<float, 3>>& paint,
-                                                  u32 max_texture_dim = 8192);
+                                                  u32 max_texture_dim = 8192, int paint_images = 0);
 
 // The same .glb with every image our own: each embedded PNG decoded and encoded again by our
 // PNG encoder, every other image (JPEG, or a file beside it) a 1x1 white PNG (what load_glb

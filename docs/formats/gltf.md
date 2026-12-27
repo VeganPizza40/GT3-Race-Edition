@@ -64,6 +64,12 @@ surfaces' colors (about a fifth of Trial Mountain's triangles), and the course r
   colors past 0x80); Trial Mountain's GT3 textures are not (texels past 0x80): those stay as
   they are, and their primitives draw darker in a 3D program than in the game.
 
+### Other paints
+
+A car body can carry its textures in several paints (the cars made from a GT4 disc): the file's own `extras`
+(`"gt3r": {"paints": [...]}`) hold a list per paint after the first, each of pairs `[image, its image in that paint]`. The
+other paints' images follow the rest and no material names them, so any other program shows the first paint.
+
 ## Materials: the draw state
 
 One material per distinct draw state (a primitive's flags, alpha reference, lighting,

@@ -824,7 +824,7 @@ std::vector<PaintInfo> CarPicker::paints(App& app, const PickerCar& c) const {
         for (size_t i = 0; i < m->paints.size(); ++i)
             if (c.garage < 0 || int(i) == c.paint) {
                 const std::array<float, 3>& v = m->paints[i].second;
-                out.push_back({byte(v[0]) | byte(v[1]) << 8 | byte(v[2]) << 16, ""});
+                out.push_back({byte(v[0]) | byte(v[1]) << 8 | byte(v[2]) << 16, m->paints[i].first});
             }
     } else if (app.vfs()) {
         static race::CarColors colors; // the disc's paint table, when GT Mode data is not loaded

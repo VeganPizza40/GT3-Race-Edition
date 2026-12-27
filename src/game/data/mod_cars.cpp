@@ -397,6 +397,10 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "eve") d.model_time[1] = v;
                 else if (key == "night") d.model_time[2] = v;
                 else if (key == "wheel") d.wheel = v;
+                else if (key == "paint_wheels") {
+                    std::istringstream names(v);
+                    for (std::string w; names >> w;) d.paint_wheels.push_back(w);
+                }
                 else if (key == "lower_mm") {
                     if (auto n = num()) d.model_lower_mm = float(*n);
                 }
@@ -725,7 +729,7 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     if (auto e = db.engine(engine_id)) ps = e->curve_peak_ps() * float(e->torque_scale_pct) / 100.0f;
     choose_arcade_class(def, float(weight), ps, m);
     m.driver_side = def.driver_side;
-    m.wheel = def.wheel;
+    m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
     m.picture = mod_path(def.file, def.picture);
     m.thumb = mod_path(def.file, def.thumb);
     m.logo = mod_path(def.file, def.logo);
@@ -1136,7 +1140,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
         // Power: the curve's peak with the hidden output factor.
         choose_arcade_class(def, float(weight), peak_kw * 1.35962f * float(output_pct) / 100.0f, m);
     }
-    m.wheel = def.wheel;
+    m.wheel = def.wheel, m.paint_wheels = def.paint_wheels;
     m.driver_side = def.driver_side;
     m.model_lower = def.model_lower_mm * 0.001f;
     m.wheel_room_front_mm = def.wheel_room_front_mm, m.wheel_room_rear_mm = def.wheel_room_rear_mm;

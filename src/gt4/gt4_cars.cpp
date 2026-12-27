@@ -15,6 +15,7 @@
 #include <SDL3/SDL_filesystem.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -55,6 +56,13 @@ float rdf(ByteSpan d, size_t at) {
 // DEFAULT_PARTS: {u32 row, u32 table}, by the table's place in the database's own list.
 enum PartTable : u32 { kChassis = 6, kRacingModify = 7, kDrivetrain = 10, kGear = 11, kEngine = 12, kFrontTire = 25, kRearTire = 26 };
 
+// A paint of a car's: its place in the car's paint file, its colour in GT4's lists, its name ("" for a race car's).
+struct Paint {
+    u32 index = 0;
+    std::array<u8, 3> rgb{};
+    std::string name;
+};
+
 struct Specs {
     explicit Specs(gt4r::Disc& d) : disc(d) {
         // (specdb/<version>/: its folder differs between the releases)
@@ -68,20 +76,40 @@ struct Specs {
         cars = parse_spec_labels(read("GENERIC_CAR.idi"));
         springs = parse_spec_labels(read("SUSPENSION.idi"));
         strings = parse_spec_strings(read("UnistrDB.sdb"));
-        // The body's file: the car's first paint's name ("bntl0001_0"), whatever the language of the paint tables.
+        // The paint tables, one set per language: English colour names where the disc has them.
+        std::string language;
+        const std::string head = folder + "CAR_VARIATION_";
         for (const gt4r::ImageFile& f : d.files()) {
-            const std::string head = folder + "CAR_VARIATION_";
             if (f.path.rfind(head, 0) != 0 || f.path.compare(f.path.size() - 4, 4, ".idi") != 0) continue;
-            const std::string language = f.path.substr(head.size(), f.path.size() - head.size() - 4);
-            std::map<u32, std::string> paints;
-            for (const auto& [name, id] : parse_spec_labels(read("VARIATION" + language + ".idi"))) paints[id] = name;
-            const SpecTable first = table("CAR_VARIATION_" + language);
-            for (const auto& [car, id] : parse_spec_labels(read("CAR_VARIATION_" + language + ".idi")))
-                if (const Bytes* row = first.find(id))
-                    if (auto n = paints.find(rd32(*row, 0)); n != paints.end()) models[car] = n->second.substr(0, n->second.rfind('_'));
-            break;
+            const std::string l = f.path.substr(head.size(), f.path.size() - head.size() - 4);
+            if (language.empty() || l == "american" || (l == "british" && language != "american")) language = l;
         }
+        if (language.empty()) return;
+        std::vector<std::pair<u32, Bytes>> rows; // (a row per paint, those of one car under one id)
+        SpecTable::parse(read("VARIATION" + language + ".dbt"), &rows);
+        std::vector<std::string> names;
+        if (vol_has(language + "_StrDB.sdb")) names = parse_spec_strings(read(language + "_StrDB.sdb"));
+        std::map<u32, std::vector<Paint>> paints_of;
+        for (const auto& [id, row] : rows) {
+            if (row.size() < 39 || rd32(row, 4) == 0) continue;
+            Paint p;
+            p.index = rd32(row, 4) - 1;
+            for (size_t k = 0; k < 3; ++k) p.rgb[k] = row[36 + k];
+            if (const u32 n = rd32(row, 12); n < names.size()) p.name = names[n];
+            paints_of[id].push_back(p);
+        }
+        // The body's file: the car's first paint's name ("bntl0001_0"), whatever the language of the paint tables.
+        std::map<u32, std::string> labels;
+        for (const auto& [name, id] : parse_spec_labels(read("VARIATION" + language + ".idi"))) labels[id] = name;
+        const SpecTable first = table("CAR_VARIATION_" + language);
+        for (const auto& [car, id] : parse_spec_labels(read("CAR_VARIATION_" + language + ".idi")))
+            if (const Bytes* row = first.find(id))
+                if (auto n = labels.find(rd32(*row, 0)); n != labels.end()) {
+                    models[car] = n->second.substr(0, n->second.rfind('_'));
+                    paints[car] = paints_of[n->first];
+                }
     }
+    bool vol_has(const std::string& name) { return disc.volume().find(folder + name) != nullptr; }
     Bytes read(const std::string& name) {
         const Volume::Entry* e = disc.volume().find(folder + name);
         if (!e) throw FormatError("the disc has no " + folder + name);
@@ -95,6 +123,7 @@ struct Specs {
     SpecTable generic, parts, chassis, engine, gear, drivetrain, modify, suspension, front, rear, size;
     std::map<std::string, u32> cars, springs;
     std::map<std::string, std::string> models;
+    std::map<std::string, std::vector<Paint>> paints;
     std::vector<std::string> strings;
 };
 
@@ -244,6 +273,48 @@ int wheel_room(const scene::Model& body, const Car& c, int axle) {
     return room >= 0 ? std::max(0, room - 5) : 999;
 }
 
+std::array<double, 3> lab(const std::array<u8, 3>& rgb) {
+    double l[3];
+    for (size_t k = 0; k < 3; ++k) l[k] = std::pow(rgb[k] / 255.0, 2.2);
+    auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116; };
+    const double x = f((0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.9505), y = f(0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]),
+                 z = f((0.0193 * l[0] + 0.1192 * l[1] + 0.9505 * l[2]) / 1.089);
+    return {116 * y - 16, 500 * (x - y), 200 * (y - z)};
+}
+
+// The paints a car is given of GT4's (up to 29): its first, then each time the one least like those taken.
+std::vector<Paint> choose_paints(std::vector<Paint> all, u32 count) {
+    std::erase_if(all, [&](const Paint& p) { return p.index >= std::max(count, 1u); });
+    std::stable_sort(all.begin(), all.end(), [](const Paint& a, const Paint& b) { return a.index < b.index; });
+    all.erase(std::unique(all.begin(), all.end(), [](const Paint& a, const Paint& b) { return a.index == b.index; }), all.end());
+    std::vector<Paint> out;
+    if (all.empty() || all[0].index != 0) return out;
+    out.push_back(all[0]), all.erase(all.begin());
+    auto apart = [&](const Paint& p) {
+        double least = 1e9;
+        const auto a = lab(p.rgb);
+        for (const Paint& o : out) {
+            const auto b = lab(o.rgb);
+            least = std::min(least, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+        }
+        return least;
+    };
+    while (!all.empty() && int(out.size()) < kMaxPaints) {
+        const auto next = std::max_element(all.begin(), all.end(), [&](const Paint& a, const Paint& b) { return apart(a) < apart(b); });
+        out.push_back(*next), all.erase(next);
+    }
+    // The lists' names, plain and each once ("Colour 2" for a paint without).
+    std::set<std::string> used;
+    for (size_t k = 0; k < out.size(); ++k) {
+        std::string& n = out[k].name;
+        const bool plain = std::all_of(n.begin(), n.end(), [](char c) { return c >= 0x20 && c < 0x7F && !std::strchr("=;#[]", c); });
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        while (!n.empty() && n.front() == ' ') n.erase(n.begin());
+        if (!plain || n.empty() || !used.insert(to_lower(n)).second) n = "Colour " + std::to_string(k + 1);
+    }
+    return out;
+}
+
 struct Writer {
     std::string root;
     void operator()(const std::string& path, ByteSpan data) const {
@@ -275,15 +346,38 @@ void make_car(Specs& db, const IniDocument::Section& entry, const Writer& write,
     const float lift = c.ride * 0.001f;
     // The races' body with the lights off, the evening's and night's with them on, the showroom's.
     const scene::Model body = car_body(race, race_pat, c.model, 0, lift, false);
-    write("models/" + gt3 + ".glb", car_body_glb(body));
-    write("models/" + gt3 + "_lights.glb", car_body_glb(car_body(race, race_pat, c.model, 0, lift, true)));
+    // Its paints: a body's textures in each go with its model.
+    const auto listed = db.paints.find(label);
+    const std::vector<Paint> paints = choose_paints(listed == db.paints.end() ? std::vector<Paint>{} : listed->second,
+                                                    std::min(car_paint_count(race, race_pat), car_paint_count(menu, menu_pat)));
+    auto others = [&](const Bytes& file, const Bytes& pat, bool lights) {
+        std::vector<std::vector<scene::Texture>> out;
+        for (size_t k = 1; k < paints.size(); ++k) out.push_back(car_body_textures(file, pat, c.model, paints[k].index, lights));
+        return out;
+    };
+    write("models/" + gt3 + ".glb", car_body_glb(body, others(race, race_pat, false)));
+    write("models/" + gt3 + "_lights.glb", car_body_glb(car_body(race, race_pat, c.model, 0, lift, true), others(race, race_pat, true)));
     const scene::Model show = car_body(menu, menu_pat, c.model, 0, lift, false);
-    write("models/" + gt3 + "_menu.glb", car_body_glb(show));
-    // Its own rims, a mod wheel only it wears (a wheel's label is at most 32 characters: the body's name).
+    write("models/" + gt3 + "_menu.glb", car_body_glb(show, others(menu, menu_pat, false)));
+    // Its own rims, a mod wheel only it wears (a wheel's label is at most 32 characters: the body's name), another for each
+    // paint whose rims look different.
     const std::string rim = "gt4_" + c.model;
-    write("models/" + rim + ".glb", car_rim_glb(race, c.model, c.tyre[0].text()));
-    write("models/" + rim + "_menu.glb", car_rim_glb(menu, c.model, c.tyre[0].text()));
-    write("wheels/" + rim + ".ini", "[wheel]\nlabel = " + rim + "\nfor_sale = no\nrace = models/" + rim + ".glb\nmenu = models/" + rim + "_menu.glb\n");
+    std::vector<std::pair<u32, std::string>> rims; // (the paint it was made in, its label)
+    std::string paint_wheels;
+    for (size_t k = 0; k < std::max<size_t>(paints.size(), 1); ++k) {
+        const u32 paint = k ? paints[k].index : 0;
+        const auto same = std::find_if(rims.begin(), rims.end(), [&](const auto& r) { return !car_rim_differs(race, r.first, paint) && !car_rim_differs(menu, r.first, paint); });
+        if (same != rims.end()) {
+            paint_wheels += " " + same->second;
+            continue;
+        }
+        const std::string name = k ? rim + "_" + std::to_string(k + 1) : rim;
+        rims.emplace_back(paint, name);
+        paint_wheels += " " + name;
+        write("models/" + name + ".glb", car_rim_glb(race, c.model, c.tyre[0].text(), paint));
+        write("models/" + name + "_menu.glb", car_rim_glb(menu, c.model, c.tyre[0].text(), paint));
+        write("wheels/" + name + ".ini", "[wheel]\nlabel = " + name + "\nfor_sale = no\nrace = models/" + name + ".glb\nmenu = models/" + name + "_menu.glb\n");
+    }
     // Its picture.
     gt4r::car::Wheels w;
     w.wheelbase = float(c.wheelbase) * 0.001f;
@@ -330,7 +424,9 @@ void make_car(Specs& db, const IniDocument::Section& entry, const Writer& write,
          (drive.empty() ? c.drive : drive) + "\ngears = " + c.gears + "\nfinal_drive = " + c.final_drive + "\n\n[tires]\nfront = " +
          c.tyre[0].text() + "\nrear = " + c.tyre[1].text() + "\n" + (grip.empty() ? "" : "grip_pct = " + grip + "\n");
     t += "\n[model]\nrace = models/" + gt3 + ".glb\nmenu = models/" + gt3 + "_menu.glb\neve = models/" + gt3 + "_lights.glb\nnight = models/" +
-         gt3 + "_lights.glb\nwheel = " + rim + "\n\n" + lamps(race, lift);
+         gt3 + "_lights.glb\nwheel = " + rim + "\n" + (rims.size() > 1 ? "paint_wheels =" + paint_wheels + "\n" : "") + "\n" + lamps(race, lift);
+    if (!paints.empty()) t += "\n[paints]\n";
+    for (const Paint& p : paints) t += p.name + format(" = #%02X%02X%02X\n", p.rgb[0], p.rgb[1], p.rgb[2]);
     t += "\n[dealer]\nfor_sale = yes\ndescription = From Gran Turismo 4: " + format("%d HP", hp) +
          (no_engine ? "" : " from a " + c.displacement + " " + c.layout.substr(0, c.layout.find(' '))) + ".\nicon = images/" + gt3 + "_icon.png\n\n[arcade]\nclass = auto\n";
     std::string ref;

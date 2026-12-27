@@ -4,11 +4,14 @@
 #include "test_framework.h"
 
 #include "base/config.h"
+#include "base/file.h"
+#include "formats/model/gltf.h"
 #include "gt4/gt4_cars.h"
 #include "gt4/spec_db.h"
 
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 
 using namespace gt3r;
 
@@ -80,5 +83,51 @@ TEST(gt4_car_from_disc) {
     for (const char* f : {"models/_155_v6ti_dtm_93_gt4.glb", "models/_155_v6ti_dtm_93_gt4_lights.glb", "models/_155_v6ti_dtm_93_gt4_menu.glb",
                           "models/gt4_alfa0005.glb", "images/_155_v6ti_dtm_93_gt4_icon.png", "mod.ini"})
         CHECK(std::filesystem::exists(dir / f));
+    std::filesystem::remove_all(dir);
+}
+
+// A car of many paints gets six of them at most, its first first, each drawn from textures of its own; its rims follow.
+TEST(gt4_car_paints) {
+    const char* disc = std::getenv("GT3R_GT4_DISC");
+    if (!disc || !*disc) SKIP("no GT4 disc (GT3R_GT4_DISC)");
+    const auto dir = std::filesystem::temp_directory_path() / "gt3r_test_gt4_paints";
+    std::filesystem::remove_all(dir);
+    CHECK(gt4::make_cars(disc, dir.string(), {"charger_superbee_426_hemi_71", "s800_66", "_155_v6ti_dtm_93"},
+                         [](size_t, size_t, const std::string&, const std::string& e) { return e.empty(); }));
+    auto paints = [&](const std::string& car) {
+        const auto ini = IniDocument::load((dir / ("cars/" + car + "_gt4.ini")).string());
+        std::vector<std::string> out;
+        for (const auto& s : ini->sections())
+            if (s.name == "paints")
+                for (const auto& [name, colour] : s.entries) out.push_back(name);
+        return out;
+    };
+    const std::vector<std::string> charger = paints("charger_superbee_426_hemi_71"); // (GT4 has 29)
+    CHECK(charger.size() == size_t(gt4::kMaxPaints) && charger[0] == "Hemi-Orange");
+    CHECK(std::set<std::string>(charger.begin(), charger.end()).size() == charger.size());
+    CHECK(paints("_155_v6ti_dtm_93").size() == 1);
+    const auto s800 = IniDocument::load((dir / "cars/s800_66_gt4.ini").string());
+    CHECK(s800->get("model", "paint_wheels") == "gt4_hond0015 gt4_hond0015_2");
+    CHECK(std::filesystem::exists(dir / "models/gt4_hond0015_2.glb"));
+    for (const char* kind : {"", "_lights", "_menu"}) {
+        const auto file = read_host_file((dir / ("models/charger_superbee_426_hemi_71_gt4" + std::string(kind) + ".glb")).string());
+        CHECK(file.has_value());
+        std::set<std::vector<u32>> seen;
+        size_t vertices = 0;
+        for (int k = 0; k < gt4::kMaxPaints; ++k) {
+            GlbOptions o;
+            o.paint_images = k;
+            const scene::Model m = load_glb(*file, o);
+            if (!k) vertices = m.meshes[0].vertices.size();
+            CHECK(m.meshes[0].vertices.size() == vertices);
+            std::vector<u32> texels;
+            for (const scene::Texture& t : m.textures) texels.insert(texels.end(), t.rgba.begin(), t.rgba.end());
+            seen.insert(std::move(texels));
+        }
+        CHECK(seen.size() == size_t(gt4::kMaxPaints));
+        GlbOptions past; // (a paint the file has not: its first)
+        past.paint_images = 99;
+        CHECK(load_glb(*file, past).textures.size() == load_glb(*file).textures.size());
+    }
     std::filesystem::remove_all(dir);
 }

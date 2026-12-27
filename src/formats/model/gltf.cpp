@@ -428,13 +428,22 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
     // glTF image -> model texture; for a material with export_glb's state (`ours`), by the glTF texture: its sampler's
     // flags and its texel scale apply.
     std::map<std::pair<int, int>, int> image_tex;
+    // The chosen paint's pictures (GlbOptions::paint_images): image -> the one drawn in its place, texels as they are.
+    std::map<int, int> painted;
+    if (opt.paint_images > 0)
+        for (const Value& e : g.doc["extras"]["gt3r"]["paints"][size_t(opt.paint_images - 1)].items()) {
+            const int from = e[0].integer(-1), to = e[1].integer(-1);
+            if (from >= 0 && to >= 0 && size_t(to) < g.doc["images"].size()) painted[from] = to;
+        }
     auto texture_for = [&](int gltf_texture, bool ours, float scale) -> int {
         const Value& t = g.doc["textures"][size_t(gltf_texture)];
         int img = t["source"].integer(-1);
         if (img < 0) return 0;
         const std::pair<int, int> key{img, ours ? gltf_texture : -1};
         if (auto it = image_tex.find(key); it != image_tex.end()) return it->second;
-        const Value& im = g.doc["images"][size_t(img)];
+        const auto other = painted.find(img);
+        if (other != painted.end()) scale = 1;
+        const Value& im = g.doc["images"][size_t(other != painted.end() ? other->second : img)];
         int idx = 0;
         if (im.has("bufferView") && (im["mimeType"].string() == "image/png" || im["mimeType"].string().empty())) {
             PngImage png = decode_png(g.view(im["bufferView"].integer()), opt.max_texture_dim);
@@ -758,9 +767,11 @@ scene::Model load_glb(ByteSpan d, const GlbOptions& opt, const std::string& name
     return load(d, opt, name, opt.livery ? &parts : nullptr);
 }
 
-std::vector<GlbLiveryTexture> glb_livery_textures(ByteSpan d, const std::optional<std::array<float, 3>>& paint, u32 max_texture_dim) {
+std::vector<GlbLiveryTexture> glb_livery_textures(ByteSpan d, const std::optional<std::array<float, 3>>& paint, u32 max_texture_dim,
+                                                  int paint_images) {
     GlbOptions opt;
     opt.paint = paint;
+    opt.paint_images = paint_images;
     opt.reflections = false;
     opt.max_texture_dim = max_texture_dim;
     std::vector<LiveryPart> parts;

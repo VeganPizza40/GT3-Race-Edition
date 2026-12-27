@@ -46,6 +46,10 @@ struct GlbExportOptions {
     // Only the primitives marked scene::kGlass are named "glass_" (a car whose other blended surfaces are decals, which a
     // window's reflection pass would cover whole: gt3tool gt4-car).
     bool glass_by_flag = false;
+    // The body's other paints: for each, the model's textures in it (as many, in the model's order). Those that differ
+    // are carried as images no material draws, listed in the file's extras ("gt3r": {"paints": [[[image, its image in
+    // that paint], ...], ...]}); load_glb draws one with GlbOptions::paint_images. For a file of one model.
+    const std::vector<std::vector<scene::Texture>>* paints = nullptr;
 };
 
 Bytes export_glb(const scene::Model& model, const GlbExportOptions& opt = {});

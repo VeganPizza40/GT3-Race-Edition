@@ -6,7 +6,7 @@
 
 namespace gt3r::gt4 {
 
-SpecTable SpecTable::parse(ByteSpan d) {
+SpecTable SpecTable::parse(ByteSpan d, std::vector<std::pair<u32, Bytes>>* every) {
     if (!has_magic(d, "GTDB")) throw FormatError("not a GTDB table");
     SpecTable t;
     const u32 n = rd32(d, 8);
@@ -58,7 +58,9 @@ SpecTable SpecTable::parse(ByteSpan d) {
                     row[c] = s[k++];
                 }
         }
-        t.rows[rd32(d, 16 + size_t(i) * 8)] = std::move(row);
+        const u32 id = rd32(d, 16 + size_t(i) * 8);
+        if (every) every->emplace_back(id, row);
+        t.rows[id] = std::move(row);
     }
     return t;
 }

@@ -384,6 +384,7 @@ void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& n
     if (!loaded) {
         GlbOptions go;
         go.paint = mod.paint;
+        go.paint_images = mod.paint_images;
         go.livery = mod.livery.get();
         go.livery_paint = mod.livery_paint;
         loaded = load_glb(*mod.glb, go, name);

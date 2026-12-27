@@ -329,6 +329,7 @@ struct ModCar {
     std::array<std::string, kCarScenes> model_files;
     const std::string& model_file(CarScene s) const { return model_files[size_t(s)]; }
     std::string wheel; // rim (wheel/<label> on the disc); empty = the donor's
+    std::vector<std::string> paint_wheels; // ... in each of `paints`
     std::optional<DriverSide> driver_side; // the side its file gives (CarDatabase::driver_side)
     float model_lower = 0; // metres to move a glTF body down from its own ground line
     std::optional<u16> wheel_room_front_mm, wheel_room_rear_mm; // (ours) ModCarDef's: the room over its tyres

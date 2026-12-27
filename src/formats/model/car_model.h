@@ -75,6 +75,7 @@ struct CarBodyMod {
     // so the glTF body is moved down by this much (metres).
     float glb_ground = 0;
     std::optional<std::array<float, 3>> paint; // colour of the glTF paint materials (0..1)
+    int paint_images = 0; // ... and the glTF body's textures in it (GlbOptions::paint_images)
     // A mod car's paints are its own (race::paint_key: "mod:<label>"): the name load_car_model asks the paint
     // resolver under, in place of the body's. Empty: not a mod car.
     std::string paint_key;

@@ -600,6 +600,7 @@ A car can bring a body of its own instead, as a binary glTF file:
 [model]
 file = models/my_car.glb       ; relative to the mod folder
 wheel = ozw004_b               ; optional: a rim from the disc (gt3r --browse wheel/) or a mod wheel's label
+paint_wheels = my_rim my_rim_2 ; optional: the rim in each of [paints], in their order, where the rims are painted too
 lower_mm = 10                  ; optional: move the body down (negative = up) to fine-tune ride height
 
 [paints]                       ; in menu order; applied to the paint materials (pictures: "Liveries")

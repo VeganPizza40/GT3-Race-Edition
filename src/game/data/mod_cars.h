@@ -91,6 +91,7 @@ struct ModCarDef {
     std::array<std::string, 3> model_time; // day, eve, night
     float model_lower_mm = 0; // [model] lower_mm: move the body down (negative = up)
     std::string wheel; // [model] wheel: a rim from the disc (wheel/<label>) instead of the donor's
+    std::vector<std::string> paint_wheels; // [model] paint_wheels: that rim in each of [paints], in their order (none: `wheel`)
     race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (race/car_lamp_list.h)
     // [paints] name = #RRGGBB, in menu order
     std::vector<std::pair<std::string, std::array<float, 3>>> paints;

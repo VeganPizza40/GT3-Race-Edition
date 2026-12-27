@@ -26,7 +26,8 @@ struct SpecTable {
     size_t row_size = 0;
     std::map<u32, Bytes> rows; // by id
     // Throws FormatError.
-    static SpecTable parse(ByteSpan dbt);
+    // `every` (when given) receives each row in the file's order: a table can hold several of one id (a car's paints).
+    static SpecTable parse(ByteSpan dbt, std::vector<std::pair<u32, Bytes>>* every = nullptr);
     const Bytes* find(u32 id) const;
 };
 

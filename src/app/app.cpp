@@ -1614,6 +1614,11 @@ void App::pointer_script() {
             e.key.down = true;
             input_->handle_event(e);
             dispatch(e);
+        } else if (verb == "type" && colon != std::string::npos) { // type:<text>: the text a real keyboard sends
+            SDL_Event e{};
+            e.type = SDL_EVENT_TEXT_INPUT;
+            e.text.text = step.c_str() + colon + 1;
+            dispatch(e);
         } else if (verb == "tap") {
             SDL_Event e{};
             e.type = SDL_EVENT_FINGER_DOWN;

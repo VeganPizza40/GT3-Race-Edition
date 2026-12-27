@@ -1,4 +1,4 @@
-// The Extras tab's Car database and Jukebox in Gran Turismo 3: Sport's look (mockups approved 2026-12-27).
+// The Extras tab's Car database, Jukebox and Replays in Gran Turismo 3: Sport's look (mockups approved 2026-12-27).
 //
 // Car database: every car, by maker, race class or theme; the chosen one turning beside its class, balance, main
 // specifications and power curve, and straight into a race or a time trial. The older page with GT Mode's data and the
@@ -7,21 +7,29 @@
 #include "app/app.h"
 #include "app/online_pickers.h"
 #include "app/screen_registry.h"
+#include "app/screen_race.h"
 #include "app/sport_widgets.h"
+#include "app/text_keyboard.h"
+#include "base/log.h"
 #include "formats/bgm_index.h"
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
+#include "game/course_groups.h"
 #include "game/net_car.h"
 #include "game/race_classes.h"
+#include "race/exact_setup.h"
+#include "race/replay_library.h"
 #include "vfs/vfs.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <set>
+#include <utility>
 
 namespace gt3r {
 
@@ -41,7 +49,30 @@ std::string fmt(const char* f, ...) {
     return buf;
 }
 
-// What the two pages share: the design space, the pointer, the hits and the cursor.
+text::JisTable disc_letters(App& app) {
+    if (auto f = app.vfs()->read("font/jis2uni.dat")) {
+        try {
+            return text::JisTable::parse(*f);
+        } catch (const std::exception&) {
+        }
+    }
+    return {};
+}
+// Game text in the letters these pages' fonts have.
+std::string latin(const std::string& s, const text::JisTable& jis) {
+    std::string out;
+    for (char32_t c : text::decode_game_text(ByteSpan(reinterpret_cast<const u8*>(s.data()), s.size()), jis.empty() ? nullptr : &jis)) {
+        if (c >= 0x20 && c < 0x7F) out += char(c);
+        else if (c >= 0xFF01 && c <= 0xFF5E) out += char(c - 0xFEE0);
+        else if (c == 0x30FB || c == 0x2010 || c == 0x2212 || c == 0x2015) out += '-';
+        else if (c == 0x3000) out += ' ';
+        else out += '?';
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+// What the pages share: the design space, the pointer, the hits and the cursor.
 class ExtrasPage : public Screen {
 public:
     bool adaptive_ui() const override { return true; }
@@ -159,25 +190,8 @@ private:
             error_ = db_.player_error();
             return;
         }
-        text::JisTable jis;
-        if (auto f = app.vfs()->read("font/jis2uni.dat")) {
-            try {
-                jis = text::JisTable::parse(*f);
-            } catch (const std::exception&) {
-            }
-        }
-        auto ascii = [&](const std::string& s) { // game text in the letters these fonts have
-            std::string out;
-            for (char32_t c : text::decode_game_text(ByteSpan(reinterpret_cast<const u8*>(s.data()), s.size()), jis.empty() ? nullptr : &jis)) {
-                if (c >= 0x20 && c < 0x7F) out += char(c);
-                else if (c >= 0xFF01 && c <= 0xFF5E) out += char(c - 0xFEE0);
-                else if (c == 0x30FB || c == 0x2010 || c == 0x2212 || c == 0x2015) out += '-';
-                else if (c == 0x3000) out += ' ';
-                else out += '?';
-            }
-            while (!out.empty() && out.back() == ' ') out.pop_back();
-            return out;
-        };
+        const text::JisTable jis = disc_letters(app);
+        auto ascii = [&](const std::string& s) { return latin(s, jis); };
         const game::RaceClasses& classes = game::race_classes();
         for (const data::Car& c : db_.cars()) {
             const std::string model = db_.model_of(c);
@@ -724,11 +738,390 @@ private:
     float bars_[kBars] = {};
 };
 
+// --- Replays (mockup approved 2026-12-27) ----------------------------------------------------------------------------
+
+// Every saved replay of the disc's folder, whatever its course: watched, renamed, deleted. The files are read a few per
+// frame (a long race's takes a moment).
+class ReplaysPage : public ExtrasPage {
+public:
+    bool adaptive_ui() const override { return !naming_; } // (the name box is laid out in the 640 x 360 space)
+    bool clickable(float x, float y) const override {
+        return naming_ ? keyboard_.is_open() && keyboard_.clickable(x, y) : ExtrasPage::clickable(x, y);
+    }
+    void on_event(App& app, const SDL_Event& e) override {
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) via_pad_ = true;
+        else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) via_pad_ = false;
+        if (naming_) name_event(app, e);
+        else pointer_.event(e);
+    }
+
+    void update(App& app, double dt) override {
+        dt_ = float(dt);
+        if (std::exchange(away_, false)) app.menu().suppress(), loaded_ = false; // back from a replay (it may have saved another)
+        menu_music(app, dt);
+        if (!loaded_) load(app);
+        read_some();
+        if (naming_) {
+            if (keyboard_.is_open())
+                if (const TextKeyboard::Result r = keyboard_.update(app.menu(), name_pointer_.take(), text_); r != TextKeyboard::Result::None)
+                    end_naming(app, r == TextKeyboard::Result::Done);
+            return;
+        }
+        if (pointer(app)) return;
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle)) return leave(app);
+        if (m.pressed(PadButton::L1)) set_tab(app, (s_tab + kTabs - 1) % kTabs);
+        if (m.pressed(PadButton::R1)) set_tab(app, (s_tab + 1) % kTabs);
+        if (list_.empty()) return;
+        if (const int k = m.vertical() + m.horizontal() * 5) {
+            const int to = std::clamp(pos_ + k, 0, int(list_.size()) - 1);
+            picker_sound(app, to == pos_ ? "disable" : "cursor");
+            pos_ = to, armed_ = false;
+            settle(true);
+        }
+        if (m.pressed(PadButton::Cross)) return watch(app);
+        if (m.pressed(PadButton::Circle)) return begin_naming(app);
+        if (m.pressed(PadButton::Square)) erase(app);
+    }
+
+    void render(App& app, Ui& ui) override {
+        if (!loaded_) load(app);
+        begin(app, ui);
+        const size_t n = all_.size();
+        heading(ui, v_, "REPLAYS", waiting() ? "Extras \xe2\x80\xba Reading your replays..." : fmt("Extras \xe2\x80\xba %zu replay%s", n, n == 1 ? "" : "s"), 1);
+        tabs(ui, v_, 254, {"ALL", "RACES", "TIME TRIALS"}, s_tab, hits_, kTab);
+        const float bottom = 1080 + ey_ - 82;
+        glass(ui, v_, {kListX, 286, kListW, bottom - 286});
+        if (list_.empty()) {
+            if (!waiting()) {
+                title(ui, v_, 32, kListX + 36, 372, n ? "None of this kind" : "No replays yet", kCream);
+                body(ui, v_, FontFace::Body, 21, kListX + 36, 412, "After a race or a time trial, choose Save replay to keep it here.", kInk, kListW - 72);
+            }
+            prompts(ui, v_, ey_, "{L1} {R1} Tab    {Triangle} Back");
+        } else {
+            render_list(app, ui);
+            render_replay(app, ui, bottom);
+            prompts(ui, v_, ey_, std::string("{Up/Down} Replay    {Cross} Watch    {Circle} Rename    {Square} ") + (armed_ ? "Press again to delete" : "Delete") +
+                                     "    {L1} {R1} Tab    {Triangle} Back");
+        }
+        if (naming_) keyboard_.draw_sport(ui, "RENAME REPLAY", "Its name in the Replays list", text_, "Save");
+    }
+
+private:
+    enum Tab { kAllTab, kRaces, kTrials, kTabs };
+    enum Hit { kTab = 1, kRow, kWatch, kRename, kErase };
+    static constexpr float kListX = 44, kListW = 760, kListY = 330, kRowH = 94, kX = 832, kY = 214;
+
+    int rows() const { return std::max(1, int((1080 + ey_ - 82 - kListY) / kRowH)); }
+    bool waiting() const { return next_ < files_.size(); }
+    static bool race(const race::ReplayEntry& e) { return !e.header.opponents.empty() || !e.header.car2.empty(); }
+    const race::ReplayEntry& at() const { return all_[size_t(list_[size_t(pos_)])]; }
+
+    void load(App& app) {
+        if (!std::exchange(loaded_db_, true) && app.vfs()) units_ = language_units(app.vfs()->language()), db_.load(*app.vfs()), jis_ = disc_letters(app);
+        loaded_ = true;
+        files_ = race::list_replays(race::replay_dir(app.save_folder(), app.vfs() ? app.vfs()->disc_key() : std::string("us")));
+        next_ = 0;
+        all_.clear();
+        build();
+    }
+    void read_some() {
+        if (!waiting()) return;
+        const u64 start = SDL_GetTicks();
+        do
+            if (auto e = race::read_replay_entry(files_[next_++])) all_.push_back(std::move(*e));
+        while (waiting() && SDL_GetTicks() - start < 6);
+        build();
+    }
+    // The tab's replays; the cursor kept on its file.
+    void build() {
+        list_.clear();
+        pos_ = 0;
+        for (size_t i = 0; i < all_.size(); ++i) {
+            if (s_tab != kAllTab && (all_[i].too_old || race(all_[i]) != (s_tab == kRaces))) continue;
+            if (all_[i].path == file_) pos_ = int(list_.size());
+            list_.push_back(int(i));
+        }
+        first_ = std::clamp(first_, pos_ - rows() + 1, pos_);
+        clamp_first();
+    }
+    void clamp_first() { first_ = std::clamp(first_, 0, std::max(0, int(list_.size()) - rows())); }
+    void settle(bool follow) {
+        if (list_.empty()) return;
+        file_ = at().path;
+        if (follow) first_ = std::clamp(first_, pos_ - rows() + 1, pos_);
+        clamp_first();
+    }
+    void set_tab(App& app, int t) {
+        if (t == s_tab) return;
+        s_tab = t, first_ = 0, armed_ = false;
+        picker_sound(app, "cursor");
+        build();
+    }
+
+    static std::string plain(const std::string& s) { // a typed name, in the letters these fonts have
+        std::string out;
+        for (char c : s) out += u8(c) >= 0x20 && u8(c) < 0x7F ? c : '?';
+        return out;
+    }
+    std::string course_name(const std::string& label) const {
+        for (const data::Course& c : db_.courses())
+            if (c.label == label && !c.name.empty()) return latin(c.name, jis_);
+        return game::missing_course_name(label);
+    }
+    const data::Car* car(const std::string& label) const {
+        const data::Car* c = db_.car(label);
+        return c ? c : db_.car(race::exact_base_car(db_, label));
+    }
+    std::string car_name(const std::string& label) const {
+        const data::Car* c = car(label);
+        if (!c) return game::missing_car_name(label);
+        const std::string& n = c->latin_name.empty() ? c->name : c->latin_name;
+        return n.empty() ? label : latin(n, jis_);
+    }
+    std::string name(const race::ReplayEntry& e) const {
+        return !e.header.comment.empty() ? plain(e.header.comment) : e.too_old ? "Older replay" : course_name(e.header.course);
+    }
+    static const char* kind(const race::ReplayEntry& e) {
+        if (e.header.kind == race::ReplayKind::Online) return "Online race";
+        if (!e.header.car2.empty()) return "Split screen";
+        if (!e.header.opponents.empty()) return "Race";
+        return e.header.kind == race::ReplayKind::Practice ? "Practice" : "Time trial";
+    }
+    static int field(const race::ReplayEntry& e) { return 1 + int(e.header.opponents.size()) + (e.header.car2.empty() ? 0 : 1); }
+    static std::string date(const race::ReplayEntry& e, bool time) {
+        if (e.header.saved <= 0) return race::replay_date(e);
+        const std::time_t t = std::time_t(e.header.saved);
+        char buf[40];
+        return std::strftime(buf, sizeof buf, time ? "%d %b %Y, %H:%M" : "%d %b %Y", std::localtime(&t)) ? buf : "";
+    }
+    // Why it cannot be played now ("" = it can).
+    std::string why_not(App& app, const race::ReplayEntry& e) const {
+        if (e.too_old) return "An older version of the game saved this one: it cannot be played any more.";
+        if (!app.vfs() || course_file_path(*app.vfs(), e.header.course).empty())
+            return course_name(e.header.course) + " is not there now. Add its disc or mod to watch this.";
+        std::vector<std::string> cars = e.header.opponents;
+        cars.insert(cars.begin(), e.header.car);
+        if (!e.header.car2.empty()) cars.push_back(e.header.car2);
+        for (const std::string& c : cars)
+            if (!c.empty() && !car(c)) return "A car in it is not there now. Add its disc or mod to watch this.";
+        return {};
+    }
+
+    void watch(App& app) {
+        const race::ReplayEntry& e = at();
+        armed_ = false;
+        if (!why_not(app, e).empty()) return picker_sound(app, "cancel"); // (the page says why)
+        picker_sound(app, "ok");
+        file_ = e.path, away_ = true;
+        LOG_INFO("Replays: watching %s", e.name.c_str());
+        app.push(make_time_trial_screen(e.header.course, e.header.car, e.header.paint, !e.header.automatic, e.path));
+    }
+    void erase(App& app) { // (twice: it cannot be undone)
+        if (!std::exchange(armed_, !armed_)) return picker_sound(app, "cursor");
+        const int gone = list_[size_t(pos_)];
+        const std::string path = at().path;
+        if (!race::delete_replay_file(path)) return picker_sound(app, "cancel");
+        picker_sound(app, "ok");
+        LOG_INFO("Replays: deleted %s", path.c_str());
+        file_ = pos_ + 1 < int(list_.size()) ? all_[size_t(list_[size_t(pos_ + 1)])].path : pos_ ? all_[size_t(list_[size_t(pos_ - 1)])].path : "";
+        all_.erase(all_.begin() + gone);
+        build();
+    }
+    void begin_naming(App& app) {
+        armed_ = false;
+        if (at().too_old) return picker_sound(app, "cancel");
+        picker_sound(app, "ok");
+        naming_ = true, file_ = at().path;
+        text_ = name(at()).substr(0, TextKeyboard::kMaxLength);
+        const bool ours = use_game_keyboard(app, via_pad_);
+        start_text_input(app.window(), ours);
+        if (ours) keyboard_.open("Rename replay", "Save", false);
+    }
+    void end_naming(App& app, bool keep) {
+        naming_ = false;
+        keyboard_.close();
+        stop_text_input(app.window());
+        app.menu().suppress(); // the keys typed are no menu input
+        std::string s(trim(text_));
+        if (!keep || s == name(at())) return;
+        race::ReplayEntry& e = all_[size_t(list_[size_t(pos_)])];
+        if (!race::rename_replay_file(e.path, s)) return picker_sound(app, "cancel"); // ("": its course's name again)
+        e.header.comment = s;
+        picker_sound(app, "ok");
+        LOG_INFO("Replays: %s is now \"%s\"", e.name.c_str(), s.c_str());
+    }
+    void name_event(App& app, const SDL_Event& e) { // (as a saved race's name, screen_quick_race.cpp)
+        const bool open = keyboard_.is_open();
+        float x = 0, y = 0;
+        if (open) {
+            name_pointer_.event(e);
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key != SDLK_UP && e.key.key != SDLK_DOWN && e.key.key != SDLK_LEFT && e.key.key != SDLK_RIGHT)
+                app.menu().suppress();
+        } else if (pointer_down(e, x, y)) {
+            if (const TextKeyboard::Result b = keyboard_.button_at(x, y); b != TextKeyboard::Result::None) end_naming(app, b == TextKeyboard::Result::Done);
+            return;
+        }
+        if (const TextKeyboard::Result r = text_field_event(e, text_, !open); r != TextKeyboard::Result::None) end_naming(app, r == TextKeyboard::Result::Done);
+    }
+    void leave(App& app) {
+        picker_sound(app, "cancel");
+        app.pop();
+    }
+
+    bool pointer(App& app) { // true: the page was left, or its name box opened
+        using K = PointerInput::Action::Kind;
+        for (const PointerInput::Action& a : pointer_.take()) {
+            if (a.kind == K::Back) return leave(app), true;
+            if (a.kind == K::Wheel) {
+                wheel_ -= a.wheel * 2;
+                const int d = int(wheel_);
+                wheel_ -= float(d), first_ += d;
+                clamp_first();
+                continue;
+            }
+            if (a.kind == K::Drag || a.kind == K::DragEnd) {
+                if (drag_ < 0) drag_ = first_;
+                const HitArea* h = hits_.at(a.sx, a.sy);
+                if (h && h->id == kRow) first_ = drag_ - int(std::lround((a.y - a.sy) / v_.s(kRowH))), clamp_first();
+                if (a.kind == K::DragEnd) drag_ = -1;
+                continue;
+            }
+            const HitArea* h = a.kind == K::Click ? hits_.at(a.x, a.y) : nullptr;
+            if (!h) continue;
+            if (h->id == kTab) {
+                set_tab(app, h->arg);
+                continue;
+            }
+            if (list_.empty()) continue;
+            if (h->id == kRow && h->arg < int(list_.size())) pos_ = h->arg, armed_ = false, picker_sound(app, "cursor"), settle(false);
+            else if (h->id == kWatch) return watch(app), away_;
+            else if (h->id == kRename) return begin_naming(app), naming_;
+            else if (h->id == kErase) erase(app);
+        }
+        return false;
+    }
+
+    void render_list(App& app, Ui& ui) {
+        clamp_first();
+        body(ui, v_, FontFace::Wide, 12, kListX + 22, 314, "NEWEST FIRST", kDisc);
+        text_right(ui, v_, FontFace::Wide, 12, kListX + kListW - 24, 314, "BEST LAP", kDisc);
+        const int n = int(list_.size()), shown = rows();
+        const Color white{255, 255, 255};
+        if (pos_ >= first_ && pos_ < first_ + shown) cursor(ui, {kListX, kListY + float(pos_ - first_) * kRowH, kListW, kRowH - 1}, pos_, s_tab);
+        for (int i = 0; i < shown && first_ + i < n; ++i) {
+            const int k = first_ + i;
+            const race::ReplayEntry& e = all_[size_t(list_[size_t(k)])];
+            const float y = kListY + float(i) * kRowH, x = kListX + 158;
+            const bool on = k == pos_;
+            if (!on) ui.fill(v_.x(kListX), v_.y(y + kRowH - 1), v_.s(kListW), std::max(1.0f, v_.s(1)), kLine);
+            if (!on && hover({kListX, y, kListW, kRowH})) glass(ui, v_, {kListX, y, kListW, kRowH - 1}, Color{255, 255, 255, 14});
+            if (!e.too_old) art_.car_icon(app, e.header.car, SDL_FRect{v_.x(kListX + 16), v_.y(y + 12), v_.s(122), v_.s(69)});
+            title(ui, v_, 27, x, y + 35, name(e), white, 430);
+            std::string sub = e.too_old ? e.name : car_name(e.header.car), what = kind(e);
+            if (!e.too_old && !e.header.comment.empty()) sub = course_name(e.header.course) + kDot + sub; // (named: its course here)
+            body(ui, v_, FontFace::Body, 18, x, y + 58, sub, on ? white : kInk, 430);
+            if (race(e)) what += kDot + fmt("%d cars", field(e));
+            if (e.header.laps > 0) what += kDot + fmt("%d lap%s", e.header.laps, e.header.laps == 1 ? "" : "s");
+            const std::string d = date(e, false);
+            body(ui, v_, FontFace::Wide, 11.5f, x, y + 80, capitals(e.too_old ? d : what + kDot + d), on ? Color{255, 227, 216} : kDisc, 570);
+            if (e.header.best_lap > 0) {
+                const std::string t = race::replay_time_text(e.header.best_lap);
+                title(ui, v_, 29, kListX + kListW - 24 - title_w(v_, 29, t), y + 56, t, on ? white : kAmber);
+            }
+            hits_.add(window_rect(v_, {kListX, y, kListW, kRowH}), kRow, k);
+        }
+        scroll_mark(ui, {kListX, kListY, kListW, float(shown) * kRowH}, n, shown, first_);
+    }
+
+    void render_replay(App& app, Ui& ui, float bottom) {
+        const race::ReplayEntry& e = at();
+        const race::Replay& h = e.header;
+        const float W = 1920 + ex_ - 44 - kX, x = kX + 38, right = kX + W;
+        glass(ui, v_, {kX, kY, W, bottom - kY}, Color{18, 14, 15, 215});
+        if (!e.too_old) art_.course_still(app, h.course, SDL_FRect{v_.x(kX), v_.y(kY), v_.s(W), v_.s(300)}, true);
+        quad(ui.renderer(), v_.x(kX), v_.y(kY + 120), v_.s(W), v_.s(180), Color{12, 9, 10, 0}, Color{12, 9, 10, 0}, Color{12, 9, 10, 245}, Color{12, 9, 10, 245});
+        const std::string k = e.too_old ? "Older version" : kind(e);
+        const float tw = title_w(v_, 21, k) + 40;
+        title(ui, v_, 52, x - 2, kY + 262, name(e), kCream, W - tw - 110);
+        tag(ui, v_, right - 40 - tw, kY + 234, k, kRed);
+        std::string saved = "Saved " + date(e, true);
+        if (!h.comment.empty()) saved = course_name(h.course) + kDot + saved;
+        body(ui, v_, FontFace::Wide, 13, x, kY + 288, capitals(saved), kDim, W - 80);
+        if (!e.too_old) {
+            // The figures.
+            float fx = x;
+            auto figure = [&](const char* what, const std::string& val) {
+                body(ui, v_, FontFace::Wide, 12, fx, kY + 336, what, kDisc);
+                fx += std::max(140.0f, title(ui, v_, 46, fx - 2, kY + 382, val, kAmber) + 70);
+            };
+            if (h.laps > 0) figure("LAPS", std::to_string(h.laps));
+            if (h.best_lap > 0) figure("BEST LAP", race::replay_time_text(h.best_lap));
+            if (race(e) && h.total_time > 0) figure("RACE TIME", race::replay_time_text(h.total_time));
+            if (race(e)) figure("CARS", std::to_string(field(e)));
+            else figure("LENGTH", race::replay_time_text(double(e.ticks) / h.tick_hz));
+            // The car, and the others.
+            const Color hd{255, 106, 58};
+            const float mid = kX + W * 0.575f, y0 = kY + 434;
+            body(ui, v_, FontFace::Wide, 12, x, y0, h.car2.empty() ? "YOUR CAR" : "PLAYER 1", hd);
+            const float ph = h.car2.empty() ? 102.0f : 84.0f; // (two of them clear of the buttons)
+            auto mine = [&](const std::string& label, float y) {
+                art_.car_icon(app, label, SDL_FRect{v_.x(x), v_.y(y), v_.s(ph * 1.765f), v_.s(ph)});
+                const float room = mid - x - 226;
+                title(ui, v_, 30, x + 202, y + 34, car_name(label), Color{255, 255, 255}, room);
+                std::string facts;
+                if (const data::Car* c = car(label)) {
+                    const data::CarDatabase::Summary sm = db_.summarize(*c);
+                    if (const game::CarClassEntry* ce = game::race_classes().car(c->label))
+                        if (const game::RaceClass* rc = game::race_classes().find_class(ce->class_id)) body(ui, v_, FontFace::Wide, 11.5f, x + 203, y + 62, capitals(rc->name), kDisc, room);
+                    facts = sm.drive;
+                    if (sm.power_ps) facts += (facts.empty() ? "" : kDot) + fmt("%d %s", game::display_power(float(sm.power_ps), units_), game::power_unit(units_));
+                }
+                body(ui, v_, FontFace::Wide, 11.5f, x + 203, y + 82, facts, kDisc, room);
+            };
+            mine(h.car, y0 + 14);
+            if (!h.car2.empty()) body(ui, v_, FontFace::Wide, 12, x, y0 + 122, "PLAYER 2", hd), mine(h.car2, y0 + 134);
+            if (!h.opponents.empty()) {
+                body(ui, v_, FontFace::Wide, 12, mid, y0, "ALSO IN THE RACE", hd);
+                const int n = int(h.opponents.size()), fit = std::max(2, int((bottom - 118 - y0 - 10) / 32)), show = n > fit ? fit - 1 : n;
+                for (int i = 0; i < (n > fit ? fit : n); ++i) {
+                    const float y = y0 + 10 + float(i) * 32;
+                    body(ui, v_, FontFace::Body, 19, mid, y + 23, i < show ? car_name(h.opponents[size_t(i)]) : fmt("and %d more", n - show), i < show ? kInk : kDim, right - 40 - mid);
+                    ui.fill(v_.x(mid), v_.y(y + 31), v_.s(right - 40 - mid), std::max(1.0f, v_.s(1)), kLine);
+                }
+            }
+        }
+        const std::string why = why_not(app, e);
+        if (!why.empty()) body(ui, v_, FontFace::Body, 20, x, bottom - 122, why, kAmber, W - 80);
+        const float bw = W - 76 - 44, by = bottom - 104;
+        if (why.empty()) add_button(ui, {x, by, bw * 0.42f, 74}, "WATCH", true, kWatch);
+        if (!e.too_old) add_button(ui, {x + bw * 0.42f + 22, by, bw * 0.29f, 74}, "RENAME", false, kRename);
+        add_button(ui, {x + bw * 0.71f + 44, by, bw * 0.29f, 74}, armed_ ? "PRESS AGAIN" : "DELETE", armed_, kErase);
+    }
+
+    bool loaded_ = false, loaded_db_ = false, away_ = false, armed_ = false, naming_ = false, via_pad_ = false;
+    Units units_{};
+    data::CarDatabase db_;
+    text::JisTable jis_;
+    std::vector<race::ReplayFile> files_; // the folder's; [next_, end): not read yet
+    size_t next_ = 0;
+    std::vector<race::ReplayEntry> all_; // newest first
+    std::vector<int> list_;              // the tab's, indices into all_
+    int pos_ = 0, first_ = 0, drag_ = -1;
+    std::string file_, text_; // the cursor's file; the name being typed
+    TextKeyboard keyboard_;
+    PointerInput name_pointer_;
+    PickerArt art_;
+    static inline int s_tab = kAllTab;
+};
+
 } // namespace
 
 GT3R_REGISTER_PLAYER_SCREEN(sport_database, "database", "Car database", "Every car with its race class and theme.", 10,
                             [] { return std::make_unique<CarsPage>(); });
 GT3R_REGISTER_PLAYER_SCREEN(sport_jukebox, "jukebox", "Jukebox", "The soundtrack from your disc.", 6,
                             [] { return std::make_unique<JukeboxPage>(); });
+GT3R_REGISTER_PLAYER_SCREEN(sport_replays, "replays", "Replays", "Watch, rename or delete your saved replays.", 7,
+                            [] { return std::make_unique<ReplaysPage>(); });
 
 } // namespace gt3r

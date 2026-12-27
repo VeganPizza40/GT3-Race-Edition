@@ -33,6 +33,8 @@ struct ReplayEntry {
     bool too_old = false;   // a file of a version before 12: listed (it can be deleted), not played (header empty)
 };
 
+// One file's entry; nullopt when it cannot be read (one of an older version: too_old).
+std::optional<ReplayEntry> read_replay_entry(const ReplayFile& f);
 // The folder's replays, newest first (unreadable files are skipped; those of older versions are listed as too_old).
 std::vector<ReplayEntry> list_replay_entries(const std::string& dir);
 // Reads a whole replay; nullopt (and *error) when it cannot be read.

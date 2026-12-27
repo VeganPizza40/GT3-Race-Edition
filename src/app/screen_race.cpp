@@ -275,7 +275,7 @@ void RaceScreen::render(App& app, Ui& ui) {
     xr_list_.clear();
     if (launch_failed_) {
         ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 255});
-        ui.text_center(ui.height() / 2 - 16, "The race cannot start.", colors::kText);
+        ui.text_center(ui.height() / 2 - 16, preset_.replay.empty() ? "The race cannot start." : "This replay cannot be played.", colors::kText);
         ui.text_center(ui.height() / 2, Ui::clip(error_, ui.width() - 40.0f), colors::kDim);
         ui.footer(ui.touch() ? "Tap to return" : "Press any button to return");
         return;

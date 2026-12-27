@@ -1613,6 +1613,24 @@ private:
         refresh_list(app, "");
     }
 
+    // The saved race on the page under another name (one already used gets a number); the race itself as it was saved.
+    void rename_race(App& app, std::string name) {
+        IniDocument& cfg = app.config();
+        auto used = [&](const std::string& n) {
+            return std::any_of(cfg.sections().begin(), cfg.sections().end(), [&](const IniDocument::Section& sec) {
+                return sec.name.rfind(kSavedSection, 0) == 0 && sec.name != saved_section_ && cfg.get(sec.name, "name").value_or("") == n;
+            });
+        };
+        const std::string base = name.substr(0, TextKeyboard::kMaxLength - 5);
+        for (int k = 2; used(name); ++k) name = base + " (" + std::to_string(k) + ")";
+        cfg.set(saved_section_, "name", name);
+        app.save_config();
+        LOG_INFO("Quick race: \"%s\" is now \"%s\" (%s)", saved_name_.c_str(), name.c_str(), saved_section_.c_str());
+        saved_name_ = name;
+        const std::string section = saved_section_;
+        refresh_list(app, section);
+    }
+
     // What a new saved race is called until the player types a name.
     std::string race_name() const {
         if (!saved_name_.empty()) return saved_name_;
@@ -1621,13 +1639,13 @@ private:
         return (name + " at " + course_name(custom_.course)).substr(0, TextKeyboard::kMaxLength);
     }
 
-    void begin_naming(App& app) {
+    void begin_naming(App& app, bool rename = false) {
         picker_sound(app, "ok");
-        naming_ = true;
+        naming_ = true, renaming_ = rename;
         name_text_ = race_name();
         const bool ours = use_game_keyboard(app, via_pad_);
         start_text_input(app.window(), ours);
-        if (ours) name_keyboard_.open("Save race as", "Save", false);
+        if (ours) name_keyboard_.open(rename ? "Rename race" : "Save race as", "Save", false);
     }
 
     void end_naming(App& app, bool keep) {
@@ -1636,7 +1654,9 @@ private:
         stop_text_input(app.window());
         app.menu().suppress(); // the keys typed are no menu input
         const std::string name(trim(name_text_));
-        if (keep && !name.empty()) save_race(app, name);
+        if (!keep || name.empty()) return;
+        if (renaming_) rename_race(app, name);
+        else save_race(app, name);
     }
 
     void name_event(App& app, const SDL_Event& e) {
@@ -1659,7 +1679,7 @@ private:
 
     void render_naming(Ui& ui) {
         // (Gran Turismo 3: Sport's name box)
-        name_keyboard_.draw_sport(ui, "SAVE RACE",
+        name_keyboard_.draw_sport(ui, renaming_ ? "RENAME RACE" : "SAVE RACE",
                                   "Its name in the Custom Race list", name_text_, "Save");
     }
 
@@ -1798,6 +1818,11 @@ private:
         }
         if (m.pressed(PadButton::Circle) && !champ_edit_) { // Save race
             begin_naming(app);
+            return;
+        }
+        if (m.pressed(PadButton::Select) && !saved_section_.empty() && !champ_edit_) { // Rename
+            delete_armed_ = false;
+            begin_naming(app, true);
             return;
         }
         if (m.pressed(PadButton::Square) && !saved_section_.empty() && !champ_edit_) { // Delete race (twice: it cannot be undone)
@@ -3950,6 +3975,7 @@ private:
         {
             std::string left = "{Cross} Change    ";
             if (!champ_edit_) left += "{Circle} Save race    ";
+            if (!saved_section_.empty() && !champ_edit_) left += "{Select} Rename    ";
             if (!saved_section_.empty() && !champ_edit_) left += delete_armed_ ? "{Square} Press again to delete    " : "{Square} Delete race    ";
             left += "{Triangle} Back    {L1} {R1} Column    ";
             left += champ_edit_ ? "{Start} Done" : "{Start} Start race";
@@ -5423,6 +5449,7 @@ private:
     std::string saved_section_, saved_name_; // the saved race on the page ("" = none)
     bool delete_armed_ = false;
     bool naming_ = false;                    // typing a saved race's name
+    bool renaming_ = false;                  // ... a new one for the race on the page (else Save race)
     bool via_pad_ = false;                   // the last input was a controller's (the name typed on the game's keys)
     std::string name_text_;
     TextKeyboard name_keyboard_;             // in a headset, on a phone or tablet

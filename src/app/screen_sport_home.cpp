@@ -1122,6 +1122,7 @@ private:
         extras_ = {
             {I::kDb, "Car database", "Every car with its race class and theme.", [](App& a) { if (auto s = registered("database")) a.push(std::move(s)); }},
             {I::kMusic, "Jukebox", "The soundtrack from your disc.", [](App& a) { if (auto s = registered("jukebox")) a.push(std::move(s)); }},
+            {I::kReplay, "Replays", "Watch, rename or delete your saved replays.", [](App& a) { if (auto s = registered("replays")) a.push(std::move(s)); }},
             {I::kMods, "Mods", "Install, turn on and off, or remove mods.", [](App& a) { if (auto s = registered("mods")) a.push(std::move(s)); }},
         };
     }

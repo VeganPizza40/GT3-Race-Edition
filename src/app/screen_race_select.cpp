@@ -74,6 +74,12 @@ void RaceScreen::load_replay_file(App& app, const ReplayFile& f) {
         preset_.paint = r.paint;
         show_replays_ = false;
         start(app, &r);
+        if (tt_page_ && !replaying_) { // (it could not be played: say so and go back to the page, never into a live race)
+            std::string why;
+            const bool readable = can_play(r, &why);
+            error_ = readable ? "Its cars or its course have changed since it was saved." : why;
+            launch_failed_ = true;
+        }
     } catch (const std::exception& e) {
         error_ = e.what();
         show_replays_ = false;

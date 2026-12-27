@@ -45,33 +45,33 @@ std::optional<Replay> read_replay_file(const std::string& path, std::string* err
     }
 }
 
+std::optional<ReplayEntry> read_replay_entry(const ReplayFile& f) {
+    std::optional<Bytes> b = read_host_file(f.path);
+    if (!b) return std::nullopt;
+    ReplayEntry e;
+    e.path = f.path, e.name = f.name, e.size = b->size();
+    try {
+        e.header = Replay::parse(*b);
+        e.ticks = e.header.ticks();
+        e.header.inputs.clear(), e.header.inputs.shrink_to_fit();
+        e.header.inputs2.clear(), e.header.inputs2.shrink_to_fit();
+        e.header.driver_kind.clear(), e.header.driver_kind.shrink_to_fit();
+        e.header.reverse.clear(), e.header.reverse.shrink_to_fit();
+        e.header.reverse2.clear(), e.header.reverse2.shrink_to_fit();
+        e.header.exact.reset(); // (the race record: loaded with the replay)
+    } catch (const ReplayTooOld&) {
+        e.too_old = true;
+    } catch (const std::exception& ex) {
+        LOG_WARN("Replays: %s: %s", f.name.c_str(), ex.what());
+        return std::nullopt;
+    }
+    return e;
+}
+
 std::vector<ReplayEntry> list_replay_entries(const std::string& dir) {
     std::vector<ReplayEntry> out;
-    for (const ReplayFile& f : list_replays(dir)) {
-        std::optional<Bytes> b = read_host_file(f.path);
-        if (!b) continue;
-        try {
-            ReplayEntry e;
-            e.header = Replay::parse(*b);
-            e.path = f.path;
-            e.name = f.name;
-            e.size = b->size();
-            e.ticks = e.header.ticks();
-            e.header.inputs.clear(), e.header.inputs.shrink_to_fit();
-            e.header.inputs2.clear(), e.header.inputs2.shrink_to_fit();
-            e.header.driver_kind.clear(), e.header.driver_kind.shrink_to_fit();
-            e.header.reverse.clear(), e.header.reverse.shrink_to_fit();
-            e.header.reverse2.clear(), e.header.reverse2.shrink_to_fit();
-            e.header.exact.reset(); // (the race record: loaded with the replay)
-            out.push_back(std::move(e));
-        } catch (const ReplayTooOld&) {
-            ReplayEntry e;
-            e.path = f.path, e.name = f.name, e.size = b->size(), e.too_old = true;
-            out.push_back(std::move(e));
-        } catch (const std::exception& ex) {
-            LOG_WARN("Replays: %s: %s", f.name.c_str(), ex.what());
-        }
-    }
+    for (const ReplayFile& f : list_replays(dir))
+        if (std::optional<ReplayEntry> e = read_replay_entry(f)) out.push_back(std::move(*e));
     // Newest first: the saved time, else the file name's stamp (list_replays' order).
     std::stable_sort(out.begin(), out.end(), [](const ReplayEntry& a, const ReplayEntry& b) {
         if (a.header.saved && b.header.saved) return a.header.saved > b.header.saved;

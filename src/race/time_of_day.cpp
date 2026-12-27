@@ -1,5 +1,8 @@
 #include "race/time_of_day.h"
 
+#include "formats/course/course_file.h"
+
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -89,6 +92,18 @@ void TimeOfDay::configure(float start_hour, float speed) {
 float TimeOfDay::hour(double race_seconds) const {
     const double h = double(start_) + double(speed_) * std::max(race_seconds, 0.0) / 3600.0;
     return float(std::fmod(h, 24.0));
+}
+
+bool TimeOfDay::course_has_own(ByteSpan file) {
+    try {
+        const course::CourseFile cf = course::CourseFile::parse(file);
+        const ByteSpan env = cf.section(file, course::kSlotEnv), road = cf.section(file, course::kSlotRoad);
+        const u32 flags = env.size() > 0x14 && std::memcmp(env.data(), "Env0", 4) == 0 ? rd32(env, 0x10) : 0;
+        const bool lamps = road.size() >= 0x60 && std::memcmp(road.data(), "GTRW", 4) == 0 && road[0x21] == 1; // (point lights)
+        return (flags & 0x288000) != 0 || lamps;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 TodLook TimeOfDay::at(float hour) {

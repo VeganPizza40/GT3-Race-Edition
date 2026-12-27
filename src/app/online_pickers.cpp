@@ -1,6 +1,7 @@
 // The online lobby's car and course pickers (see online_pickers.h).
 
 #include "app/online_pickers.h"
+#include "race/time_of_day.h"
 
 #include "app/app.h"
 #include "app/sport_look.h"
@@ -148,6 +149,11 @@ bool course_has_pit_box(const Vfs& vfs, const std::string& course) {
         LOG_WARN("%s's pit lane: %s", course.c_str(), e.what());
         return false;
     }
+}
+
+bool course_own_time(const Vfs& vfs, const std::string& course) {
+    const std::optional<Bytes> f = vfs.read(course_file_path(vfs, course));
+    return f && race::TimeOfDay::course_has_own(*f);
 }
 
 void picker_sound(App& app, const char* name) {

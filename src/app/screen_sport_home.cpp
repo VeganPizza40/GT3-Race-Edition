@@ -1017,7 +1017,7 @@ private:
             if (v.label == base && v.car != base && db_.car(v.car)) return car_name(v.car);
         return label.empty() ? label : game::missing_car_name(label);
     }
-    RaceRow race_row(const IniDocument& cfg, const std::string& section) const {
+    RaceRow race_row(App& app, const IniDocument& cfg, const std::string& section) const {
         RaceRow r;
         r.section = section;
         r.name = ascii(cfg.get(section, "name").value_or(""));
@@ -1029,6 +1029,9 @@ private:
             r.qualifying = std::atoi(cfg.get(section, "qualifying_minutes").value_or("0").c_str());
         r.practice = std::atoi(cfg.get(section, "practice_minutes").value_or("0").c_str());
         r.tod = race::TimeOfDay::time_name(race::TimeOfDay::time_index(cfg.get(section, "time_of_day").value_or("track")));
+        if (const std::string label = cfg.get(section, "course").value_or("");
+            r.tod != race::TimeOfDay::time_name(0) && app.vfs() && course_own_time(*app.vfs(), label))
+            r.tod = race::TimeOfDay::time_name(0); // (a course with its own time keeps it, whatever the race has saved)
         // (the player's group first; a multiclass race's others: its classes, or themes with Race by, game::group_key)
         const bool multi = cfg.get(section, "multiclass").value_or("off") == "on";
         const bool themes = multi && cfg.get(section, "multi_by").value_or("class") == "theme";
@@ -1052,14 +1055,14 @@ private:
         const IniDocument& cfg = app.config();
         races_.clear();
         if (cfg.get("quickrace_custom", "course")) {
-            RaceRow r = race_row(cfg, "quickrace_custom");
+            RaceRow r = race_row(app, cfg, "quickrace_custom");
             r.name = "Last custom race";
             r.request = "page=custom";
             races_.push_back(r);
         }
         for (const IniDocument::Section& sec : cfg.sections())
             if (sec.name.rfind("quickrace_race", 0) == 0) {
-                RaceRow r = race_row(cfg, sec.name);
+                RaceRow r = race_row(app, cfg, sec.name);
                 if (r.name.empty()) continue;
                 r.request = "race=" + r.name;
                 races_.push_back(r);

@@ -240,6 +240,7 @@ public:
     explicit QuickRaceScreen(const std::string& request) : script_(read_script(request.c_str())), from_home_(true) {}
 
     void update(App& app, double dt) override {
+        app_ = &app;
         frame_dt_ = float(dt);
         if (!init_) init(app), content_ = app.content_revision();
         if (content_ != app.content_revision()) { // (the GT4 disc added on the course page: this page again, with its courses)
@@ -329,6 +330,7 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        app_ = &app;
         // The home menu's tab behind the page: Time Trial's, a championship's (its pages, its series settings), else Race.
         sport::g_tab = page_ == Page::TrackDay || day_pick_ || picking_ == kDayCar ? 3
                      : page_ == Page::TimeTrial || tt_pick_ || picking_ == kTtCar ? 2
@@ -1515,6 +1517,21 @@ private:
         return std::max(it->second - (custom_.players - 1), 1); // (player 2 takes one too)
     }
 
+    // A course's own time of day, which the Time of day and Time speed rows cannot change (read once a course).
+    bool own_time(const std::string& course) const {
+        if (!app_ || !app_->vfs()) return false;
+        auto [it, fresh] = own_times_.try_emplace(course, false);
+        if (fresh) it->second = course_own_time(*app_->vfs(), course);
+        return it->second;
+    }
+    static constexpr const char* kFixedTime = "Fixed";
+    static constexpr Color kFixedOn{255, 196, 180}; // (a greyed row's words on the cursor's red)
+    static constexpr const char* kFixedTimeHint = "This course's lighting is fixed: its time of day can't be changed";
+    // The custom race's course has its own (a championship's settings are for every round: never fixed there).
+    bool custom_own_time() const { return !champ_edit_ && own_time(custom_.course); }
+    App* app_ = nullptr; // (the app the page runs in, from its first frame)
+    mutable std::map<std::string, bool> own_times_;
+
     // A course's length in metres from the arcade course lists, or a mod's (GT4's) from its road (0 = unknown).
     u32 course_length(const std::string& label) const {
         if (gt_)
@@ -2005,11 +2022,13 @@ private:
             break;
         }
         case CRow::TimeOfDay: {
+            if (custom_own_time()) return picker_sound(app, "disable");
             const int n = race::TimeOfDay::kTimes, d = h < 0 ? -1 : 1;
             custom_.tod = (custom_.tod + d + n) % n;
             break;
         }
         case CRow::TimeSpeed: {
+            if (custom_own_time()) return picker_sound(app, "disable");
             const int n = race::TimeOfDay::kSpeeds, d = h < 0 ? -1 : 1;
             custom_.tod_speed = (custom_.tod_speed + d + n) % n;
             break;
@@ -2732,7 +2751,7 @@ private:
 
     std::string round_text(const game::ChampRound& r) const {
         std::string s = course_name(r.course) + ", " + std::to_string(r.laps) + (r.laps == 1 ? " lap" : " laps");
-        if (r.tod >= 0) s += ", " + std::string(race::TimeOfDay::time_name(r.tod));
+        if (r.tod >= 0 && !own_time(r.course)) s += ", " + std::string(race::TimeOfDay::time_name(r.tod));
         return s;
     }
 
@@ -2851,7 +2870,7 @@ private:
                     ui.text_face(FontFace::Wide, v.s(10), tx + v.s(6), Y + v.s(29), "NEXT", on ? kRed : white);
                 }
                 std::string meta = std::to_string(rd.laps) + (rd.laps == 1 ? " LAP" : " LAPS");
-                if (const int t = rd.tod < 0 ? custom_.tod : rd.tod; t != 0) meta += " \xc2\xb7 " + upper(race::TimeOfDay::time_name(t));
+                if (const int t = rd.tod < 0 ? custom_.tod : rd.tod; t != 0 && !own_time(rd.course)) meta += " \xc2\xb7 " + upper(race::TimeOfDay::time_name(t));
                 if (on && !done) {
                     const std::string a = "\xe2\x80\xb9  " + meta + "  \xe2\x80\xba";
                     ui.text_face(FontFace::Wide, v.s(10), nx, Y + v.s(54), a, white);
@@ -3050,6 +3069,7 @@ private:
             break;
         case 2: {
             if (!h) return;
+            if (own_time(r.course)) return picker_sound(app, "disable");
             const int n = race::TimeOfDay::kTimes + 1; // (-1: the series')
             r.tod = (r.tod + 1 + d + n) % n - 1;
             break;
@@ -3101,10 +3121,12 @@ private:
         sport_page_back(app, ui);
         const Color kGlass{18, 14, 15, 196}, white{255, 255, 255};
         const int sel = std::clamp(champ_round_sel_, 0, kRoundRows - 1);
-        const std::string tod = rd.tod >= 0 ? std::string(race::TimeOfDay::time_name(rd.tod))
+        const bool own = own_time(rd.course);
+        const std::string tod = own ? std::string(kFixedTime)
+                              : rd.tod >= 0 ? std::string(race::TimeOfDay::time_name(rd.tod))
                               : custom_.tod == 0 ? std::string("The series' (the course's own)")
                                                  : "The series' (" + std::string(race::TimeOfDay::time_name(custom_.tod)) + ")";
-        const int tod_at = rd.tod >= 0 ? rd.tod : custom_.tod;
+        const int tod_at = own ? 0 : rd.tod >= 0 ? rd.tod : custom_.tod;
         heading(ui, v, "ROUND " + std::to_string(champ_round_ + 1),
                 c.name + " \xc2\xb7 " + course_name(rd.course) + " \xc2\xb7 " + std::to_string(rd.laps) + (rd.laps == 1 ? " lap" : " laps"), 1);
         sport_course_card(app, ui, {44, kColTop, col_a_w(), 300}, sel == 0, rd.course,
@@ -3130,13 +3152,13 @@ private:
             const float X = v.x(d.x), Y = v.y(d.y), W = v.s(d.w), H = v.s(d.h);
             ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
             Style ns;
-            ns.em = v.s(24), ns.color = on ? white : i == 3 && c.rounds.size() < 2 ? kFaint : kCream, ns.scale = on ? 1.12f : 1;
+            ns.em = v.s(24), ns.color = i == 2 && own ? on ? kFixedOn : kFaint : on ? white : i == 3 && c.rounds.size() < 2 ? kFaint : kCream, ns.scale = on ? 1.12f : 1;
             label(ui, X + v.s(22), Y + v.s(31), i == 3 && on && delete_armed_ ? "Press again to remove" : kNames[i - 1], ns);
             const std::string val = i == 1 ? std::to_string(rd.laps) : i == 2 ? tod : "";
             const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
             const float tw = ui_font::width(FontFace::Body, v.s(19), val);
-            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, on ? white : kInk);
-            if (on && i < 3) {
+            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, i == 2 && own ? on ? kFixedOn : kFaint : on ? white : kInk);
+            if (on && i < 3 && !(i == 2 && own)) {
                 ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", white);
                 ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", white);
                 hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, i);
@@ -3146,6 +3168,7 @@ private:
         }
         const std::string hint = !champ_note_.empty() ? champ_note_
                                : sel == 0             ? "{Cross} choose from every course    {Left}{Right} the next"
+                               : sel == 2 && own ? kFixedTimeHint
                                : sel == 3             ? "Takes the round out of the series (press twice)"
                                                       : "{Left}{Right} change";
         const float hy = v.y(kColTop + H0);
@@ -3674,6 +3697,8 @@ private:
         if (row.kind == CRow::MyCar) return "{Cross}: your car (race classes, themes, makers), then its colour";
         if (row.kind == CRow::Start) return champ_edit_ ? "Back to the championship" : custom_.players == 2 ? "Next: who drives with what" : "Starts the race weekend";
         if (row.kind == CRow::CatchUp) return "Catch-up: cars far ahead of you slow down, cars far behind you speed up";
+        if (row.kind == CRow::TimeOfDay || row.kind == CRow::TimeSpeed)
+            if (custom_own_time()) return kFixedTimeHint;
         if (row.kind == CRow::TimeOfDay)
             return "The hour the race starts at (Track: the course's own). Day courses only";
         if (row.kind == CRow::TimeSpeed) return "How fast the clock runs in the race: day turns to dusk and night";
@@ -3747,8 +3772,9 @@ private:
         case CRow::Balance: return custom_.bop ? "On" : "Off";
         case CRow::Classes: return classes_summary();
         case CRow::TimeOfDay:
+            if (custom_own_time()) return kFixedTime;
             return custom_.tod == 0 && custom_.tod_speed > 0 ? "Midday" : race::TimeOfDay::time_name(custom_.tod);
-        case CRow::TimeSpeed: return race::TimeOfDay::speed_name(custom_.tod_speed);
+        case CRow::TimeSpeed: return race::TimeOfDay::speed_name(custom_own_time() ? 0 : custom_.tod_speed);
         case CRow::Tires: return tires_summary();
         case CRow::Players: return custom_.players == 2 ? "2, split screen" : "1";
         case CRow::Screen: return custom_.split_top ? "Top and bottom" : "Side by side";
@@ -3834,7 +3860,7 @@ private:
 
         // --- the course ---
         sport_course_card(app, ui, rows[0].d, sel == 0, custom_.course,
-                          custom_.tod != 0 || custom_.tod_speed > 0 ? row_value({CRow::TimeOfDay, -1, {}}) : std::string(), 0);
+                          !custom_own_time() && (custom_.tod != 0 || custom_.tod_speed > 0) ? row_value({CRow::TimeOfDay, -1, {}}) : std::string(), 0);
 
         // --- your car ---
         sport_car_card(app, ui, rows[1].d, sel == 1, cars_[size_t(custom_.car)], custom_.paint, custom_.manual, true, 1,
@@ -3859,16 +3885,17 @@ private:
                 const bool on = i == sel;
                 ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
                 Style ns;
-                const bool off = row.kind == CRow::Qualifying && custom_.players == 2;
+                const bool fixed = (row.kind == CRow::TimeOfDay || row.kind == CRow::TimeSpeed) && custom_own_time();
+                const bool off = fixed || (row.kind == CRow::Qualifying && custom_.players == 2);
                 const float up = v.s((kSetH - row.d.h) / 2); // (closer rows: their words stay in the middle)
-                ns.em = v.s(24), ns.color = off ? kFaint : on ? Color{255, 255, 255} : kCream, ns.scale = on ? 1.12f : 1;
+                ns.em = v.s(24), ns.color = off ? on ? kFixedOn : kFaint : on ? Color{255, 255, 255} : kCream, ns.scale = on ? 1.12f : 1;
                 label(ui, X + v.s(22), Y + v.s(31) - up, row_name(row), ns);
                 const std::string val = row_value(row);
                 const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
-                const Color vc = off ? kFaint : on ? Color{255, 255, 255} : kInk;
+                const Color vc = off ? on ? kFixedOn : kFaint : on ? Color{255, 255, 255} : kInk;
                 const float tw = ui_font::width(FontFace::Body, v.s(19), val);
                 ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29) - up, val, vc);
-                if (on && !opens_page(row.kind)) {
+                if (on && !fixed && !opens_page(row.kind)) {
                     ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30) - up, "\xe2\x80\xb9", vc);
                     ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30) - up, "\xe2\x80\xba", vc);
                     hits_.add({vx - v.s(10), Y, v.s(44), H}, kHitLeft, i);
@@ -4205,8 +4232,11 @@ private:
         case 3: return kDayKindNames[day_.kinds];
         case 4: return kDayDriverNames[day_.drivers];
         case 5: return !day_boxes(app) ? "No pits here" : day_.traffic ? "On" : "Off";
-        case 6: return race::TimeOfDay::time_name(day_.tod);
-        case 7: return race::TimeOfDay::speed_name(day_.speed);
+        case 6: {
+            const bool own = own_time(day_.course);
+            return own ? kFixedTime : race::TimeOfDay::time_name(day_.tod);
+        }
+        case 7: return race::TimeOfDay::speed_name(own_time(day_.course) ? 0 : day_.speed);
         case 8: return dirt_course(day_.course) ? "Off on dirt" : kDayWearNames[day_.wear];
         case 9: return day_.manual ? "Manual" : "Automatic";
         case 10: return !day_boxes(app) ? "On track (no pits here)" : day_.on_track ? "On track" : "Pit lane";
@@ -4214,6 +4244,8 @@ private:
         }
     }
     std::string day_hint(App& app, int row) {
+        if (row == 6 || row == 7)
+            if (own_time(day_.course)) return kFixedTimeHint;
         switch (row) {
         case 0: return day_log_ ? "The day goes on at this course" : "{Cross} choose from every course    {Left}{Right} the next";
         case 1: return "{Cross} choose from every car, and its colour";
@@ -4262,9 +4294,10 @@ private:
         rq.transmission = day_.manual ? 1 : 0;
         rq.no_rubber_band = true;
         rq.big_field = true;
-        rq.time_of_day = race::TimeOfDay::time_hour(day_.tod);
-        rq.time_speed = float(race::TimeOfDay::speed_value(day_.speed));
-        if (again && day_log_->hour >= 0 && day_log_->time_pick < 0) rq.time_of_day = day_log_->hour; // (the clock goes on)
+        const bool own = own_time(day_.course); // (the course's own: nothing to set)
+        rq.time_of_day = own ? -1.0f : race::TimeOfDay::time_hour(day_.tod);
+        rq.time_speed = own ? 0.0f : float(race::TimeOfDay::speed_value(day_.speed));
+        if (!own && again && day_log_->hour >= 0 && day_log_->time_pick < 0) rq.time_of_day = day_log_->hour; // (the clock goes on)
         rq.tire_wear = dirt ? -1 : day_.wear > 0 ? 1 : 0;
         rq.wear_mode = int(day_.wear == 2 ? race::WearMode::Original : race::WearMode::Realistic);
         rq.lap_m = float(course_length(day_.course)) > 0 ? float(course_length(day_.course)) : 4000.0f;
@@ -4361,10 +4394,13 @@ private:
             day_.traffic = !day_.traffic;
             break;
         case 6:
+            if (own_time(day_.course)) return picker_sound(app, "disable");
             step(day_.tod, race::TimeOfDay::kTimes);
             if (day_log_) day_log_->hour = -1; // (the time chosen, not the day's clock)
             break;
-        case 7: step(day_.speed, race::TimeOfDay::kSpeeds); break;
+        case 7:
+            if (own_time(day_.course)) return picker_sound(app, "disable");
+            step(day_.speed, race::TimeOfDay::kSpeeds); break;
         case 8:
             if (dirt_course(day_.course)) return picker_sound(app, "disable");
             step(day_.wear, 3);
@@ -4416,7 +4452,7 @@ private:
         heading(ui, v, "TRACK DAY", !day_last_.empty() ? day_last_ : course_name(day_.course) + " \xc2\xb7 " + others +
                 (day_log_ ? " \xc2\xb7 " + std::to_string(day_log_->your_laps()) + " laps so far" : " \xc2\xb7 stay as long as you like"), 1);
         sport_course_card(app, ui, {44, kColTop, col_a_w(), 300}, sel == 0, day_.course,
-                          day_.tod != 0 || day_.speed > 0 ? day_row_value(app, 6) : std::string(), 0);
+                          !own_time(day_.course) && (day_.tod != 0 || day_.speed > 0) ? day_row_value(app, 6) : std::string(), 0);
         sport_car_card(app, ui, {44, kColTop + 316, col_a_w(), 150}, sel == 1, cars_[size_t(day_.car)], day_.paint, day_.manual, true, 1);
 
         // --- the settings ---
@@ -4445,14 +4481,15 @@ private:
             }
             const float H = v.s(kSetH);
             ui.fill(X, Y + H - v.s(1), W, v.s(1), kLine);
+            const bool own = (l.row == 6 || l.row == 7) && own_time(day_.course);
             Style ns;
-            ns.em = v.s(24), ns.color = on ? white : kCream, ns.scale = on ? 1.12f : 1;
+            ns.em = v.s(24), ns.color = own ? on ? kFixedOn : kFaint : on ? white : kCream, ns.scale = on ? 1.12f : 1;
             label(ui, X + v.s(22), Y + v.s(31), l.text, ns);
             const std::string val = day_row_value(app, l.row);
-            const bool fixed = (!day_boxes(app) && (l.row == 5 || l.row == 10)) || (l.row == 8 && dirt_course(day_.course));
+            const bool fixed = own || (!day_boxes(app) && (l.row == 5 || l.row == 10)) || (l.row == 8 && dirt_course(day_.course));
             const float vw = v.s(250), vx = X + std::min(W - v.s(270), v.s(420));
             const float tw = ui_font::width(FontFace::Body, v.s(19), val);
-            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, on ? white : fixed ? kDim : kInk);
+            ui.text_face(FontFace::Body, v.s(19), vx + vw / 2 - tw / 2, Y + v.s(29), val, own ? on ? kFixedOn : kFaint : on ? white : fixed ? kDim : kInk);
             if (on && !fixed) {
                 ui.text_face(FontFace::Body, v.s(22), vx, Y + v.s(30), "\xe2\x80\xb9", white);
                 ui.text_face(FontFace::Body, v.s(22), vx + vw - v.s(10), Y + v.s(30), "\xe2\x80\xba", white);
@@ -5089,8 +5126,9 @@ private:
                      OpponentGrid::skill_name(g.skill, concept_), rq.opponent_skills.back().c_str());
         }
         rq.no_rubber_band = !custom_.catch_up;
-        rq.time_of_day = race::TimeOfDay::time_hour(custom_.tod); // (ours; -1: the course's own)
-        rq.time_speed = float(race::TimeOfDay::speed_value(custom_.tod_speed));
+        const bool own = own_time(custom_.course);
+        rq.time_of_day = own ? -1.0f : race::TimeOfDay::time_hour(custom_.tod); // (ours; -1: the course's own)
+        rq.time_speed = own ? 0.0f : float(race::TimeOfDay::speed_value(custom_.tod_speed));
         rq.tire_wear = dirt_course(custom_.course) ? -1 : custom_.tire_wear ? 1 : 0; // (ours)
         rq.qualifying = custom_.qualifying && !two && !dirt_course(custom_.course);
         rq.practice_minutes = 0; // (Race Edition: the weekend's practice session, removed 2026-12-20)

@@ -4,6 +4,7 @@
 // They need the program's tables and the courses from the disc (GT3R_DISC).
 
 #include "test_framework.h"
+#include "race/time_of_day.h"
 #include "exact_drive.h"
 
 #include "disc/core_image.h"
@@ -874,4 +875,16 @@ TEST(track_day_switches_the_aids) {
     CHECK(race::exact_set_aids(*without, true, true) && same(aids(*without), on));
     CHECK(race::exact_set_aids(*with, false, true) && same(aids(*with), aids(*day(false, true))));
     CHECK(race::exact_set_aids(*with, true, false) && same(aids(*with), aids(*day(true, false))));
+}
+
+// The courses whose time of day no setting changes: the menus grey it there (course_own_time), the race leaves it alone.
+TEST(courses_with_their_own_time_of_day_disc) {
+    if (!database()) SKIP("needs GT3R_DISC");
+    auto own = [](const char* c) {
+        const std::optional<Bytes> f = course_file(c);
+        CHECK(f.has_value());
+        return f && race::TimeOfDay::course_has_own(*f);
+    };
+    for (const char* c : {"laguna", "seattle", "smtnorth", "r_deepforest", "r_grandvalley", "route5", "route5_dry", "route11", "r_route11"}) CHECK(own(c));
+    for (const char* c : {"trialmt", "grandvalley", "deepforest", "smtsouth", "super"}) CHECK(!own(c));
 }

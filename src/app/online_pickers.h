@@ -85,6 +85,9 @@ constexpr int kMaxFieldCars = 32;
 int course_field_size(const Vfs& vfs, const std::string& course);
 // Whether a course's stop line has the pit box a free practice starts from (Track Day; the dirt courses and a few others have none).
 bool course_has_pit_box(const Vfs& vfs, const std::string& course);
+// Whether a course has a time of day of its own, which no setting changes (Laguna, Route 5, Hong Kong ...: the race's own rule,
+// RaceScreen's setup); race/time_of_day.h can change the others'.
+bool course_own_time(const Vfs& vfs, const std::string& course);
 
 // The arcade's class lists added to `cars` (the car page's classes: the cars as the arcade races them), every car of them,
 // nothing locked. Labels this disc's region lacks cannot be built and are left out.

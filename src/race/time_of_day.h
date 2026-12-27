@@ -9,6 +9,8 @@
 // look. Set from Quick race's custom race ("Time of day", "Time speed"), or GT3R_RACE's tod= / tod_speed=.
 // docs/dev/RACE.md "Time of day (ours)".
 
+#include "base/bytes.h"
+
 #include <array>
 #include <string>
 
@@ -50,6 +52,9 @@ public:
     TodLook look(double race_seconds) const { return at(hour(race_seconds)); }
     // The look at an hour of the day.
     static TodLook at(float hour);
+    // Whether a course (its file) has a time of day of its own, which this leaves alone: evening or night car models, course
+    // lamps, or a point-light course (RaceScreen's setup goes by the same).
+    static bool course_has_own(ByteSpan course_file);
 
 private:
     bool active_ = false;

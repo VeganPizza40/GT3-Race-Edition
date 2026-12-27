@@ -1575,7 +1575,8 @@ fixed or moving with the race clock (`race::TimeOfDay`, race/time_of_day.h). Not
   hour or a named time) and `tod_speed=` set them for scripted runs.
 - **Courses.** Day courses only: a course whose Env0 picks eve or night car models (flags 0x80000 / 0x8000: the route5
   and route11 families, Seattle, Laguna, the reversed night layouts ...), turns on the course lamps (0x200000) or is
-  a point-light course keeps its own look, and the options do nothing there.
+  a point-light course keeps its own look, and the options do nothing there. The menus grey both rows on those courses
+  (`course_own_time`, app/online_pickers.h: "Fixed") and keep the saved choice for the next day course.
 - **The clock.** hour = start + speed x race time / 3600, from the race's own clock (`RaceField::race_time`): it
   waits through the countdown, stops while paused, and a replay seen after the run follows the race.
 - **The look** at an hour is a smooth blend between keys (dawn 5.6 .. 8 h, day 10 .. 15.5 h, evening 17.5 h, sunset

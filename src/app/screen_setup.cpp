@@ -4,8 +4,10 @@
 // finger-sized targets on phones.
 
 #include "app/app.h"
+#include "app/race_logo.h"
 #include "base/edition.h"
 #include "app/screen_registry.h"
+#include "app/sport_widgets.h"
 #include "app/updates.h"
 
 #include "base/file.h"
@@ -61,24 +63,20 @@ float title_bar(Ui& ui, std::string_view subtitle, UiRect* badge = nullptr, bool
     return S.y + h + 1;
 }
 
+// The Welcome page, in the home menu's look (mockup approved 2026-12-28): the logo on a dark backdrop with a red glow
+// (ours: without a disc there is none of the game's own to show), and a panel to choose the disc image, with the disc
+// that did not open and the library's others when there are any.
 class SetupScreen : public Screen {
 public:
-    bool clickable(float x, float y) const override {
-        return item_at(x, y) >= 0 || (badge_.w > 0 && badge_.contains(x, y));
-    }
+    bool clickable(float x, float y) const override { return item_at(x, y) >= 0; }
 
     void on_event(App& app, const SDL_Event& e) override {
         if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) library_.clear(); // the images looked for again
         if (float x, y; xr_hover(e, x, y)) // the VR pointer focuses what it is over (ui.h)
             if (int i = item_at(x, y); i >= 0) sel_ = i;
         switch (gesture_.feed(e)) {
-        case Gesture::Result::Down:
-            pressed_ = item_at(gesture_.x(), gesture_.y());
-            badge_pressed_ = badge_.w > 0 && badge_.contains(gesture_.x(), gesture_.y());
-            break;
+        case Gesture::Result::Down: pressed_ = item_at(gesture_.x(), gesture_.y()); break;
         case Gesture::Result::Tap: {
-            if (badge_pressed_ && badge_.contains(gesture_.x(), gesture_.y())) updates().open_dialog();
-            badge_pressed_ = false;
             int i = pressed_;
             pressed_ = -1;
             if (i >= 0 && i == item_at(gesture_.x(), gesture_.y())) {
@@ -96,120 +94,91 @@ public:
     void update(App& app, double) override {
         rebuild(app);
         const MenuInput& m = app.menu();
-        int n = int(items_.size());
+        const int n = int(items_.size()), browse = recent_count_, settings = browse + 1;
         sel_ = std::clamp(sel_, 0, n - 1);
-        sel_ = (sel_ + m.vertical() + n) % n;
-        if (int h = m.horizontal()) { // between the columns: recent discs <-> buttons
-            if (h < 0 && sel_ >= recent_count_ && recent_count_ > 0) sel_ = 0;
-            if (h > 0 && sel_ < recent_count_) sel_ = recent_count_;
+        if (int v = m.vertical()) { // the discs, the main button, then Settings and Quit side by side
+            if (v > 0) sel_ = sel_ >= settings ? 0 : sel_ + 1;
+            else sel_ = sel_ > settings ? browse : sel_ == 0 ? settings : sel_ - 1;
         }
+        if (int h = m.horizontal(); h && sel_ >= settings) sel_ = std::clamp(sel_ + h, settings, n - 1);
         if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) activate(app);
         if (m.pressed(PadButton::Triangle) && kCanQuit) app.quit();
     }
 
     void render(App& app, Ui& ui) override {
+        using namespace sport;
         rebuild(app);
-        const UiRect& S = ui.safe();
-        const bool touch = ui.touch();
-        const float top = title_bar(ui, "", &badge_, false, badge_pressed_ && gesture_.active());
-        const float pad = touch ? 16.0f : 14.0f;
-        const bool two_cols = S.w >= 460;
-        const float bottom = S.bottom() - (touch ? 6 : 20);
-        const float lx = S.x + pad, lw = two_cols ? std::floor(S.w * 0.47f) - pad : S.w - 2 * pad;
+        SDL_Renderer* r = ui.renderer();
+        g_pixel = 1.0f / ui_font::pixels_per_unit(r);
+        float ex = 0, ey = 0;
+        const View v = fit_view(ui, &ex, &ey);
         rects_.assign(items_.size(), UiRect{});
 
-        // Left column: what this is, and the main actions.
-        float y = top + (touch ? 14 : 16);
-        ui.text_big(lx, y, "Welcome", 2, colors::kText);
-        y += 24;
-        for (const std::string& line :
-             Ui::wrap("An open reimplementation of the Gran Turismo 3 engine. No game data is included.", lw)) {
-            ui.text(lx, y, line, colors::kText);
-            y += 11;
+        ui.fill(0, 0, ui.width(), ui.height(), Color{13, 11, 12});
+        glow(r, v.x(470 + ex / 4), v.y(432 + ey / 2), v.s(806), v.s(454));
+        if (!logo_.ok) race_logo::make(logo_);
+        if (logo_.ok) {
+            const float k = 1.18f;
+            const SDL_FRect dst{v.x(180 + ex / 4), v.y(250 + ey / 2), v.s(logo_.whole.w * k), v.s(logo_.whole.h * k)};
+            if (SDL_Texture* t = logo_.whole.tex.at(r, dst.w / g_pixel, dst.h / g_pixel)) SDL_RenderTexture(r, t, nullptr, &dst);
         }
-        y += 4;
-        for (const std::string& line :
-             Ui::wrap("To play, open a disc image (.iso or .chd) made from your own copy of Gran Turismo 3 A-Spec.", lw)) {
-            ui.text(lx, y, line, colors::kDim);
-            y += 11;
+
+        // The panel: its parts from the top down, then centred.
+        const bool discs = recent_count_ > 0, failed = !app.failed_disc_path().empty() || !app.last_error().empty();
+        const float W = 820, in = W - 88, X = 1010 + ex * 0.75f, L = X + 44;
+        const std::vector<std::string> intro = discs ? std::vector<std::string>{}
+            : wrap(v, FontFace::Body, 27, "The cars, tracks and music come from your own copy of Gran Turismo 3 A-Spec. Choose its disc image to start.", in - 120);
+        std::vector<std::string> why;
+        if (failed) why = wrap(v, FontFace::Body, 21, reason(app), in - 56);
+        if (why.size() > 3) why.resize(3), why[2] += "...";
+        const float fail_h = failed ? 68 + (app.failed_disc_path().empty() ? 0 : 30) + 30 * float(why.size()) : 0;
+        const float main_h = discs ? 80 : 92;
+        const float H = 128 + 38 * float(intro.size()) + (failed ? fail_h + 26 : 0) + (discs ? 94 * float(recent_count_) + 46 : failed ? 26 : 38) + main_h +
+                        70 + 28 + 62 + 44;
+        const float Y = std::floor((1000 + ey - H) / 2) + 14;
+        ui.fill(v.x(X), v.y(Y), v.s(W), v.s(H), Color{18, 15, 16, 240});
+        ui.fill(v.x(X), v.y(Y), v.s(W), v.s(5), kRed);
+        body(ui, v, FontFace::Wide, 14, L, Y + 52, discs ? "YOUR DISCS" : "WELCOME", kRedHi);
+        title(ui, v, 64, L, Y + 116, discs ? "CHOOSE A DISC" : "ADD YOUR GT3 DISC", kCream, in);
+        float y = Y + 128;
+        for (const std::string& l : intro) y += 38, body(ui, v, FontFace::Body, 27, L, y, l, Color{214, 210, 206});
+        if (failed) {
+            y += 26;
+            ui.fill(v.x(L), v.y(y), v.s(in), v.s(fail_h), Color{58, 21, 12});
+            ui.fill(v.x(L), v.y(y), v.s(6), v.s(fail_h), kRedHi);
+            title(ui, v, 28, L + 28, y + 40, "THAT DISC DIDN'T OPEN", kCream);
+            float ly = y + 42;
+            if (!app.failed_disc_path().empty())
+                ly += 30, body(ui, v, FontFace::Body, 21, L + 28, ly, cut(v, FontFace::Body, 21, platform::disc_file_name(app.failed_disc_path()), in - 56), kCream);
+            for (const std::string& l : why) ly += 30, body(ui, v, FontFace::Body, 21, L + 28, ly, l, Color{201, 185, 178});
+            y += fail_h;
         }
-        y += touch ? 10 : 10;
-        const float bh = touch ? 40.0f : 28.0f, sh = touch ? 32.0f : 22.0f;
-        for (size_t i = 0; i < items_.size(); ++i) {
-            const Item& it = items_[i];
-            if (it.kind == Item::Browse) rects_[i] = {lx, y, lw, bh};
-            if (it.kind == Item::Settings) rects_[i] = {lx, y + bh + 8, kCanQuit ? std::floor((lw - 8) / 2) : lw, sh};
-            if (it.kind == Item::Quit) rects_[i] = {lx + std::floor((lw - 8) / 2) + 8, y + bh + 8, std::floor((lw - 8) / 2), sh};
-        }
+        y += discs || failed ? 26 : 38;
+        for (int i = 0; i < recent_count_; ++i, y += 94) row(app, ui, v, size_t(i), {L, y, in, 86});
+        if (discs) y += 20;
+        const size_t browse = size_t(recent_count_);
+        place(ui, v, browse, {L, y, in, main_h}, discs ? "CHOOSE ANOTHER DISC IMAGE" : "CHOOSE DISC IMAGE", !discs);
+        y += main_h;
 #if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)
-        if (!touch) ui.text(lx, y + bh + 8 + sh + 10, "or drop the .iso or .chd onto this window", colors::kDim);
+        if (!ui.touch()) {
+            const std::string drop = discs ? "or drop the file onto this window" : "or drop the file onto this window. It can be an .iso or a .chd.";
+            body(ui, v, FontFace::Body, 22, L + (in - ui_font::width(FontFace::Body, v.s(22), drop) / v.k) / 2, y + 36, drop, Color{155, 149, 145});
+        }
 #endif
-
-        // Right column (or below): a disc that could not be opened, recent discs.
-        const float rx = two_cols ? S.x + std::floor(S.w * 0.47f) + pad : lx;
-        const float rw = two_cols ? S.right() - pad - rx : lw;
-        float ry = two_cols ? top + (touch ? 14 : 16) : y + bh + sh + 24;
-        const float rtw = rw - 16; // text width inside the boxes
-        if (!app.failed_disc_path().empty() || !app.last_error().empty()) {
-            std::vector<std::string> lines;
-            lines.push_back(app.failed_disc_path().empty() ? "Could not use that file:" : "Could not open the disc image:");
-            if (!app.failed_disc_path().empty()) lines.push_back(Ui::elide(app.failed_disc_path(), rtw));
-            // Disc errors often repeat the path; drop it to keep the reason readable.
-            std::string err = app.last_error();
-            if (const std::string& fp = app.failed_disc_path(); !fp.empty())
-                if (size_t at = err.find(fp); at != std::string::npos) err = err.substr(0, at) + "(the file above)" + err.substr(at + fp.size());
-            std::vector<std::string> why = Ui::wrap(err, rtw);
-            if (why.size() > 2) {
-                for (size_t k = 2; k < why.size(); ++k) why[1] += " " + why[k];
-                why.resize(2), why[1] = Ui::clip(why[1], rtw);
-            }
-            lines.insert(lines.end(), why.begin(), why.end());
-            const float h = 10 + 11 * float(lines.size());
-            ui.fill_round(rx, ry, rw, h, 5, Color{60, 26, 26});
-            ui.frame_round(rx, ry, rw, h, 5, 1, colors::kBad);
-            for (size_t i = 0; i < lines.size(); ++i)
-                ui.text(rx + 8, ry + 6 + 11 * float(i), lines[i], i == 0 ? colors::kBad : i == 1 && !app.failed_disc_path().empty() ? colors::kText : colors::kDim);
-            ry += h + 10;
-        }
-        ui.text(rx, ry, "Disc library", colors::kAccent);
-        ry += 14;
-        const float rh = touch ? 40.0f : 34.0f;
-        if (recent_count_ == 0) {
-            ui.frame_round(rx, ry, rw, rh, 5, 1, Color{50, 54, 70});
-            ui.text_center_in(rx, rw, std::floor(ry + (rh - Ui::kChar) / 2), "None yet", colors::kDim);
-        }
-        for (int i = 0; i < recent_count_; ++i) {
-            if (ry + rh > bottom) break; // no room: the rest stays reachable by keys only
-            rects_[size_t(i)] = {rx, ry, rw, rh - 4};
-            ry += rh;
+        y += 70;
+        ui.fill(v.x(L), v.y(y), v.s(in), std::max(g_pixel, v.s(1)), Color{58, 51, 52});
+        y += 28;
+        place(ui, v, browse + 1, {L, y, 210, 62}, "SETTINGS", false);
+        if (kCanQuit) place(ui, v, browse + 2, {L + 226, y, 160, 62}, "QUIT", false);
+        if (!discs) {
+            body(ui, v, FontFace::Body, 20, L + 420, y + 24, "Got Gran Turismo 4 too?", Color{155, 149, 145});
+            body(ui, v, FontFace::Body, 20, L + 420, y + 52, "You can add it next.", Color{155, 149, 145});
         }
 
-        for (size_t i = 0; i < items_.size(); ++i) {
-            const Item& it = items_[i];
-            const UiRect& r = rects_[i];
-            if (r.w <= 0) continue;
-            const bool focused = int(i) == sel_, pressed = int(i) == pressed_ && gesture_.active();
-            if (it.kind == Item::Recent) {
-                ui.fill_round(r.x, r.y, r.w, r.h, 5, pressed ? Color{62, 70, 100} : focused ? colors::kHighlight : colors::kPanel);
-                ui.frame_round(r.x, r.y, r.w, r.h, 5, 1, focused ? colors::kAccent : colors::kOutline);
-                std::string name = platform::disc_file_name(it.path);
-                std::string dir = it.path.substr(0, it.path.size() >= name.size() ? it.path.size() - name.size() : 0);
-                const float mid = r.y + r.h / 2;
-                // What it is (platform::DiscRecord), beside the name.
-                const std::optional<platform::DiscRecord> rec = app.disc_record(it.path);
-                const std::string what = rec ? platform::disc_record_label(*rec) : std::string();
-                const float ww = what.empty() ? 0 : Ui::text_width(what) + 10;
-                ui.text(r.x + 10, std::floor(mid - 10), Ui::elide(name, rtw - 16 - ww), focused ? colors::kAccent : colors::kText);
-                if (!what.empty()) ui.text_right(r.right() - 20, std::floor(mid - 10), what, colors::kDim);
-                ui.text(r.x + 10, std::floor(mid + 2), Ui::elide(dir.empty() ? "(picked file)" : dir, rtw - 16), colors::kDim);
-                ui.text_right(r.right() - 8, std::floor(mid - 4), ">", focused ? colors::kAccent : colors::kOutline);
-            } else {
-                ui.button(r, it.label, focused, pressed, it.kind == Item::Browse);
-            }
-        }
-        if (!touch)
-            ui.footer(kCanQuit ? "{Up/Down}: select    {Cross}: choose    {Triangle}: quit"
-                               : "{Up/Down}: select    {Cross}: choose");
+        if (!ui.touch()) prompts(ui, v, ey, kCanQuit ? "{Cross} Select    {Up/Down} Choose    {Triangle} Quit" : "{Cross} Select    {Up/Down} Choose");
+        const float right = 1876 + ex;
+        text_right(ui, v, FontFace::Wide, 12, right, 1030 + ey, "A fan project. Not affiliated with Sony or Polyphony Digital.", Color{143, 138, 134});
+        text_right(ui, v, FontFace::Wide, 12, right, 1054 + ey, kVersion, Color{143, 138, 134});
     }
 
     TouchLayout touch_layout() const override { return TouchLayout::None; } // buttons are tapped directly
@@ -217,17 +186,89 @@ public:
     bool update_prompts() const override { return true; }
 
 private:
-    UiRect badge_; // the update badge (last frame's)
-    bool badge_pressed_ = false;
     struct Item {
         enum Kind { Recent, Browse, Settings, Quit } kind;
-        std::string label, path;
+        std::string path;
     };
 
     int item_at(float x, float y) const {
         for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i)
             if (rects_[i].w > 0 && rects_[i].contains(x, y)) return int(i);
         return -1;
+    }
+
+    // A soft red ellipse, clear at its edge.
+    static void glow(SDL_Renderer* r, float cx, float cy, float rx, float ry) {
+        constexpr int kN = 96;
+        std::vector<SDL_Vertex> p;
+        std::vector<int> idx;
+        const Color c = sport::kRed;
+        p.push_back({{cx, cy}, sport::fcol(Color{c.r, c.g, c.b, 87}), {0, 0}});
+        for (int i = 0; i < kN; ++i) {
+            const float a = float(i) * 6.2831853f / kN;
+            p.push_back({{cx + std::cos(a) * rx, cy + std::sin(a) * ry}, sport::fcol(Color{c.r, c.g, c.b, 0}), {0, 0}});
+            idx.insert(idx.end(), {0, 1 + i, 1 + (i + 1) % kN});
+        }
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_RenderGeometry(r, nullptr, p.data(), int(p.size()), idx.data(), int(idx.size()));
+    }
+
+    // Why the disc did not open, in plain words where the reason is a common one.
+    static std::string reason(const App& app) {
+        std::string err = app.last_error();
+        if (err.rfind("File not found", 0) == 0) return "The file isn't there any more. Is its drive connected?";
+        if (err.rfind("This does not look like", 0) == 0) return "It isn't a Gran Turismo 3 disc image. The game needs that one first.";
+        if (const std::string& fp = app.failed_disc_path(); !fp.empty()) // (disc errors often repeat the path)
+            if (size_t at = err.find(fp); at != std::string::npos) err = err.substr(0, at) + "the file" + err.substr(at + fp.size());
+        return err;
+    }
+
+    // `s` cut to `w` design units, whole UTF-8 characters.
+    static std::string cut(const sport::View& v, FontFace face, float em, std::string s, float w) {
+        if (ui_font::width(face, v.s(em), s) <= v.s(w)) return s;
+        while (!s.empty() && ui_font::width(face, v.s(em), s + "...") > v.s(w)) {
+            while (s.size() > 1 && (u8(s.back()) & 0xC0) == 0x80) s.pop_back();
+            s.pop_back();
+        }
+        return s + "...";
+    }
+
+    void place(Ui& ui, const sport::View& v, size_t i, const UiRect& d, std::string_view s, bool big) {
+        const bool lit = int(i) == sel_ || (int(i) == pressed_ && gesture_.active());
+        const SDL_FPoint p[4] = {{v.x(d.x + 18), v.y(d.y + 4)}, {v.x(d.x + d.w), v.y(d.y)}, {v.x(d.x + d.w - 18), v.y(d.y + d.h)}, {v.x(d.x), v.y(d.y + d.h)}};
+        const Color c = lit ? sport::kRed : Color{42, 37, 38}, cs[4] = {c, c, c, c};
+        sport::fan(ui.renderer(), p, 4, cs);
+        const float em = big ? 42 : d.h > 70 ? 34 : 27, w = sport::title_w(v, em, s);
+        sport::title(ui, v, em, d.x + (d.w - w) / 2, d.y + d.h / 2 + em * 0.35f, s, lit ? Color{255, 255, 255} : sport::kCream);
+        rects_[i] = sport::window_rect(v, d);
+    }
+
+    // A disc of the library: its file's name, the folder, and what it is (platform::DiscRecord).
+    void row(App& app, Ui& ui, const sport::View& v, size_t i, const UiRect& d) {
+        using namespace sport;
+        const bool lit = int(i) == sel_ || (int(i) == pressed_ && gesture_.active());
+        if (lit)
+            poly(ui.renderer(), {{v.x(d.x - 14), v.y(d.y + 8)}, {v.x(d.x + d.w + 10), v.y(d.y)}, {v.x(d.x + d.w - 10), v.y(d.y + d.h)}, {v.x(d.x - 2), v.y(d.y + d.h - 2)}}, kRed);
+        else ui.fill(v.x(d.x), v.y(d.y + d.h), v.s(d.w), std::max(g_pixel, v.s(1)), Color{58, 51, 52});
+        const std::string& path = items_[i].path;
+        const std::string name = platform::disc_file_name(path);
+        std::string dir = path.size() >= name.size() ? path.substr(0, path.size() - name.size()) : "";
+        while (dir.size() > 1 && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
+        if (const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME)) { // the player's own folder, short
+            std::string h = home;
+            while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();
+            if (h.size() > 1 && dir.rfind(h, 0) == 0 && (dir.size() == h.size() || dir[h.size()] == '/' || dir[h.size()] == '\\')) dir = "~" + dir.substr(h.size());
+        }
+        const std::optional<platform::DiscRecord> rec = app.disc_record(path);
+        std::string what = rec ? platform::disc_record_label(*rec) : std::string();
+        if (rec && rec->known && !rec->modified) // GT3's own releases in plain words (their keys: docs/COMPATIBILITY.md)
+            what = rec->key == "us" ? "GT3, US" : rec->key == "eu" ? "GT3, Europe" : rec->key == "jp" ? "GT3, Japan" : what;
+        const float ww = what.empty() ? 0 : ui_font::width(FontFace::Body, v.s(21), what) / v.k + 30;
+        title(ui, v, 29, d.x + 24, d.y + 39, cut(v, FontFace::Heavy, 29, name, d.w - 56 - ww), kCream);
+        body(ui, v, FontFace::Body, 19, d.x + 24, d.y + 68, cut(v, FontFace::Body, 19, dir.empty() ? "(picked file)" : dir, d.w - 56),
+             lit ? Color{255, 225, 210} : Color{143, 138, 134});
+        if (!what.empty()) text_right(ui, v, FontFace::Body, 21, d.x + d.w - 28, d.y + 36, what, lit ? Color{255, 255, 255} : Color{201, 196, 191});
+        rects_[i] = window_rect(v, d);
     }
 
     void rebuild(App& app) {
@@ -242,18 +283,19 @@ private:
                 there_.push_back(disc_available(p));
             }
         }
+        const int most = app.failed_disc_path().empty() ? 4 : 3; // (what the page has room for)
         for (size_t i = 0; i < there_.size(); ++i)
-            if (int(items_.size()) < 4 && there_[i] && !platform::same_disc_path(library_[i], app.failed_disc_path()))
-                items_.push_back({Item::Recent, "", library_[i]});
+            if (int(items_.size()) < most && there_[i] && !platform::same_disc_path(library_[i], app.failed_disc_path()))
+                items_.push_back({Item::Recent, library_[i]});
         recent_count_ = int(items_.size());
-        items_.push_back({Item::Browse, "Open disc image", ""});
-        items_.push_back({Item::Settings, "Settings", ""});
-        if (kCanQuit) items_.push_back({Item::Quit, "Quit", ""});
+        items_.push_back({Item::Browse, ""});
+        items_.push_back({Item::Settings, ""});
+        if (kCanQuit) items_.push_back({Item::Quit, ""});
     }
 
     void activate(App& app) {
         if (sel_ < 0 || sel_ >= int(items_.size())) return;
-        const Item& it = items_[sel_];
+        const Item& it = items_[size_t(sel_)];
         switch (it.kind) {
         case Item::Recent: app.request_disc(it.path); break;
         case Item::Browse: app.show_open_dialog(); break;
@@ -262,6 +304,7 @@ private:
         }
     }
 
+    race_logo::Logo logo_;
     std::vector<Item> items_;
     std::vector<UiRect> rects_; // last frame's, for taps
     std::vector<std::string> library_; // App::recent_discs() as of the last look

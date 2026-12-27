@@ -30,8 +30,8 @@ Open. You only have to do this once.
 
 STARTING
 --------
-1. Choose Open disc image and pick your Gran Turismo 3 image, or drop the file
-   onto the window.
+1. Press Choose disc image and pick your Gran Turismo 3 image, or drop the
+   file onto the window.
 2. The game then asks once if you have Gran Turismo 4. You can add it now, or
    later in Settings > Disc & saves. Its tracks and cars take a minute or two
    to be added and use about 1.5 GB of space. You can use the menus while that

@@ -32,6 +32,7 @@ std::vector<std::string> RaceScreen::pause_items() const {
     // the race menu, the grid by its laps).
     if (const std::string s = session_name(); !s.empty() && sport_pause()) {
         std::vector<std::string> v{"Resume", "Camera"};
+        if (race_editor_allowed()) v.push_back("Customise camera");
         if (photo_allowed()) v.push_back("Photo mode");
         std::string end = "End " + s;
         end[4] = char(std::tolower(static_cast<unsigned char>(end[4])));
@@ -41,8 +42,14 @@ std::vector<std::string> RaceScreen::pause_items() const {
     }
     // A time trial (GT3's RETRY): "Try again", greyed after a record until the next run.
     const bool retry = sport_pause() && pause_kind() == PauseMenu::Kind::Retry;
-    if (split_race_ && !replaying_) return {"Resume", "Restart", "Watch replay", "Save replay", "Player 1 gearbox", "Player 2 gearbox", exit};
+    if (split_race_ && !replaying_) {
+        std::vector<std::string> v{"Resume", "Restart", "Watch replay", "Save replay"};
+        if (race_editor_allowed()) v.insert(v.end(), {"Player 1 custom camera", "Player 2 custom camera"});
+        v.insert(v.end(), {"Player 1 gearbox", "Player 2 gearbox", exit});
+        return v;
+    }
     std::vector<std::string> v{"Resume", retry ? "Try again" : "Restart", "Watch replay", "Save replay", "Camera"};
+    if (race_editor_allowed()) v.push_back("Customise camera");
     if (photo_allowed()) v.push_back("Photo mode");
     v.insert(v.end(), {"Gearbox", exit});
     return v;
@@ -196,6 +203,10 @@ void RaceScreen::pause_more_choose(App& app) {
         save_current_replay();
     } else if (it == "Camera") {
         next_view(camera_, 0);
+    } else if (it == "Customise camera" || it == "Player 1 custom camera") {
+        open_race_editor(app, 0);
+    } else if (it == "Player 2 custom camera") {
+        open_race_editor(app, 1);
     } else if (it == "Replay options") {
         pause_result(app, PauseMenu::Result::ReplayOptions);
     } else if (it == "Photo mode") {

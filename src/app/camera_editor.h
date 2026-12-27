@@ -49,6 +49,14 @@ public:
     CameraEditor(race::CustomCamera cam, bool is_new, Defaults defaults);
 
     const race::CustomCamera& camera() const { return cam_; }
+    // Gran Turismo 3: Sport's pause menu (screen_race_camera_editor.cpp, open_race_editor): the same editor over the
+    // player's own paused race, in the Sport look, with a first row that picks the camera edited: one of `saved`, or a new
+    // one (`fresh`; its id 0: no room for one). `at`: the saved one to start on, -1 the new one. Each keeps its changes
+    // while another is edited. `head`: the page's sub-heading.
+    void open_in_race(std::vector<race::CustomCamera> saved, race::CustomCamera fresh, int at, std::string head);
+    bool in_race() const { return sport_; }
+    // The saved cameras with every change made, and the one in view added if it is new.
+    std::vector<race::CustomCamera> edited() const;
     // A new camera starts as the car's chase view (following the car), once the scene's car is there.
     void begin();
     void event(const SDL_Event& e, const Scene& scene);
@@ -68,7 +76,7 @@ private:
     enum Hit : int { kNone = 0, kTabCamera, kTabMirror, kHide, kShow, kCancel, kSave, kRow, kKeep, kLeave };
     struct Row {
         enum class Kind : u8 { Choice, Slider, Action } kind = Kind::Choice;
-        std::string label, value;
+        std::string label, value, help;
         float frac = 0;
         bool enabled = true;                 // false: shown greyed, changes ignored
         bool rock = false;                   // Body roll (rocking())
@@ -82,6 +90,11 @@ private:
     };
 
     void build_rows();
+    void build_sport_rows();
+    void layout_sport(const Ui& ui);
+    void draw_sport(Ui& ui, const Scene& s);
+    void edit_other(int i);
+    bool changed() const;
     void layout(float w, float h, bool touch);
     Hit hit(float x, float y, int* row = nullptr) const;
     void tap(Hit h, int row, float x);
@@ -116,6 +129,10 @@ private:
         pos_offset_ = cam_.offset, pos_yaw_ = cam_.yaw, pos_pitch_ = cam_.pitch, pos_roll_ = cam_.roll;
     }
     bool is_new_ = false;
+    bool sport_ = false;
+    std::vector<race::CustomCamera> cams_, starts_; // in_race(): the cameras to pick from and as they were, a new one last
+    int saved_n_ = 0, at_ = 0;
+    std::string head_;
     Defaults defaults_;
     Page page_ = Page::Camera;
     bool around_ = true; // the main drag rotates round the car (else in place)

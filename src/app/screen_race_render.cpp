@@ -1039,7 +1039,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
         if (export_) o.fixed_width = export_->width, o.fixed_height = export_->height, o.nearest = false;
         rect = f;
     }
-    frame_rect_ = rect;
+    frame_rect_ = rect, frame_rect2_ = rect2;
     Uint64 t0 = SDL_GetPerformanceCounter();
 #if GT3R_XR
     if (vr_stereo(app, split)) { // both eyes; the HUD and menus below go onto the panel in front
@@ -1363,7 +1363,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     if (export_) render_export(ui);
     else if (export_setup_) render_export_setup(ui);
     else if (photo_) render_photo(ui);
-    else if (paused_) render_pause(ui);
+    else if (paused_ && !editor_) render_pause(ui);
     else if (song_shown_ > 0) draw_song(ui, false);
     if (editor_) editor_->draw(ui, editor_scene());
 }

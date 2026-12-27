@@ -24,33 +24,41 @@ sim::Quat rolled(const sim::Quat& q, float a) {
 
 } // namespace
 
+// Reset's places, by anchor: following the car, the chase view; fixed to it, over the roof;
+// the hood's centred seat at 55 degrees, half its body roll; the roof's seat aimed as the
+// fixed anchor's roof view; the driver's seat, the in-car view.
+CustomCamera RaceScreen::editor_default(CustomCamera::Mount m) const {
+    const CameraRig& rig = editor_player_ == 1 ? camera2_ : camera_;
+    const sim::VehicleSetup setup = editor_setup();
+    CustomCamera c;
+    switch (m) {
+    case CustomCamera::Mount::Body: c = rig.preset(CameraMode::Roof, setup); break;
+    case CustomCamera::Mount::Hood:
+        c.offset = {};
+        c.fov = 55;
+        c.body_roll = 0.5f;
+        break;
+    case CustomCamera::Mount::Roof: { // 0.9 m down at 10 m, as CameraMode::Roof
+        const CustomCamera roof = rig.preset(CameraMode::Roof, setup);
+        c.offset = {};
+        c.pitch = roof.pitch, c.fov = roof.fov;
+        break;
+    }
+    case CustomCamera::Mount::Incar: c = rig.preset(CameraMode::Bumper, setup); break;
+    case CustomCamera::Mount::Follow:
+    default: c = rig.preset(CameraMode::Chase, setup); break;
+    }
+    c.mount = m;
+    return c;
+}
+
+sim::VehicleSetup RaceScreen::editor_setup() const {
+    if (editor_player_ == 1 && field_ && field_->has_second()) return field_->second_setup();
+    return vehicle_ ? vehicle_->setup() : sim::VehicleSetup{};
+}
+
 RaceScreen::RaceScreen(MenuLaunch l, CustomCamera edit, bool is_new) : RaceScreen(std::move(l)) {
-    // Reset's places, by anchor: following the car, the chase view; fixed to it, over the roof;
-    // the hood's centred seat at 55 degrees, half its body roll; the roof's seat aimed as the
-    // fixed anchor's roof view; the driver's seat, the in-car view.
-    editor_ = std::make_unique<CameraEditor>(std::move(edit), is_new, [this](CustomCamera::Mount m) {
-        const sim::VehicleSetup setup = vehicle_ ? vehicle_->setup() : sim::VehicleSetup{};
-        CustomCamera c;
-        switch (m) {
-        case CustomCamera::Mount::Body: c = camera_.preset(CameraMode::Roof, setup); break;
-        case CustomCamera::Mount::Hood:
-            c.offset = {};
-            c.fov = 55;
-            c.body_roll = 0.5f;
-            break;
-        case CustomCamera::Mount::Roof: { // 0.9 m down at 10 m, as CameraMode::Roof
-            const CustomCamera roof = camera_.preset(CameraMode::Roof, setup);
-            c.offset = {};
-            c.pitch = roof.pitch, c.fov = roof.fov;
-            break;
-        }
-        case CustomCamera::Mount::Incar: c = camera_.preset(CameraMode::Bumper, setup); break;
-        case CustomCamera::Mount::Follow:
-        default: c = camera_.preset(CameraMode::Chase, setup); break;
-        }
-        c.mount = m;
-        return c;
-    });
+    editor_ = std::make_unique<CameraEditor>(std::move(edit), is_new, [this](CustomCamera::Mount m) { return editor_default(m); });
     preset_.autodrive = true; // (the computer drives to the moment shown)
     preset_.music = preset_.ghost = false;
     preset_.hud = true;
@@ -76,13 +84,113 @@ void RaceScreen::start_camera_editor(App& app) {
 
 void RaceScreen::apply_editor_camera() {
     const CustomCamera& c = editor_->camera();
-    camera_.set_custom_cameras({c});
-    camera_.set_custom_id(c.id);
-    if (camera_.mode() != CameraMode::Custom) camera_.set_mode(CameraMode::Custom);
+    CameraRig& rig = editor_player_ == 1 ? camera2_ : camera_;
+    rig.set_custom_cameras({c});
+    rig.set_custom_id(c.id);
+    if (rig.mode() != CameraMode::Custom) rig.set_mode(CameraMode::Custom);
+}
+
+// --- over the player's own paused race (Gran Turismo 3: Sport's pause menu, "Customise camera") ---------------------
+
+bool RaceScreen::race_editor_allowed() const {
+    return sport_pause() && live_view() && !online_ && !logger_mode_ && !race_preview_ && !demo_ && !attract_ && !editor_ && !photo_;
+}
+
+// The paused moment seen through the camera being made: one of the player's saved ones when it is their view, else a new
+// one. Nothing of the race moves.
+void RaceScreen::open_race_editor(App& app, int player) {
+    if (!race_editor_allowed()) return;
+#if GT3R_XR
+    if (vr_stereo(app, false)) {
+        toast("Cameras cannot be edited in VR");
+        return;
+    }
+#endif
+    editor_player_ = player == 1 && field_ && field_->has_second() ? 1 : 0;
+    CameraRig& rig = editor_player_ == 1 ? camera2_ : camera_;
+    editor_view_ = {rig.mode(), rig.mirror(), rig.custom_id()};
+    std::vector<CustomCamera> cams = load_custom_cameras(app.config());
+    int at = -1;
+    if (rig.mode() == CameraMode::Custom)
+        for (int i = 0; i < int(cams.size()); ++i)
+            if (cams[size_t(i)].id == rig.custom_id()) at = i;
+    CustomCamera fresh;
+    if (int(cams.size()) < CustomCamera::kMaxCameras) fresh.id = new_custom_camera_id(cams), fresh.name = new_custom_camera_name(cams);
+    editor_ = std::make_unique<CameraEditor>(fresh, true, [this](CustomCamera::Mount m) { return editor_default(m); });
+    editor_->open_in_race(std::move(cams), fresh, at, split_race_ ? "Player " + std::to_string(editor_player_ + 1) + " \xc2\xb7 Race paused"
+                                                      : field_    ? "Race paused"
+                                                                  : "Session paused");
+    editor_still_ = editor_player_ == 1 ? render_state2_ : render_state_;
+    editor_menu_ = {};
+    editor_menu_.suppress(); // (the press that opened it)
+    rock_time_ = 0;
+    menu_pointer_.clear();
+    rig.set_look_back(false), rig.set_look(0, 0);
+    apply_editor_camera();
+    update_editor_view(1.0 / 60.0, true);
+    LOG_INFO("Camera editor: player %d, over the paused race", editor_player_ + 1);
+}
+
+// Back to the pause menu: on the camera made (`use`), or on the view the player had.
+void RaceScreen::close_race_editor(App& app, bool use) {
+    CameraRig& rig = editor_player_ == 1 ? camera2_ : camera_;
+    LastView view = editor_view_;
+    if (use) {
+        std::vector<CustomCamera> cams = editor_->edited();
+        const CustomCamera& c = editor_->camera();
+        for (CustomCamera& k : cams)
+            if (k.id == c.id) k.enabled = true; // (it is used now: in change view's turn as well)
+        save_custom_cameras(app.config(), cams);
+        app.save_config();
+        view = {CameraMode::Custom, editor_view_.mirror, c.id};
+        LOG_INFO("Camera editor: saved and using %s (player %d)", c.name.c_str(), editor_player_ + 1);
+        toast(c.name + " saved");
+    }
+    std::vector<CustomCamera> cams = load_custom_cameras(app.config());
+    std::erase_if(cams, [](const CustomCamera& c) { return !c.enabled; });
+    camera_.set_custom_cameras(cams);
+    camera2_.set_custom_cameras(std::move(cams));
+    rig.set_view(view.mode, view.mirror, view.custom);
+    if (use) {
+        if (editor_player_ == 0) drive_camera_ = rig.mode();
+        g_last_view[editor_player_] = view;
+    }
+    (editor_player_ == 1 ? render_state2_ : render_state_) = editor_still_;
+    update_editor_view(1.0 / 60.0, true);
+    editor_.reset();
+    editor_player_ = 0;
+    menu_pointer_.clear();
+}
+
+// The edited camera's picture of the still car.
+void RaceScreen::update_editor_view(double dt, bool snap) {
+    const bool second = editor_player_ == 1;
+    CameraRig& rig = second ? camera2_ : camera_;
+    const sim::VehicleState& car = second ? render_state2_ : render_state_;
+    rig.set_track_distance(track_->distance_of(car.position));
+    rig.set_lap(second ? field_->second_laps().laps : lap_count());
+    if (second) bind_camera_car(camera2_, camera2_car_, car2_visual_ ? car2_visual_.get() : car_visual_.get());
+    else bind_camera_car(camera_, camera_car_, car_visual_.get());
+    if (snap) rig.snap(car);
+    rig.update(car, editor_setup(), PadState{}, dt);
 }
 
 void RaceScreen::update_camera_editor(App& app, double dt) {
-    switch (editor_->update(app.menu(), app.input().menu_pad(), editor_scene(), dt)) {
+    const bool live = editor_->in_race();
+    PadState pad = app.input().menu_pad();
+    if (editor_player_ == 1) { // (player 2's own pad as well as the menus')
+        const PadState& two = app.input().pad(1);
+        pad.buttons |= two.buttons;
+        for (size_t i = 0; i < pad.axes.size(); ++i)
+            if (std::abs(int(two.axes[i]) - int(PadState{}.axes[i])) > std::abs(int(pad.axes[i]) - int(PadState{}.axes[i]))) pad.axes[i] = two.axes[i];
+    }
+    if (live) editor_menu_.update(pad, dt);
+    const CameraEditor::Result done = editor_->update(live ? editor_menu_ : app.menu(), pad, editor_scene(), dt);
+    if (live && done != CameraEditor::Result::None) {
+        close_race_editor(app, done == CameraEditor::Result::Save);
+        return;
+    }
+    switch (done) {
     case CameraEditor::Result::Save: {
         std::vector<CustomCamera> cams = load_custom_cameras(app.config());
         const CustomCamera& c = editor_->camera();
@@ -101,28 +209,27 @@ void RaceScreen::update_camera_editor(App& app, double dt) {
     // The frozen race through the camera as it is now; while Body roll is being set, the car rocks
     // gently side to side so the setting's effect shows (the editor's picture only).
     rock_time_ = editor_->rocking() ? rock_time_ + dt : 0.0;
-    render_state_ = editor_still_;
+    sim::VehicleState& car = editor_player_ == 1 ? render_state2_ : render_state_;
+    car = editor_still_;
     if (rock_time_ > 0)
-        render_state_.orientation =
-            rolled(editor_still_.orientation, kRockAngle * float(std::sin(rock_time_ * 2 * 3.14159265 / kRockPeriod)));
+        car.orientation = rolled(editor_still_.orientation, kRockAngle * float(std::sin(rock_time_ * 2 * 3.14159265 / kRockPeriod)));
     apply_editor_camera();
-    camera_.set_track_distance(track_->distance_of(render_state_.position));
-    camera_.set_lap(lap_count());
-    bind_camera_car(camera_, camera_car_, car_visual_.get());
-    camera_.update(render_state_, vehicle_->setup(), PadState{}, dt);
+    update_editor_view(dt, false);
 }
 
 CameraEditor::Scene RaceScreen::editor_scene() const {
     CameraEditor::Scene s;
-    s.frame = {frame_rect_.x, frame_rect_.y, frame_rect_.w, frame_rect_.h};
-    const SDL_FRect m = mirror_rect(frame_rect_, false, &editor_->camera());
+    const SDL_FRect& f = editor_player_ == 1 ? frame_rect2_ : frame_rect_;
+    const CameraRig& rig = editor_player_ == 1 ? camera2_ : camera_;
+    s.frame = {f.x, f.y, f.w, f.h};
+    const SDL_FRect m = mirror_rect(f, split_race_, &editor_->camera());
     s.mirror = {m.x, m.y, m.w, m.h};
     // The car's middle: 0.4 of its height over the body origin, from the driver's eye; the road under
     // the car at the ride height below the body origin, the eye 0.15 m above it at least.
-    const sim::VehicleSetup setup = vehicle_ ? vehicle_->setup() : sim::VehicleSetup{};
+    const sim::VehicleSetup setup = editor_setup();
     const float h = vehicle_ ? setup.height : 1.3f, q = setup.wheels[0].ride_height > 0 ? setup.wheels[0].ride_height : 0.13f;
-    s.pivot = render::Vec3{0, h * 0.4f, 0} - camera_.driver_eye();
-    s.min_y = 0.15f - q - camera_.driver_eye().y;
+    s.pivot = render::Vec3{0, h * 0.4f, 0} - rig.driver_eye();
+    s.min_y = 0.15f - q - rig.driver_eye().y;
     return s;
 }
 

@@ -163,6 +163,7 @@ void RaceScreen::day_leave(App& app) {
 std::vector<std::string> RaceScreen::day_items() const {
     if (!day_menu_) {
         std::vector<std::string> v{"Resume", day_has_box() ? "Return to the pits" : "Change car or traffic", "Camera"};
+        if (race_editor_allowed()) v.push_back("Customise camera");
         if (photo_allowed()) v.push_back("Photo mode");
         v.insert(v.end(), {"Gearbox", "End track day"});
         return v;

@@ -1,5 +1,6 @@
 #include "app/camera_editor.h"
 
+#include "app/sport_widgets.h"
 #include "race/hood_camera.h"
 
 #include <SDL3/SDL_gamepad.h>
@@ -66,6 +67,100 @@ void CameraEditor::begin() {
     around_ = cam_.car != race::CustomCamera::OwnCar::Hidden;
     keep_mount_offset();
     build_rows();
+}
+
+// --- over a paused race (Gran Turismo 3: Sport) ---------------------------------------------------
+
+void CameraEditor::open_in_race(std::vector<race::CustomCamera> saved, race::CustomCamera fresh, int at, std::string head) {
+    sport_ = true, head_ = std::move(head);
+    cams_ = std::move(saved);
+    saved_n_ = int(cams_.size());
+    if (fresh.id > 0) {
+        race::CustomCamera p = defaults_ ? defaults_(Mount::Follow) : fresh;
+        p.id = fresh.id, p.name = fresh.name, p.enabled = true;
+        cams_.push_back(std::move(p));
+    }
+    for (race::CustomCamera& c : cams_) c.clamp(); // (as update() does: a camera only looked at is no change)
+    starts_ = cams_;
+    at_ = at >= 0 && at < saved_n_ ? at : int(cams_.size()) - 1;
+    sel_ = 0;
+    cam_ = start_ = cams_[size_t(at_)];
+    is_new_ = at_ >= saved_n_;
+    around_ = cam_.car != race::CustomCamera::OwnCar::Hidden;
+    keep_mount_offset();
+    build_rows();
+}
+
+void CameraEditor::edit_other(int i) {
+    i = std::clamp(i, 0, int(cams_.size()) - 1);
+    if (i == at_) return;
+    cams_[size_t(at_)] = cam_;
+    at_ = i;
+    cam_ = cams_[size_t(i)], start_ = starts_[size_t(i)];
+    is_new_ = i >= saved_n_;
+    around_ = cam_.car != race::CustomCamera::OwnCar::Hidden;
+    pos_offset_ = {0, 0.7f, 6.0f}, pos_yaw_ = pos_pitch_ = pos_roll_ = 0;
+    keep_mount_offset();
+}
+
+bool CameraEditor::changed() const {
+    if (!sport_) return is_new_ || !(cam_ == start_);
+    for (int i = 0; i < int(cams_.size()); ++i)
+        if (!((i == at_ ? cam_ : cams_[size_t(i)]) == starts_[size_t(i)])) return true;
+    return false;
+}
+
+std::vector<race::CustomCamera> CameraEditor::edited() const {
+    std::vector<race::CustomCamera> out = cams_;
+    out[size_t(at_)] = cam_;
+    // (a new one left for a saved one is kept only when something was done to it)
+    if (int(out.size()) > saved_n_ && at_ < saved_n_ && out.back() == starts_.back()) out.pop_back();
+    return out;
+}
+
+// The rows in the Sport page's order and words, each with its line of help.
+void CameraEditor::build_sport_rows() {
+    struct Word { const char* from; const char* to; const char* help; };
+    static constexpr Word kWords[] = {
+        {"Anchor", "Attached to", "What the camera is fixed to."},
+        {"Rotate", "Moves", "Whether turning goes round the car or turns the camera itself."},
+        {"Fore/aft", "Forward / back", "Moves the camera along the car."},
+        {"Sideways", "Sideways", "Moves the camera across the car."},
+        {"Height", "Height", "Moves the camera up or down."},
+        {"Field of view", "Field of view", "How wide the camera sees. Wider feels faster."},
+        {"Tilt", "Tilt", "Leans the picture to one side."},
+        {"Body roll", "Body roll", "How much the camera leans with the car in corners."},
+        {"Your car", "Your car", "Whether your own car is in the picture."},
+        {"HUD layout", "HUD", "Which view's race display goes with this camera."},
+        {"Reset", "Reset to the usual place", "Puts the camera back where this kind normally sits."},
+        {"Mirror", "Mirror", "Shows the rear-view mirror with this camera."},
+        {"Size", "Size", "How big the mirror is."},
+        {"Usual place", "Usual place", "Puts the mirror back at the top of the picture."},
+        {"Usual size", "Usual size", "Sets the mirror back to its normal size."},
+    };
+    std::vector<Row> out;
+    if (page_ == Page::Camera) {
+        Row r;
+        r.label = "Editing";
+        r.value = cam_.name;
+        if (at_ >= saved_n_) r.value = "New camera";
+        r.help = at_ >= saved_n_ ? "Saved as " + cam_.name + ". You can rename it in Settings." : "Pick one of your cameras, or make a new one.";
+        const int n = int(cams_.size());
+        r.enabled = n > 1;
+        r.change = [this, n](int d) { edit_other((at_ + d + n) % n); };
+        r.activate = [this, n] { edit_other((at_ + 1) % n); };
+        out.push_back(std::move(r));
+    }
+    for (const Word& w : kWords)
+        for (Row& r : rows_)
+            if (r.label == w.from) {
+                r.label = w.to, r.help = w.help;
+                if (r.value.ends_with(" deg")) r.value.replace(r.value.size() - 4, 4, "\xc2\xb0");
+                if (r.label == "HUD") r.value = cam_.incar_hud ? "In-car view" : "Outside view";
+                out.push_back(std::move(r));
+                break;
+            }
+    rows_ = std::move(out);
 }
 
 bool CameraEditor::rocking() const {
@@ -182,7 +277,141 @@ void CameraEditor::build_rows() {
         action("Usual place", [&c] { c.mirror_x = race::CustomCamera::kMirrorX, c.mirror_y = race::CustomCamera::kMirrorY; });
         action("Usual size", [&c] { c.mirror_size = 1; });
     }
+    if (sport_) build_sport_rows();
     sel_ = std::clamp(sel_, 0, int(rows_.size()) - 1);
+}
+
+namespace {
+// The Sport page (design units): the pages' strip, the rows, the help line and the buttons, one under the other.
+constexpr float kSx = 44, kSw = 640, kStrip = 140, kRowsTop = 214, kSportRow = 54, kHelp = 58;
+} // namespace
+
+void CameraEditor::layout_sport(const Ui& ui) {
+    float ex = 0, ey = 0;
+    const sport::View v = sport::fit_view(ui, &ex, &ey);
+    touch_ = ui.touch();
+    buttons_.clear();
+    bar_ = {0, 0, 0, 0};
+    if (hidden_) {
+        buttons_.push_back({sport::window_rect(v, {kSx, 60, 150, 56}), kShow, "SHOW"});
+        panel_ = {};
+        return;
+    }
+    bar_ = sport::window_rect(v, {kSx, kStrip, kSw, 66});
+    buttons_.push_back({sport::window_rect(v, {kSx + 6, kStrip, 148, 66}), kTabCamera, "CAMERA"});
+    buttons_.push_back({sport::window_rect(v, {kSx + 160, kStrip, 148, 66}), kTabMirror, "MIRROR"});
+    row_h_ = v.s(kSportRow);
+    const float content = float(rows_.size()) * kSportRow;
+    const float room = 1000 + ey - kRowsTop - kHelp - 24 - 56; // (above the prompts' line)
+    const float shown = std::min(content, std::max(kSportRow, std::floor(room / kSportRow) * kSportRow));
+    rows_h_ = v.s(shown), rows_y_ = v.y(kRowsTop);
+    panel_ = sport::window_rect(v, {kSx, kRowsTop, kSw, shown + kHelp});
+    if (follow_sel_ && sel_ >= 0 && bar_sel_ < 0) {
+        const float top = float(sel_) * row_h_;
+        if (top < scroll_) scroll_ = top;
+        if (top + row_h_ > scroll_ + rows_h_) scroll_ = top + row_h_ - rows_h_;
+    }
+    scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, v.s(content) - rows_h_));
+    label_x_ = v.x(kSx + 22);
+    val_x_ = v.x(kSx + 340), val_w_ = v.s(kSw - 340 - 22), slider_w_ = v.s(190);
+    const float by = kRowsTop + shown + kHelp + 24;
+    buttons_.push_back({sport::window_rect(v, {kSx + 6, by, 300, 56}), kSave, "SAVE & USE"});
+    buttons_.push_back({sport::window_rect(v, {kSx + 320, by, 150, 56}), kHide, "HIDE"});
+    buttons_.push_back({sport::window_rect(v, {kSx + 484, by, 150, 56}), kCancel, "CANCEL"});
+}
+
+void CameraEditor::draw_sport(Ui& ui, const Scene& s) {
+    using namespace sport;
+    build_rows();
+    layout_sport(ui);
+    g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+    float ex = 0, ey = 0;
+    const View v = fit_view(ui, &ex, &ey);
+    const Color white{255, 255, 255};
+    if (page_ == Page::Mirror && !hidden_ && s.mirror.w > 0) { // the mirror's frame, shown or not
+        const UiRect& r = s.mirror;
+        const Color c = cam_.mirror ? kRed : with_alpha(kDim, 0.8f);
+        if (!cam_.mirror) {
+            ui.fill(r.x, r.y, r.w, r.h, Color{0, 0, 0, 110});
+            const float w = ui_font::width(FontFace::Body, v.s(20), "Mirror hidden");
+            ui.text_face(FontFace::Body, v.s(20), r.x + (r.w - w) / 2, r.y + r.h / 2 + v.s(7), "Mirror hidden", kInk);
+        }
+        const float t = v.s(4);
+        ui.fill(r.x - t, r.y - t, r.w + 2 * t, t, c), ui.fill(r.x - t, r.bottom(), r.w + 2 * t, t, c);
+        ui.fill(r.x - t, r.y, t, r.h, c), ui.fill(r.right(), r.y, t, r.h, c);
+    }
+    const int focused = bar_sel_ >= 0 && bar_sel_ < int(buttons_.size()) ? bar_sel_ : -1;
+    if (hidden_) { // (nothing over the picture; the mouse and touch get their one way back)
+        if (input_ != Input::Pad)
+            for (const Button& b : buttons_) button(ui, v, {kSx, 60, 150, 56}, b.label, false, false);
+        return;
+    }
+    heading(ui, v, "CUSTOM CAMERA", "", 1, kRed, Color{255, 225, 210}, 120);
+    glass(ui, v, {kSx, kStrip, kSw, 66}, Color{18, 14, 15, 219});
+    text_right(ui, v, FontFace::Body, 19, kSx + kSw - 22, kStrip + 40, head_, kDim, 300);
+    float bx = kSx + 6;
+    for (size_t i = 0; i < buttons_.size(); ++i) {
+        const Button& b = buttons_[i];
+        const bool lit = int(i) == focused;
+        const UiRect d{(b.r.x - v.ox) / v.k, (b.r.y - v.oy) / v.k, b.r.w / v.k, b.r.h / v.k};
+        if (b.id == kTabCamera || b.id == kTabMirror) {
+            const bool on = (b.id == kTabCamera) == (page_ == Page::Camera);
+            if (lit) ui.fill(b.r.x, b.r.y, b.r.w, b.r.h, Color{255, 255, 255, 34});
+            const float w = title(ui, v, 27, bx + 16, kStrip + 42, b.label, on || lit ? white : kDisc);
+            if (on) poly(ui.renderer(), {{v.x(bx + 14), v.y(kStrip + 54)}, {v.x(bx + w + 24), v.y(kStrip + 54)}, {v.x(bx + w + 21), v.y(kStrip + 59)}, {v.x(bx + 11), v.y(kStrip + 59)}}, kRed);
+            bx += 154;
+        } else {
+            button(ui, v, d, b.label, b.id == kSave, lit);
+        }
+    }
+    glass(ui, v, {kSx, kRowsTop, kSw, panel_.h / v.k}, Color{18, 14, 15, 219});
+    const SDL_Rect clip{int(panel_.x), int(rows_y_), int(std::ceil(panel_.w)), int(std::ceil(rows_h_))};
+    SDL_SetRenderClipRect(ui.renderer(), &clip);
+    for (int i = 0; i < int(rows_.size()); ++i) {
+        const Row& r = rows_[size_t(i)];
+        const float y = (rows_y_ - v.oy + float(i) * row_h_ - scroll_) / v.k; // design units
+        if (y + kSportRow <= kRowsTop || v.y(y) >= rows_y_ + rows_h_) continue;
+        const bool on = i == sel_ && bar_sel_ < 0;
+        ui.fill(v.x(kSx), v.y(y + kSportRow - 1), v.s(kSw), v.s(1), kLine);
+        if (on)
+            poly(ui.renderer(), {{v.x(kSx + 4), v.y(y + 5)}, {v.x(kSx + kSw - 6), v.y(y + 1)}, {v.x(kSx + kSw - 3), v.y(y + kSportRow - 5)}, {v.x(kSx + 9), v.y(y + kSportRow - 2)}}, kRed);
+        const Color ink = !r.enabled ? kFaint : on ? white : kInk;
+        const bool action = r.kind == Row::Kind::Action;
+        title(ui, v, 25, kSx + 22, y + 36, r.label, !r.enabled ? kFaint : on ? white : kCream, action ? kSw - 44 : 300);
+        const float vx = kSx + 340, vr = kSx + kSw - 22, cy = y + kSportRow / 2;
+        if (r.kind == Row::Kind::Slider) {
+            const float f = std::clamp(r.frac, 0.0f, 1.0f) * 190;
+            ui.fill(v.x(vx), v.y(cy - 3), v.s(190), v.s(6), on ? Color{120, 30, 12} : Color{74, 66, 65});
+            ui.fill(v.x(vx), v.y(cy - 3), v.s(f), v.s(6), !r.enabled ? kFaint : on ? white : kRed);
+            poly(ui.renderer(), {{v.x(vx + f), v.y(cy - 11)}, {v.x(vx + f + 9), v.y(cy - 11)}, {v.x(vx + f + 2), v.y(cy + 11)}, {v.x(vx + f - 7), v.y(cy + 11)}}, r.enabled ? white : kFaint);
+            text_right(ui, v, FontFace::Body, 20, vr, y + 34, r.value, ink, 72);
+        } else if (!action) {
+            if (on && r.enabled) {
+                poly(ui.renderer(), {{v.x(vx), v.y(cy)}, {v.x(vx + 11), v.y(cy - 9)}, {v.x(vx + 11), v.y(cy + 9)}}, white);
+                poly(ui.renderer(), {{v.x(vr), v.y(cy)}, {v.x(vr - 11), v.y(cy + 9)}, {v.x(vr - 11), v.y(cy - 9)}}, white);
+                const float w = std::min(ui_font::width(FontFace::Body, v.s(20), r.value) / v.k, vr - vx - 40);
+                body(ui, v, FontFace::Body, 20, vx + (vr - vx - w) / 2, y + 34, r.value, white, vr - vx - 40);
+            } else {
+                text_right(ui, v, FontFace::Body, 20, vr, y + 34, r.value, ink, vr - vx);
+            }
+        }
+    }
+    SDL_SetRenderClipRect(ui.renderer(), nullptr);
+    ui.scrollbar({panel_.x, rows_y_, panel_.w - v.s(4), rows_h_}, float(rows_.size()) * row_h_, scroll_);
+    if (bar_sel_ < 0 && sel_ >= 0 && sel_ < int(rows_.size())) {
+        std::string help = rows_[size_t(sel_)].help;
+        if (rows_[size_t(sel_)].label == "Body roll" && !rows_[size_t(sel_)].enabled) help = "A camera that follows the car always stays level.";
+        body(ui, v, FontFace::Body, 19, kSx + 22, (rows_y_ + rows_h_ - v.oy) / v.k + 37, help, kDim, kSw - 44);
+    }
+    ui.fill(0, v.y(1012 + ey), ui.width(), ui.height() - v.y(1012 + ey), Color{12, 10, 11, 204});
+    body(ui, v, FontFace::Wide, 15, kSx, 1053 + ey, legend(), Color{214, 210, 206}, v.w - 88);
+    if (confirm_) {
+        const UiRect d = dialog(ui, v, "LEAVE WITHOUT SAVING?", {"Your camera changes will be lost."}, 90);
+        const UiRect k{d.x + 60, d.y + d.h - 100, 420, 60}, l{d.x + 510, d.y + d.h - 100, 420, 60};
+        keep_ = window_rect(v, k), leave_ = window_rect(v, l);
+        button(ui, v, k, "Keep editing", confirm_sel_ == 0, confirm_sel_ == 0);
+        button(ui, v, l, "Leave", confirm_sel_ == 1, confirm_sel_ == 1);
+    }
 }
 
 void CameraEditor::layout(float w, float h, bool touch) {
@@ -290,7 +519,7 @@ void CameraEditor::tap(Hit h, int row, float x) {
 }
 
 void CameraEditor::leave_request() {
-    if (cam_ == start_ && !is_new_) {
+    if (!changed()) {
         pending_ = Result::Cancel;
         return;
     }
@@ -300,6 +529,7 @@ void CameraEditor::leave_request() {
 std::vector<int> CameraEditor::bar_order() const {
     std::vector<int> order;
     for (int i = 0; i < int(buttons_.size()); ++i) order.push_back(i);
+    if (sport_) return order; // (the pages, then the buttons under the rows)
     std::sort(order.begin(), order.end(), [&](int a, int b) { return buttons_[size_t(a)].r.x < buttons_[size_t(b)].r.x; });
     return order;
 }
@@ -587,6 +817,7 @@ CameraEditor::Result CameraEditor::update(const MenuInput& m, const PadState& pa
                 if (fire[2]) bar_sel_ = std::max(0, bar_sel_ - 1);
                 if (fire[3]) bar_sel_ = std::min(k - 1, bar_sel_ + 1);
                 if (fire[1]) bar_sel_ = -1, sel_ = 0, follow_sel_ = true;
+                else if (fire[0] && sport_) bar_sel_ = -1, sel_ = n - 1, follow_sel_ = true;
                 else if (m.pressed(PadButton::Cross)) {
                     const Hit id = buttons_[size_t(order[size_t(bar_sel_)])].id;
                     tap(id, -1, 0);
@@ -636,6 +867,9 @@ CameraEditor::Result CameraEditor::update(const MenuInput& m, const PadState& pa
 
 std::string CameraEditor::legend() const {
     const bool mirror = page_ == Page::Mirror, seat = seat_mount();
+    if (sport_ && input_ == Input::Pad)
+        return std::string(mirror ? "Left stick: Move    {L2} / {R2} Size" : seat ? "Right stick: Turn" : "Left stick: Move    Right stick: Turn    {L2} / {R2} Down / up") +
+               "    {Arrows} Settings    {L1} / {R1} Page    {Select} Hide    {Start} Save & use    {Triangle} Cancel";
     switch (input_) {
     case Input::Touch:
         return mirror ? "Drag: move the mirror    Pinch: size"
@@ -654,6 +888,7 @@ std::string CameraEditor::legend() const {
 }
 
 void CameraEditor::draw(Ui& ui, const Scene& s) {
+    if (sport_) return draw_sport(ui, s);
     build_rows();
     layout(ui.width(), ui.height(), ui.touch());
     const Color panel_bg{18, 20, 27, 220};

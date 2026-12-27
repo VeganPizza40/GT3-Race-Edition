@@ -15,3 +15,15 @@
 - **Menu scenes** are drawn and recorded at most 1080 lines high (`App::scene_render_scale`), and one recording is kept for
   each window shape (`menu_scenes/<name>-<shape>`, the last 3), so changing screens doesn't record them again. At
   3600x2260 with 125% resolution the first 28 s went from 793 frames over 25 ms to 3 (the scenes' loads).
+
+## Customise camera (pause menu)
+
+The camera editor (`app/camera_editor.h`) over the player's own paused race, in the Sport look (`open_in_race`, `draw_sport`).
+In the pause list of races, practice, qualifying, time trials and track days; a split race has one row per player, and player 2's
+own pad works in it as well as the menus'. Not in replays or online.
+
+- `open_race_editor` / `close_race_editor` / `update_editor_view` (`screen_race_camera_editor.cpp`): nothing of the race moves.
+  The row EDITING picks a saved camera or a new one; each keeps its changes while another is edited.
+- Save & use writes every changed camera to `[custom_camera<n>]`, puts the player on the one in view (remembered for the next
+  race) and returns to the pause menu. Cancel puts back the view they had, asking first when something changed.
+- Settings -> Cameras keeps its own editor and look.

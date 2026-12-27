@@ -1025,6 +1025,16 @@ private:
     void start_camera_editor(App& app);
     void update_camera_editor(App& app, double dt);
     void apply_editor_camera();
+    // The same editor over the player's own paused race (the Sport pause menu's "Customise camera").
+    int editor_player_ = 0;     // whose camera (1: player 2 of a split race)
+    LastView editor_view_{};    // their view before it, Cancel's
+    MenuInput editor_menu_;     // its own presses (player 2's pad as well)
+    bool race_editor_allowed() const;
+    void open_race_editor(App& app, int player);
+    void close_race_editor(App& app, bool use);
+    void update_editor_view(double dt, bool snap);
+    CustomCamera editor_default(CustomCamera::Mount m) const;
+    sim::VehicleSetup editor_setup() const;
     CameraEditor::Scene editor_scene() const;
     // A live race's car and course, for the editor's scene ([cameras] preview_*).
     void remember_editor_scene(App& app) const;
@@ -1443,6 +1453,7 @@ private:
     std::vector<PaintEntry> drawn_paint_entries_;
     std::vector<int> drawn_paints_;
     u32 drawn_paint_seed_ = GameRandom::kBootSeed;
+    SDL_FRect frame_rect2_{0, 0, 0, 0}; // player 2's, in a split race
     SDL_FRect frame_rect_{0, 0, 0, 0}; // the 3D frame's rectangle last drawn (UI units)
 
     CarSetup car_;

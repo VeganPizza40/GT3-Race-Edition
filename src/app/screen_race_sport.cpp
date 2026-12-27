@@ -612,6 +612,12 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
         }
         below += kStat * float(stats.size()) + 20;
     }
+    if (const std::string& on = items[size_t(pause_sel_)]; on == "Customise camera" || on.ends_with(" custom camera")) {
+        ui.fill(v.x(X0), v.y(below - 18), v.s(W0), v.s(78), Color{18, 14, 15, 190});
+        ui.text_face(FontFace::Body, v.s(18), v.x(X0 + 22), v.y(below + 12), "Build your own view from right here. The race waits,", kDim);
+        ui.text_face(FontFace::Body, v.s(18), v.x(X0 + 22), v.y(below + 40), "and your camera is kept for next time.", kDim);
+        below += 80;
+    }
     draw_song(ui, true, v.y(below));
     if (replaying_) draw_sport_replay_bar(ui);
 }

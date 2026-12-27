@@ -153,7 +153,7 @@ bool course_has_pit_box(const Vfs& vfs, const std::string& course) {
 
 bool course_own_time(const Vfs& vfs, const std::string& course) {
     const std::optional<Bytes> f = vfs.read(course_file_path(vfs, course));
-    return f && race::TimeOfDay::course_has_own(*f);
+    return f && race::TimeOfDay::course_fixed(course, *f);
 }
 
 void picker_sound(App& app, const char* name) {

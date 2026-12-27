@@ -39,6 +39,10 @@ bool RaceScreen::update_env_cube(bool p2) {
     render::Mat4 sky_rot = render::rotate_x(e.sky_pitch * kDeg) * render::rotate_y(e.sky_yaw * kDeg);
     // GT3's map: the dark reflection-only sky dome and slot 5 scenery on black, unfogged and
     // unlit (fallback: the drawn course).
+    if (tod_.active()) {
+        const race::TodLook tl = tod_look();
+        course_scene_->set_sky_mix(tl.own_sky, tl.own_sky_tint);
+    }
     bool gt3_scene = course_scene_->add_env_items(env_items_, pos, sky_rot);
     env_gt3_scene_ = gt3_scene;
     if (!gt3_scene) course_scene_->add_items(env_items_, pos);
@@ -359,6 +363,10 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
     race::SceneryFade& fade = scenery_fades_[f];
     fade.update(course_scene_->visible_nodes(eye, scenery), eye, fade_frames_[f] == frame_serial_ ? 0.0f : float(frame_dt_));
     fade_frames_[f] = frame_serial_;
+    if (tod_.active()) {
+        const race::TodLook tl = tod_look();
+        course_scene_->set_sky_mix(tl.own_sky, tl.own_sky_tint);
+    }
     course_scene_->add_items(items_, eye, scenery, &fade);
     const size_t course_end = items_.size();
     // The sun disc after the sky dome, before the backdrop and the scenery (presentation §I6): the
@@ -478,8 +486,11 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
         std::array<float, 3> hue;
         for (size_t c = 0; c < 3; ++c) hue[c] = std::clamp(tl.car[c] / k, 0.0f, 1.6f);
         tod_tint(items_, player_items_[0], cars_end, hue, hue);
-        tod_tint(items_, smoke_begin, items_.size(), tl.scenery, tl.scenery);
+        std::array<float, 3> smoke;
+        for (size_t c = 0; c < 3; ++c) smoke[c] = tl.scenery[c] / tl.gain[c]; // (its light is no baked one)
+        tod_tint(items_, smoke_begin, items_.size(), smoke, smoke);
         car_lamps_.set_strength(tl.lamps);
+        if (!course_floods_.empty()) lamps_.set_strength(tl.lamps);
         // The headlight beams light the course (not its sky), the billboards and pylons, the cars and the smoke.
         auto lit = [&](size_t first, size_t end) {
             for (size_t i = first; i < std::min(end, items_.size()); ++i)
@@ -519,6 +530,11 @@ std::vector<render::DrawOptions::Beam> RaceScreen::head_beams() const {
     std::vector<render::DrawOptions::Beam> out;
     for (size_t i = 0; i < n; ++i) out.push_back(all[i].second);
     return out;
+}
+
+void RaceScreen::set_floods(render::DrawOptions& o, const CameraRig& cam) const {
+    o.floods.clear();
+    if (tod_.active()) o.floods = race::near_floods(course_floods_, cam.eye(), tod_look().lamps);
 }
 
 void RaceScreen::tod_tint(std::vector<render::DrawItem>& items, size_t first, size_t end, const std::array<float, 3>& rgb,
@@ -867,6 +883,7 @@ render::DrawOptions RaceScreen::draw_options() const {
 void RaceScreen::add_screen_passes(render::DrawOptions& o, const SDL_FRect& rect, const CameraRig& cam,
                                    float sun_visibility, bool second, bool split, const GlowCars* glow) {
     if (!second) ++view_frame_;
+    set_floods(o, cam);
     render::ScreenBatch& ob = second ? overlay2_batch_ : overlay_batch_;
     ob.clear();
     ob.rect = rect;

@@ -314,16 +314,41 @@ void CourseScene::upload_animations() {
     }
 }
 
+void CourseScene::set_day_sky(render::GpuContext& ctx, ByteSpan course_file, const std::string& name) {
+    auto build = [&](bool course::CourseModelOptions::* part) -> std::unique_ptr<render::GpuModel> {
+        course::CourseModelOptions o;
+        o.scenery = o.course_line = o.backdrop = o.sky = false;
+        o.*part = true;
+        const scene::Model m = course::build_course_model(course_file, o, name + "/day_sky");
+        return m.meshes.empty() ? nullptr : std::make_unique<render::GpuModel>(ctx, m);
+    };
+    day_sky_ = build(&course::CourseModelOptions::sky);
+    day_sky_low_ = build(&course::CourseModelOptions::sky_low);
+    day_env_sky_ = build(&course::CourseModelOptions::sky_object);
+}
+
+void CourseScene::add_sky(std::vector<render::DrawItem>& items, const render::GpuModel* own, const render::GpuModel* day,
+                          const render::Mat4& m) const {
+    const float share = day ? std::clamp(own_sky_, 0.0f, 1.0f) : 1.0f;
+    render::DrawItem it{own, m, 0};
+    it.background = true;
+    it.lights = has_lights_ ? &lights_ : nullptr;
+    if (share < 1) {
+        render::DrawItem d = it;
+        d.model = day;
+        items.push_back(d);
+    }
+    if (share <= 0) return;
+    it.alpha = share;
+    if (day) it.tint_rgb = own_sky_tint_;
+    items.push_back(it);
+}
+
 bool CourseScene::add_env_items(std::vector<render::DrawItem>& items, const render::Vec3& eye,
                                 const render::Mat4& sky_rotation) const {
     if (!env_scenery_ && !env_sky_) return false;
     const render::ItemLights* lights = has_lights_ ? &lights_ : nullptr;
-    if (env_sky_) {
-        render::DrawItem it{env_sky_.get(), render::translate(eye) * sky_rotation, 0};
-        it.background = true;
-        it.lights = lights;
-        items.push_back(it);
-    }
+    if (env_sky_) add_sky(items, env_sky_.get(), day_env_sky_.get(), render::translate(eye) * sky_rotation);
     if (env_scenery_) {
         render::DrawItem it{env_scenery_.get(), {}, 0};
         it.lights = lights;
@@ -340,12 +365,7 @@ void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::
     const bool mirror = view == course::SceneryView::Mirror || view == course::SceneryView::SplitMirror;
     // The mirror draws the low-resolution sky (slot 24) and no backdrop.
     const render::GpuModel* sky = mirror && sky_low_ ? sky_low_.get() : sky_.get();
-    if (sky) {
-        render::DrawItem it{sky, render::translate(eye), 0};
-        it.background = true;
-        it.lights = lights;
-        items.push_back(it);
-    }
+    if (sky) add_sky(items, sky, mirror && day_sky_low_ ? day_sky_low_.get() : day_sky_.get(), render::translate(eye));
     for (const render::GpuModel* m : {backdrop_.get(), backdrop_moving_.gpu.get()}) {
         if (!m || mirror) continue;
         render::DrawItem it{m, {}, 0};

@@ -1575,7 +1575,17 @@ fixed or moving with the race clock (`race::TimeOfDay`, race/time_of_day.h). Not
   hour or a named time) and `tod_speed=` set them for scripted runs.
 - **Courses.** Day courses only: a course whose Env0 picks eve or night car models (flags 0x80000 / 0x8000: the route5
   and route11 families, Seattle, Laguna, the reversed night layouts ...), turns on the course lamps (0x200000) or is
-  a point-light course keeps its own look, and the options do nothing there. The menus grey both rows on those courses
+  a point-light course keeps its own look, and the options do nothing there - but for the permanent circuits of
+  `race::CourseCycle` (Race Edition: Laguna Seca, the three Motegi road courses, La Sarthe). Track is still their own look;
+  at any other time their baked light is taken back to a day course's by a colour, and by day another course's sky
+  (Trial Mountain's, the Motegi oval's) is drawn under their own, which fades in from 16 h, shows until dusk and again
+  around sunrise (`CourseScene::set_day_sky`, `set_sky_mix`). Their sun and its glare come and go with their own sky.
+  Laguna at 18.7 h is just as GT3 made it. La Sarthe's light is its no-chicane twin's, a day course's: only unlocked.
+  On the fixed ones, the options do nothing.
+- **Floodlights** (`race/flood_lamps.*`): Motegi (with its oval) and La Sarthe (both layouts) have lamp towers, their places
+  measured from the models (no GT4 course file lists its lamps). With the lamps on, the 12 nearest the camera light the
+  course, the cars and the smoke (model.frag `beam_light`, mask bits 8 on), and each has a glow. Laguna Seca has none: its
+  twin horns are loudspeakers. The menus grey both rows on those courses
   (`course_own_time`, app/online_pickers.h: "Fixed") and keep the saved choice for the next day course.
 - **The clock.** hour = start + speed x race time / 3600, from the race's own clock (`RaceField::race_time`): it
   waits through the countdown, stops while paused, and a replay seen after the run follows the race.

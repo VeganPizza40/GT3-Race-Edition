@@ -95,6 +95,9 @@ layout(set = 3, binding = 1) uniform Beams {
     vec4 fwd[8];   // xyz the car's forward axis
     vec4 up[8];    // xyz the car's up axis
     vec4 right[8]; // xyz the car's right axis
+    vec4 flood[12];     // the course's floodlights: xyz the lamps (world), w the strength
+    vec4 flood_dir[12]; // xyz where they face (level; 0: all round), w 1 / (the range to none)^2
+    vec4 flood_rgb;     // their colour
 } b;
 
 // A dipped beam each: across, soft edges at about 17 and 33 degrees either side; up, cut off just above the lamps'
@@ -121,7 +124,19 @@ vec3 beam_light() {
         float along = clamp((b.info.z - d2) * b.info.w, 0.0, 1.0) / (1.0 + d2 * b.info.y);
         sum += b.pos[i].w * across * cut * along;
     }
-    return b.rgb.rgb * min(sum, 1.4);
+    // The floodlights (mask bits 8 on): a wide pool below each lamp, mostly on the side it faces.
+    float pool = 0.0;
+    if (mask > 255)
+        for (int i = 0; i < 12; ++i) {
+            if (((mask >> (i + 8)) & 1) == 0) continue;
+            vec3 d = v_world - b.flood[i].xyz;
+            float far = 1.0 - dot(d, d) * b.flood_dir[i].w;
+            if (far <= 0.0 || d.y > 0.0) continue;
+            float side = dot(d.xz, b.flood_dir[i].xz) / (length(d.xz) + 6.0);
+            float face = dot(b.flood_dir[i].xz, b.flood_dir[i].xz) > 0.0 ? clamp(0.45 + side, 0.1, 1.0) : 0.8;
+            pool += b.flood[i].w * face * far * far * min(-d.y * 0.25, 1.0);
+        }
+    return b.rgb.rgb * min(sum, 1.4) + b.flood_rgb.rgb * min(pool, 0.8);
 }
 
 // The texture coordinates kept inside the primitive's region of its texture (u.uv_region), in from

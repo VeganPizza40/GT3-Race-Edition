@@ -160,6 +160,13 @@ void RaceScreen::start(App& app, const Replay* replay) {
                     u32 fl = rd32(env, 0x10);
                     car_folder_ = (fl & 0x80000) ? "cars/eve/" : (fl & 0x8000) ? "cars/night/" : "cars/day/";
                     tod_day_course_ = car_folder_ == "cars/day/" && (fl & 0x200000) == 0;
+                    if (const race::CourseCycle* cycle = race::course_cycle(ce.label)) { // (its own evening, but the clock can change it)
+                        tod_day_course_ = true;
+                        tod_.set_cycle(cycle);
+                        if (tod_.active()) car_folder_ = "cars/day/";
+                    } else {
+                        tod_.set_cycle(nullptr);
+                    }
                     // Ours: a day course at a fixed time after dark takes the night car models (their lit headlamps).
                     if (tod_day_course_ && tod_.active() && !tod_.moving() && tod_.look(0).lamps >= 0.5f) car_folder_ = "cars/night/";
                 }
@@ -297,6 +304,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
             if (point_lights_.active()) LOG_INFO("Race: %zu course lamps (point-light mode)", point_lights_.lamps().size());
             // Street / stadium lamps (slot 29, the lists picked by slot 2's visibility lists).
             std::optional<Bytes> flare = app.vfs()->read("race/flare.bin");
+            course_floods_.clear();
             lamps_.load(app.renderer(), app.gpu(), cf.section(*course, 29), cf.section(*course, 32), cf.section(*course, 2),
                         flare ? ByteSpan(*flare) : ByteSpan{});
             car_lamps_.load(app.renderer(), app.gpu(), cf.section(*course, 32),
@@ -308,7 +316,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
                 LOG_INFO("Time of day: off (the course has its own time of day)");
             } else if (tod_.active()) {
                 // The cars' lamp glows as a night course has them (Special Stage Route 5's Env0), faded in after sunset.
-                if (!car_lamps_.active()) {
+                if (!car_lamps_.active() || race::course_cycle(ce.label)) { // (a cycle course's own suit its one hour: some blind)
                     try {
                         if (std::optional<Bytes> night = app.vfs()->read(course_path(*app.vfs(), "route5"))) {
                             course::CourseFile ncf = course::CourseFile::parse(*night);
@@ -318,7 +326,21 @@ void RaceScreen::start(App& app, const Replay* replay) {
                     } catch (const std::exception&) {
                     }
                 }
+                else tod_headlamp_pool_ = sun_.params().headlamp_pool;
+                // By day a course lit for the evening has another's sky (race::CourseCycle).
+                if (const race::CourseCycle* cycle = race::course_cycle(ce.label); cycle && cycle->day_sky && course_scene_ && app.gpu()) {
+                    if (std::optional<Bytes> day = app.vfs()->read(course_path(*app.vfs(), cycle->day_sky)))
+                        course_scene_->set_day_sky(*app.gpu(), *day, cycle->day_sky);
+                    else LOG_WARN("Time of day: no %s for the day's sky", cycle->day_sky);
+                }
                 car_lamps_.set_strength(0);
+                course_floods_ = race::flood_lamps(ce.label);
+                if (!course_floods_.empty()) {
+                    lamps_.set_lamps(app.renderer(), app.gpu(), race::flood_glows(course_floods_), race::flood_glow_type(),
+                                     flare ? ByteSpan(*flare) : ByteSpan{});
+                    lamps_.set_strength(0);
+                    LOG_INFO("Time of day: %zu floodlights", course_floods_.size());
+                }
                 LOG_INFO("Time of day: from %.2f h, clock speed x%.0f, car lamp glows %s, headlamp pool %.2f, shadows %s",
                          tod_.start_hour(), tod_.speed(), car_lamps_.active() ? "ready" : "unavailable", tod_headlamp_pool_,
                          sun_.params().has_shadow ? "on" : "off");

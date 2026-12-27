@@ -52,6 +52,7 @@
 #include "track/track.h"
 #include "race/post_run.h"
 #include "race/billboards.h"
+#include "race/flood_lamps.h"
 #include "race/lamp_glows.h"
 #include "race/race_panels.h"
 #include "race/sun_glare.h"
@@ -1176,6 +1177,7 @@ private:
     // Grades the items [first, end) for the time of day: sky domes by its sky colour, the rest by `rgb`.
     // Ours: the cars' headlight beams at night (race::TimeOfDay), the ones nearest the camera (DrawOptions::beams).
     std::vector<render::DrawOptions::Beam> head_beams() const;
+    void set_floods(render::DrawOptions& o, const CameraRig& cam) const; // the course's floodlights nearest a view's camera
     static constexpr float kTodTailLamp = 0.4f; // the lamp lenses' glow at night (1 = braking)
     void tod_tint(std::vector<render::DrawItem>& items, size_t first, size_t end, const std::array<float, 3>& rgb,
                   const std::array<float, 3>& sky) const;
@@ -1291,6 +1293,7 @@ private:
     bool vignette_ = true;   // [video] replay_vignette = off (default on): no replay vignette
     bool trail_ = true;      // [video] replay_trail = off (default on): no trail in replay view mode 1
     LampGlows lamps_;
+    std::vector<render::DrawOptions::Flood> course_floods_; // ours: the course's floodlights, at full strength
     // The passes between the 3D scene and the grade, and the replay vignette (presentation §L6):
     // the heat haze lenses (stepped every 60 Hz tick), and this frame's batches for View3D.
     HeatHaze haze_;

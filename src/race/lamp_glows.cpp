@@ -264,6 +264,17 @@ void LampGlows::load(SDL_Renderer* r, render::GpuContext* gpu, ByteSpan g, ByteS
              vis_.empty() ? "absent" : "on", flare_.empty() ? "missing" : "loaded");
 }
 
+void LampGlows::set_lamps(SDL_Renderer* r, render::GpuContext* gpu, std::vector<Lamp> lamps, const LampType& type, ByteSpan flare) {
+    count_ = lamps.size();
+    lists_.clear();
+    if (!count_) return;
+    lists_.push_back(std::move(lamps));
+    types_[0] = type;
+    vis_ = {};
+    flare_.load(flare);
+    if (flare_.empty() && !glow_.valid()) make_sprite(glow_, r, gpu);
+}
+
 void LampGlows::draw(SDL_Renderer* r, const SDL_FRect& rect, const render::Mat4& view, const render::Vec3& eye,
                      const render::Frustum& fr, const Blocked& blocked) const {
     render::ScreenBatch b;
@@ -274,7 +285,7 @@ void LampGlows::draw(SDL_Renderer* r, const SDL_FRect& rect, const render::Mat4&
 
 void LampGlows::add(render::ScreenBatch& b, const SDL_FRect& rect, const render::Mat4& view, const render::Vec3& eye,
                     const render::Frustum& fr, const Blocked& blocked, const render::Mat4* proj) const {
-    if (lists_.empty() || (flare_.empty() && !glow_.valid())) return;
+    if (strength_ <= 0 || lists_.empty() || (flare_.empty() && !glow_.valid())) return;
     // The lamps the original keeps this frame: the lists of the nodes visible from the
     // camera, in that order (every list without visibility data), at most 100 that pass the
     // screen test, whether or not they face the camera.
@@ -327,7 +338,7 @@ void LampGlows::add(render::ScreenBatch& b, const SDL_FRect& rect, const render:
         const float zp = z - 0.5f; // pulled 0.5 m towards the camera along the view ray
         if (facing && zp > 0) {
             float vis = box_visibility(k.px, k.py, z, rect, fr, view, eye, blocked);
-            const float c = ty.intensity * att * D;
+            const float c = ty.intensity * att * D * strength_;
             if (vis > 0 && !flare_.empty()) {
                 const float f = zp / z;
                 flare_.add(b, fr, rect, k.v.x * f, k.v.y * f, zp, ty.glow, {ty.rgb[0] * c, ty.rgb[1] * c, ty.rgb[2] * c},
@@ -343,7 +354,7 @@ void LampGlows::add(render::ScreenBatch& b, const SDL_FRect& rect, const render:
         if (ty.halo > 0 && ty.halo_gain > 0 && z > 1 && zp > 0) {
             float halo_r = ty.halo * fr.per_metre(zp, rect.h);
             if (halo_r > 0.5f && (proj || !blocked(eye, eye + (l.pos - eye) * (zp / z)))) {
-                const float c = ty.intensity * att * ty.halo_gain * 0.5f, f = zp / z;
+                const float c = ty.intensity * att * ty.halo_gain * 0.5f * strength_, f = zp / z;
                 Flare::add_mesh(Flare::disc_mesh(), b, fr, rect, k.v.x * f, k.v.y * f, zp, ty.halo, ty.halo,
                                 {ty.rgb[0] * c, ty.rgb[1] * c, ty.rgb[2] * c}, 1.0f, proj ? clip_depth(*proj, zp) : 1.0f);
             }

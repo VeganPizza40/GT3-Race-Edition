@@ -51,6 +51,10 @@ public:
     // mirror's pass (GT3 draws the low-resolution sky, slot 24, then slot 1: no backdrop).
     void add_items(std::vector<render::DrawItem>& items, const render::Vec3& eye,
                    course::SceneryView view = course::SceneryView::Main, const SceneryFade* fade = nullptr) const;
+    // Ours: another course's sky for the time of day (race::CourseCycle), under the course's own; and how much of its own
+    // shows, with what colour. Without one the course's own sky is all there is.
+    void set_day_sky(render::GpuContext& ctx, ByteSpan course_file, const std::string& name);
+    void set_sky_mix(float own, const std::array<float, 3>& tint) { own_sky_ = own, own_sky_tint_ = tint; }
     // The scenery nodes `view` draws from `eye`, in GT3's order (its slot 1 nodes and their
     // billboards): the visibility list of the view point nearest `eye`. Null: every node (no
     // list). Valid while the scene lives.
@@ -116,6 +120,11 @@ private:
     float horizon_[3] = {0.62f, 0.70f, 0.80f};
     float sky_rgb_[3] = {0.35f, 0.55f, 0.85f};
     std::unique_ptr<render::GpuModel> env_scenery_, env_sky_; // slots 5 and 23
+    std::unique_ptr<render::GpuModel> day_sky_, day_sky_low_, day_env_sky_; // (set_day_sky)
+    float own_sky_ = 1;
+    std::array<float, 3> own_sky_tint_{1, 1, 1};
+    void add_sky(std::vector<render::DrawItem>& items, const render::GpuModel* own, const render::GpuModel* day,
+                 const render::Mat4& m) const;
     std::array<course::Visibility, 4> vis_; // slot 1's lists per course::SceneryView
     course::Visibility env_vis_;            // slot 5's (slot 6)
     render::ItemLights lights_;

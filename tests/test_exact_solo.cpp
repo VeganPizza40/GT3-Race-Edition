@@ -883,8 +883,8 @@ TEST(courses_with_their_own_time_of_day_disc) {
     auto own = [](const char* c) {
         const std::optional<Bytes> f = course_file(c);
         CHECK(f.has_value());
-        return f && race::TimeOfDay::course_has_own(*f);
+        return f && race::TimeOfDay::course_fixed(c, *f);
     };
-    for (const char* c : {"laguna", "seattle", "smtnorth", "r_deepforest", "r_grandvalley", "route5", "route5_dry", "route11", "r_route11"}) CHECK(own(c));
-    for (const char* c : {"trialmt", "grandvalley", "deepforest", "smtsouth", "super"}) CHECK(!own(c));
+    for (const char* c : {"seattle", "smtnorth", "r_deepforest", "r_grandvalley", "route5", "route5_dry", "route11", "r_route11"}) CHECK(own(c));
+    for (const char* c : {"laguna", "trialmt", "grandvalley", "deepforest", "smtsouth", "super"}) CHECK(!own(c));
 }

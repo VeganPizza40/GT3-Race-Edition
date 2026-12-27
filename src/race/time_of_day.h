@@ -23,7 +23,24 @@ struct TodLook {
     float sun = 1;                         // the sun disc and glare
     float lamps = 0;                       // the cars' lamp glows, 0..1
     float car_brightness() const;          // the luminance of `car`
+    // A course with an evening light of its own (CourseCycle): how much of its own sky shows over the day sky, that sky's
+    // colour on top of `sky`, and what `scenery` holds of the course's correction (the smoke goes without it).
+    float own_sky = 1;
+    std::array<float, 3> own_sky_tint{1, 1, 1}, gain{1, 1, 1};
 };
+
+// Ours: a course GT3 or GT4 lit for its own hour that the clock can still change. Its scenery's baked light is taken back to
+// a day course's by a colour, and by day another course's sky stands in for its own, which returns around its own hour.
+struct CourseCycle {
+    const char* course;
+    const char* day_sky;            // the course whose sky it has by day (null: its own is a day sky)
+    float hour;                     // the hour its own sky and light show
+    std::array<float, 3> scenery;   // its baked light -> midday's
+    std::array<float, 3> car;       // its car lights -> midday's
+    bool own_light;                 // at its hour its light is just as it was made (a sunset); else the day's keys go on over it
+};
+
+const CourseCycle* course_cycle(const std::string& course); // null: none
 
 class TimeOfDay {
 public:
@@ -49,16 +66,19 @@ public:
     float speed() const { return speed_; }
     // The hour (0..24) after `race_seconds` of the race clock.
     float hour(double race_seconds) const;
-    TodLook look(double race_seconds) const { return at(hour(race_seconds)); }
+    TodLook look(double race_seconds) const { return at(hour(race_seconds), cycle_); }
+    void set_cycle(const CourseCycle* c) { cycle_ = c; }
     // The look at an hour of the day.
-    static TodLook at(float hour);
+    static TodLook at(float hour, const CourseCycle* cycle = nullptr);
     // Whether a course (its file) has a time of day of its own, which this leaves alone: evening or night car models, course
     // lamps, or a point-light course (RaceScreen's setup goes by the same).
     static bool course_has_own(ByteSpan course_file);
+    static bool course_fixed(const std::string& course, ByteSpan course_file) { return !course_cycle(course) && course_has_own(course_file); }
 
 private:
     bool active_ = false;
     float start_ = 12, speed_ = 0;
+    const CourseCycle* cycle_ = nullptr;
 };
 
 } // namespace gt3r::race

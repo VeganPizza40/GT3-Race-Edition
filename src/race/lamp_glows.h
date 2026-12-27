@@ -100,6 +100,9 @@ public:
     // `vls0` = slot 2 (which lamp lists to visit), `flare` = race/flare.bin (empty: a
     // procedural stand-in sprite). `gpu`: the sprites for the 3D views too.
     void load(SDL_Renderer* r, render::GpuContext* gpu, ByteSpan gtfx, ByteSpan env0, ByteSpan vls0, ByteSpan flare);
+    // Ours: a course's floodlights (race/flood_lamps.h), all one type; and how brightly every lamp burns (0..1).
+    void set_lamps(SDL_Renderer* r, render::GpuContext* gpu, std::vector<Lamp> lamps, const LampType& type, ByteSpan flare);
+    void set_strength(float s) { strength_ = s; }
     size_t count() const { return count_; }
     void tick(double seconds) { time_ += seconds; }
     using Blocked = std::function<bool(const render::Vec3&, const render::Vec3&)>;
@@ -121,6 +124,7 @@ private:
     std::vector<std::vector<Lamp>> lists_; // GTFX lists, one per slot 1 node
     size_t count_ = 0;
     std::array<LampType, 8> types_{};
+    float strength_ = 1;
     course::Visibility vis_;
     Flare flare_;
     render::SpriteTexture glow_; // stand-in when race/flare.bin is missing

@@ -102,6 +102,9 @@ struct BeamUniforms {
     float fwd[DrawOptions::kMaxBeams][4];
     float up[DrawOptions::kMaxBeams][4];
     float right[DrawOptions::kMaxBeams][4];
+    float flood[DrawOptions::kMaxFloods][4];     // w: strength
+    float flood_dir[DrawOptions::kMaxFloods][4]; // w: 1 / range^2
+    float flood_rgb[4];
 };
 
 // Every fragment shader of the model pipelines reads slot 1: pushed with each pass (none: no beams).
@@ -121,6 +124,13 @@ void push_beams(SDL_GPUCommandBuffer* cmd, const DrawOptions* o) {
             b.right[k][0] = rt.x, b.right[k][1] = rt.y, b.right[k][2] = rt.z;
         }
     }
+    if (o)
+        for (size_t k = 0; k < std::min<size_t>(o->floods.size(), DrawOptions::kMaxFloods); ++k) {
+            const DrawOptions::Flood& f = o->floods[k];
+            const float v[4] = {f.pos.x, f.pos.y, f.pos.z, f.strength}, d[4] = {f.dir.x, 0, f.dir.z, 1.0f / (f.range * f.range)};
+            std::copy(v, v + 4, b.flood[k]), std::copy(d, d + 4, b.flood_dir[k]);
+        }
+    if (o) std::copy(o->flood_rgb.begin(), o->flood_rgb.end(), b.flood_rgb);
     SDL_PushGPUFragmentUniformData(cmd, 1, &b, sizeof(b));
 }
 
@@ -1798,9 +1808,16 @@ void View3D::encode(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Ma
     auto beam_reaches = [&](const DrawOptions::Beam& b, const Vec3& d, float r) {
         return b.strength > 0 && length(d) - r < beam_reach && dot(d, b.fwd) > -r && dot(d, b.up) - r < 0.5f;
     };
+    // The floodlights are the bits from 8 on: a sphere within the lamp's range, not wholly above it.
+    const int flood_count = std::min<int>(int(opt.floods.size()), DrawOptions::kMaxFloods);
+    auto flood_reaches = [&](const DrawOptions::Flood& f, const Vec3& d, float r) {
+        return f.strength > 0 && length(d) - r < f.range && d.y - r < 0;
+    };
     auto beam_mask = [&](const DrawItem& item, const Placed& m) {
         int mask = 0;
         if (item.beams <= 0) return mask;
+        for (int k = 0; k < flood_count; ++k)
+            if (flood_reaches(opt.floods[size_t(k)], m.center - opt.floods[size_t(k)].pos, m.radius)) mask |= 256 << k;
         for (int k = 0; k < beam_count; ++k) {
             const DrawOptions::Beam& b = opt.beams[size_t(k)];
             const Vec3 d = m.center - b.pos;
@@ -1976,6 +1993,9 @@ void View3D::encode(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Ma
         for (int k = 0; k < beam_count; ++k)
             if ((mask & (1 << k)) && !beam_reaches(opt.beams[size_t(k)], c - opt.beams[size_t(k)].pos, ps.radius * sc))
                 mask &= ~(1 << k);
+        for (int k = 0; k < flood_count; ++k)
+            if ((mask & (256 << k)) && !flood_reaches(opt.floods[size_t(k)], c - opt.floods[size_t(k)].pos, ps.radius * sc))
+                mask &= ~(256 << k);
         return mask;
     };
     auto draw_prim = [&](const Visible& v, const scene::Primitive& p, int half = 0) {

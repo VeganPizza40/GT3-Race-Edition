@@ -2,6 +2,7 @@
 
 #include "test_framework.h"
 
+#include "race/flood_lamps.h"
 #include "race/time_of_day.h"
 
 #include <cmath>
@@ -82,4 +83,52 @@ TEST(time_of_day_menu_names) {
     CHECK(TimeOfDay::speed_name(TimeOfDay::speed_index(60)) == "1 min = 1 hour");
     CHECK(TimeOfDay::speed_name(TimeOfDay::speed_index(240)) == "1 min = 4 hours");
     CHECK(TimeOfDay::speed_name(TimeOfDay::speed_index(10)) == "1 min = 10 min");
+}
+
+// The courses lit for their own evening (CourseCycle): brighter by day under another course's sky, their own light and sky at
+// their hour, dark at night, and no jump between.
+TEST(time_of_day_courses_with_a_cycle_of_their_own) {
+    CHECK(course_cycle("trialmt") == nullptr && course_cycle("hongkong_gt4") == nullptr);
+    for (const char* name : {"laguna", "motegi_gt4", "motegi_east_gt4", "motegi_west_gt4", "sarthe_gt4"}) {
+        const CourseCycle* c = course_cycle(name);
+        CHECK(c != nullptr);
+        if (!c) continue;
+        CHECK(TimeOfDay::at(23, c).scenery[0] < 0.6f && TimeOfDay::at(23, c).lamps == 1.0f);
+        if (c->day_sky) {
+            CHECK(TimeOfDay::at(13, c).own_sky == 0.0f && TimeOfDay::at(13, c).sun == 0.0f);
+            CHECK(TimeOfDay::at(c->hour, c).own_sky > 0.95f);
+            const TodLook own = TimeOfDay::at(c->hour, c);
+            for (size_t k = 0; k < 3; ++k) {
+                CHECK(TimeOfDay::at(13, c).scenery[k] > 1.0f);
+                CHECK(near(own.sky[k] * own.own_sky_tint[k], 1.0f, 1e-3f));
+                if (c->own_light) CHECK(near(own.scenery[k], 1.0f, 1e-3f));
+            }
+        } else {
+            CHECK(TimeOfDay::at(13, c).own_sky == 1.0f);
+        }
+        for (float h = 0; h < 24; h += 0.02f) {
+            const TodLook a = TimeOfDay::at(h, c), b = TimeOfDay::at(h + 0.02f, c);
+            CHECK(max_step(a, b) < 0.06f && std::fabs(a.own_sky - b.own_sky) < 0.06f);
+        }
+    }
+}
+
+// The floodlights (race/flood_lamps.h): none by day, at most what a view takes, and no lamp jumps as the camera moves.
+TEST(time_of_day_floodlights) {
+    CHECK(flood_lamps("laguna").empty() && flood_lamps("trialmt").empty());
+    for (const char* name : {"motegi_gt4", "motegi_east_gt4", "motegi_west_gt4", "oval_gt4", "sarthe_gt4", "sarthe_old_gt4"}) {
+        const auto all = flood_lamps(name);
+        CHECK(all.size() >= 20 && flood_glows(all).size() == all.size());
+        CHECK(near_floods(all, all[0].pos, 0).empty());
+        auto strength_at = [&](const render::Vec3& eye, const render::Vec3& lamp) {
+            for (const auto& f : near_floods(all, eye, 1))
+                if (render::length(f.pos - lamp) < 0.01f) return f.strength;
+            return 0.0f;
+        };
+        for (float x = -300; x < 300; x += 1.0f) {
+            const render::Vec3 a = all[0].pos + render::Vec3{x, 0, x * 0.5f}, b = a + render::Vec3{1, 0, 0.5f};
+            CHECK(near_floods(all, a, 1).size() <= size_t(render::DrawOptions::kMaxFloods));
+            for (const auto& f : all) CHECK(std::fabs(strength_at(a, f.pos) - strength_at(b, f.pos)) < 0.1f);
+        }
+    }
 }

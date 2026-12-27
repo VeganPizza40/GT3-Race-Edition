@@ -41,6 +41,15 @@ struct DrawOptions {
     std::vector<Beam> beams;                     // at most kMaxBeams are used
     std::array<float, 3> beam_rgb{1.0f, 0.94f, 0.82f}; // the lamps' colour at full strength
     float beam_range = 24.0f;                    // metres to half strength
+    // Ours: the course's floodlights at night (race/flood_lamps.h), lighting the same items: each a wide pool under
+    // `pos`, mostly towards `dir` (level; zero: all round), none past `range`.
+    struct Flood {
+        Vec3 pos, dir;
+        float range = 90, strength = 0;
+    };
+    static constexpr int kMaxFloods = 12;
+    std::vector<Flood> floods;                   // at most kMaxFloods are used
+    std::array<float, 3> flood_rgb{0.92f, 0.97f, 1.0f};
     int lod = 0;                       // draw only meshes of this LOD; -1 = all
     std::optional<CullMode> cull;      // override per-primitive culling (debugging decoders)
     float clear[4] = {0.10f, 0.11f, 0.14f, 1.0f};

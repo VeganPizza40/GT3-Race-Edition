@@ -52,6 +52,18 @@ constexpr int kSpeedValues[TimeOfDay::kSpeeds] = {0, 10, 30, 60, 120, 240, 480};
 
 float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
 
+// 0 before a, 1 after b.
+float ramp(float x, float a, float b) { return smooth(std::clamp((x - a) / (b - a), 0.0f, 1.0f)); }
+
+constexpr CourseCycle kCycles[] = {
+    // GT4 marks La Sarthe for the evening's cars, but its light is its no-chicane twin's: a cloudy day.
+    {"sarthe_gt4", nullptr, 12.0f, {1, 1, 1}, {1, 1, 1}, false},
+    {"motegi_gt4", "oval_gt4", 17.3f, {1.55f, 1.64f, 1.88f}, {1.0f, 1.06f, 1.16f}, false},
+    {"motegi_east_gt4", "oval_gt4", 17.3f, {1.55f, 1.64f, 1.88f}, {1.0f, 1.06f, 1.16f}, false},
+    {"motegi_west_gt4", "oval_gt4", 17.3f, {1.55f, 1.64f, 1.88f}, {1.0f, 1.06f, 1.16f}, false},
+    {"laguna", "trialmt", 18.7f, {1.46f, 1.62f, 1.86f}, {1.0f, 1.10f, 1.30f}, true},
+};
+
 } // namespace
 
 float TodLook::car_brightness() const { return 0.2126f * car[0] + 0.7152f * car[1] + 0.0722f * car[2]; }
@@ -106,7 +118,34 @@ bool TimeOfDay::course_has_own(ByteSpan file) {
     }
 }
 
-TodLook TimeOfDay::at(float hour) {
+const CourseCycle* course_cycle(const std::string& course) {
+    for (const CourseCycle& c : kCycles)
+        if (course == c.course) return &c;
+    return nullptr;
+}
+
+TodLook TimeOfDay::at(float hour, const CourseCycle* cycle) {
+    if (cycle) {
+        TodLook l = at(hour);
+        const TodLook own = at(cycle->hour);
+        const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
+        for (size_t c = 0; c < 3; ++c) l.scenery[c] *= cycle->scenery[c], l.car[c] *= cycle->car[c];
+        l.gain = cycle->scenery;
+        if (cycle->own_light) {
+            const float k = 1 - ramp(std::fabs(h - cycle->hour), 0.0f, 1.2f);
+            for (size_t c = 0; c < 3; ++c) {
+                l.scenery[c] += (1 - l.scenery[c]) * k, l.car[c] += (1 - l.car[c]) * k;
+                l.gain[c] += (1 - l.gain[c]) * k;
+            }
+        }
+        if (cycle->day_sky) {
+            // Its own sky from late afternoon to dusk, and around the sunrise.
+            l.own_sky = std::max(ramp(h, 16.0f, 17.4f) * (1 - ramp(h, 19.6f, 20.6f)), ramp(h, 5.0f, 6.0f) * (1 - ramp(h, 7.0f, 8.6f)));
+            for (size_t c = 0; c < 3; ++c) l.own_sky_tint[c] = std::min(l.sky[c] / own.sky[c], 1.25f) / l.sky[c];
+            l.sun *= l.own_sky; // (its sun stands where its own sky has it)
+        }
+        return l;
+    }
     hour = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
     const Key* a = &kKeys[0];
     const Key* b = &kKeys[1];

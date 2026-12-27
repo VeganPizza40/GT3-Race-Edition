@@ -1,6 +1,6 @@
 # GT4 courses
 
-With a Gran Turismo 4 disc as well as GT3's, the player's GT4 courses race in Gran Turismo 3: Sport. Nothing of either
+With a Gran Turismo 4 disc as well as GT3's, the player's GT4 courses race in Race Edition. Nothing of either
 disc ships: every course is built on the player's machine from their own discs.
 
 ## Status

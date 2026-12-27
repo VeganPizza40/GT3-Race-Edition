@@ -6,6 +6,7 @@
 #include "base/config.h"
 #include "net/rendezvous.h"
 #include "net/session.h"
+#include "base/edition.h"
 
 #include <SDL3/SDL.h>
 
@@ -105,7 +106,7 @@ void Presence::frame(App& app, bool menus) {
     a.state = t.state;
     a.start = since_;
     a.large_image = kLogo;
-    a.large_text = "GT3 Revisited " + net::this_game_version().to_string();
+    a.large_text = std::string(edition::kName) + " " + net::this_game_version().to_string();
     a.party_size = t.party_size;
     a.party_max = t.party_max;
     if (relayed) { // the session as a party friends can join from Discord

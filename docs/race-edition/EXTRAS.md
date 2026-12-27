@@ -1,6 +1,6 @@
 # Extras: Car database, Jukebox and Mods
 
-The Extras tab's pages in Gran Turismo 3: Sport's look (2026-12-27).
+The Extras tab's pages in Race Edition's look (2026-12-27).
 
 - **Car database, Jukebox:** `src/app/screen_sport_extras.cpp`, screens `database` and `jukebox`. The older pages (GT Mode
   data and exports; sequences and reverb) stay as developer tools, `database_full` and `jukebox_full`.

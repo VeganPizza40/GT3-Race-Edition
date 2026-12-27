@@ -88,8 +88,6 @@ bool is_course(const std::string& label);
 // `aspect` > 0: cropped about its middle to that width over height.
 Bytes picture_png(Volume& gt4, const std::string& path, float aspect = 0);
 
-// Gran Turismo 4's logo from its menus (the options page's white wordmark), as a PNG; empty when the disc has none.
-Bytes game_logo_png(const std::string& disc_path);
 
 // The menus' pictures of a listed course from the GT4 disc: its logo (piece/crs_logo, also its small tile, as GT3's
 // courses' tiles are their logos) and map (piece/crs_map), made into <cache_dir>/pictures/<label>_{logo,map,icon}.png when missing.

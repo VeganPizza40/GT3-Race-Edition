@@ -267,22 +267,6 @@ std::string course_pictures(const CourseEntry& e, const std::string& disc_path, 
     return fields;
 }
 
-Bytes game_logo_png(const std::string& disc_path) {
-    if (disc_path.empty() || !host_path_exists(disc_path)) return {};
-    try {
-        std::lock_guard lock(g_mutex);
-        gt4r::Disc& d = open_disc(disc_path);
-        if (!game_check(d).empty()) return {};
-        for (const char* path : {"projects/option/US/OptionRoot.gpb:image/option/GT4logo.png",
-                                 "projects/boot/US/EntryRoot.gpb:image/option/GT4logo.png",
-                                 "projects/arcade/US/TopRoot.gpb:image/arcade/top/GT4_logo.png"})
-            if (Bytes png = picture_png(d.volume(), path); !png.empty()) return png;
-    } catch (const std::exception& ex) {
-        LOG_WARN("GT4 logo: %s", ex.what());
-    }
-    return {};
-}
-
 bool is_course(const std::string& label) { return entry(label) != nullptr; }
 
 bool course_movie(const std::string& label, const std::string& disc_path,

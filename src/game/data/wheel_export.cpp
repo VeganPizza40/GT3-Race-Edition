@@ -59,7 +59,7 @@ bool export_stock_wheel(const std::string& mod_dir, std::string_view disc_key, c
     const std::string mod_ini = mod_dir + "/mod.ini";
     if (!host_path_exists(mod_ini)) {
         std::string m = "[mod]\nname = Stock wheels from " + ini_safe(source) + "\nversion = 1\n";
-        m += "author = exported with GT3 Revisited\n; only the disc the rims are on\ndiscs = " + ini_safe(std::string(disc_key)) + "\n";
+        m += "author = exported with Race Edition\n; only the disc the rims are on\ndiscs = " + ini_safe(std::string(disc_key)) + "\n";
         m += "description = Cars' stock wheels at the wheel shop of " + ini_safe(source) + ".\n";
         if (!write_text(mod_ini, m)) return fail(error, "cannot write " + mod_ini);
     }

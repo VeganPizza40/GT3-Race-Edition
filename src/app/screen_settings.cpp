@@ -1400,6 +1400,7 @@ private:
             // The credit PromptFont asks for (third_party/fonts/promptfont).
             info("Button icons", "PromptFont by Yukari \"Shinmera\" Hafner");
             info("", "Available at https://shinmera.com/promptfont");
+            info("Built on", "GT3 Revisited and GT4 Revisited by Matthew Pulsipher and contributors");
         }
         for (int p = 0; p < InputManager::kMaxPlayers; ++p) {
             heading(p == 0 ? "Player 1" : "Player 2 (split screen)");

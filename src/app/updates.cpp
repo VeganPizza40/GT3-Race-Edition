@@ -276,10 +276,10 @@ void Updates::dialog_render(Ui& ui) {
     const std::string ours = net::this_game_version().to_string();
     std::string title = req ? "Update required to play online" : "Update available";
     net::GameVersion need = min_online_.known() ? min_online_ : latest_;
-    std::string body = req ? "Online play needs GT3 Revisited " + need.number() + " or newer. You have " + ours +
+    std::string body = req ? "Online play needs " + std::string(edition::kName) + " " + need.number() + " or newer. You have " + ours +
                                  (launcher_ ? ". The launcher you started the game from installs updates" : "") +
                                  ". Offline play is not affected."
-                           : "GT3 Revisited " + latest_.number() + " is available. You have " + ours + ".";
+                           : std::string(edition::kName) + " " + latest_.number() + " is available. You have " + ours + ".";
     net::UpdateLinks l = links();
     const bool notes = !launcher_ && !l.notes.empty() && l.notes != l.download; // none under a launcher
 

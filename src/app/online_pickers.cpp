@@ -221,56 +221,6 @@ PickerArt::~PickerArt() {
         if (t) SDL_DestroyTexture(t);
     for (auto& [k, t] : mod_icons_)
         if (t) SDL_DestroyTexture(t);
-    for (auto& [k, t] : game_logos_)
-        if (t) SDL_DestroyTexture(t);
-}
-
-bool PickerArt::game_logo(App& app, int game, const SDL_FRect& dst, float alpha) {
-    auto it = game_logos_.find(game);
-    if (it == game_logos_.end()) {
-        u32 w = 0, h = 0;
-        std::vector<u32> rgba;
-        try {
-            if (game == 0 && app.vfs()) {
-                for (const char* path : {"menu/disp_us.imgs", "menu/disp.imgs"}) {
-                    const std::optional<Bytes> data = app.vfs()->read(path);
-                    if (!data) continue;
-                    const menu::Imgs set = menu::Imgs::parse(*data);
-                    for (size_t i = 0; i < set.entries.size() && rgba.empty(); ++i)
-                        if (set.entries[i].name == "gt2000_logo") {
-                            Tex1::Image img = set.decode(*data, i);
-                            w = img.width, h = img.height, rgba = std::move(img.rgba);
-                        }
-                    if (!rgba.empty()) break;
-                }
-            } else if (game == 1) {
-                const Bytes png = gt4::game_logo_png(app.gt4_disc());
-                if (!png.empty()) {
-                    PngImage img = decode_png(png);
-                    w = img.width, h = img.height, rgba = std::move(img.rgba);
-                }
-            }
-        } catch (const std::exception& e) {
-            LOG_WARN("game logo %d: %s", game, e.what());
-        }
-        SDL_Texture* t = nullptr;
-        if (!rgba.empty() && (t = SDL_CreateTexture(app.renderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(w), int(h)))) {
-            SDL_UpdateTexture(t, nullptr, rgba.data(), int(w) * 4);
-            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-            SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
-        }
-        it = game_logos_.emplace(game, t).first;
-    }
-    SDL_Texture* t = it->second;
-    if (!t) return false;
-    float tw = 0, th = 0;
-    SDL_GetTextureSize(t, &tw, &th);
-    const float k = std::min(dst.w / tw, dst.h / th);
-    const SDL_FRect d{dst.x + (dst.w - tw * k) / 2, dst.y + (dst.h - th * k) / 2, tw * k, th * k};
-    SDL_SetTextureAlphaMod(t, u8(std::clamp(alpha, 0.0f, 1.0f) * 255));
-    SDL_RenderTexture(app.renderer(), t, nullptr, &d);
-    SDL_SetTextureAlphaMod(t, 255);
-    return true;
 }
 
 void PickerArt::load(App& app) {
@@ -2503,7 +2453,7 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
             hits_.add({ui.width() - v.s(60), v.y(sy0), v.s(60), v.s(sh)}, kStripArrow, 1);
         }
     }
-    // The games' tabs over the strip (the tracks' page; with courses of more than one game): each its logo (a mod's
+    // The games' tabs over the strip (the tracks' page; with courses of more than one game): each its name (a mod's
     // course: "MODS") and its tracks; the game shown lit as the strip's focus.
     int games = 0;
     std::array<int, game::kCourseGames> count{};
@@ -2535,28 +2485,19 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
             }
             if (!count[size_t(g)]) continue;
             const bool on = g == tab_ && !offer_lit_;
-            const float lw = g == 0 ? 126 : g == 1 ? 170 : 0, lh = g == 0 ? 78 : 46;
+            const char* const word = g == 0 ? "GT3" : g == 1 ? "GT4" : "MODS"; // (the disc's courses, by its short name)
+            Style gs;
+            gs.em = v.s(34), gs.color = on ? white : kDim;
+            const float lw = text_w(gs, word) / v.k;
             const std::string num = std::to_string(count[size_t(g)]) + (count[size_t(g)] == 1 ? " TRACK" : " TRACKS");
             const float nw = ui_font::width(FontFace::Wide, v.s(10), num) / v.k;
-            const float tw = (g == 2 ? text_w(Style{}, "MODS") / v.k + 8 : lw) + 18 + nw + 52;
+            const float tw = lw + 18 + nw + 52;
             const float X = v.x(x), Y = v.y(y), W = v.s(tw), H = v.s(h);
             if (on) focus_bar(r, v, X, Y, W, H);
             else ui.fill(X, Y, W, H, Color{20, 18, 22, 184});
-            const float a = on ? 1.0f : 0.45f;
             float cx = x + 26;
-            if (g < 2) {
-                if (!art.game_logo(app, g, SDL_FRect{v.x(cx), v.y(y + (h - lh) / 2), v.s(lw), v.s(lh)}, a)) {
-                    Style gs;
-                    gs.em = v.s(26), gs.color = on ? white : kDim;
-                    label(ui, v.x(cx), v.y(y + h / 2 + 10), g == 0 ? "GT3" : "GT4", gs);
-                }
-                cx += lw + 18;
-            } else {
-                Style gs;
-                gs.em = v.s(26), gs.color = on ? white : kDim;
-                label(ui, v.x(cx), v.y(y + h / 2 + 10), "MODS", gs);
-                cx += text_w(gs, "MODS") / v.k + 18;
-            }
+            label(ui, v.x(cx), v.y(y + h / 2 + 12), word, gs);
+            cx += lw + 18;
             ui.text_face(FontFace::Wide, v.s(10), v.x(cx), v.y(y + h / 2 + 4), num, on ? white : kFaint);
             hits_.add({X, Y, W, H}, kTab, g);
             x += tw + 4;

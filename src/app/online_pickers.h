@@ -128,9 +128,6 @@ public:
     bool course_logo(App& app, const std::string& course, const SDL_FRect& dst, float alpha = 1);
     // The course's still (640 x 448) filling `dst`, cropped to its aspect when `cover`.
     bool course_still(App& app, const std::string& course, const SDL_FRect& dst, bool cover, float alpha = 1);
-    // A game's logo for the course picker's tabs (game::CourseGame): Gran Turismo 3's from its menus' pictures
-    // (menu/disp*.imgs "gt2000_logo"), Gran Turismo 4's from its disc (gt4::game_logo_png). False when there is none.
-    bool game_logo(App& app, int game, const SDL_FRect& dst, float alpha = 1);
     // The arcade class page's logo of class 1..5 (game::arcade_class_tag), 0 = the home garage.
     bool class_logo(App& app, int cls, const SDL_FRect& dst, float alpha = 1);
     // The arcade car page's showroom reflection map (its "car" element image), or null.
@@ -153,7 +150,6 @@ private:
     std::map<std::pair<int, int>, SDL_Texture*> textures_;
     std::map<std::string, SDL_Texture*> stills_;
     std::map<std::string, SDL_Texture*> mod_icons_; // mod cars' strip pictures, by label
-    std::map<int, SDL_Texture*> game_logos_;
 };
 
 // A car turning in the arcade showroom, drawn into a rectangle of the UI.

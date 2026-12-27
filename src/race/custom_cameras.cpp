@@ -192,7 +192,7 @@ std::string export_custom_cameras(const std::vector<CustomCamera>& cams) {
     IniDocument doc;
     doc.set("gt3r_cameras", "version", "1");
     save_custom_cameras(doc, cams);
-    return "# GT3 Revisited cameras: Settings > Cameras > Import cameras\n" + doc.serialize();
+    return "# Race Edition cameras: Settings > Cameras > Import cameras\n" + doc.serialize();
 }
 
 std::vector<CustomCamera> import_custom_cameras(std::string_view text) {

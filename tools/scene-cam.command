@@ -1,9 +1,9 @@
 #!/bin/zsh
 # Free camera for framing a home menu scene (src/app/screen_race_scene_edit.cpp). Double-click, pick a scene, frame it,
 # press Enter in the game to save; the keys go to the save folder's scene-cam.txt (and the clipboard).
-APP="$(cd "$(dirname "$0")" && pwd)/GT3 Race Edition.app/Contents/MacOS/gt3r"
+APP="$(cd "$(dirname "$0")" && pwd)/Race Edition.app/Contents/MacOS/gt3r"
 DISC="${GT3R_SCENE_DISC:-$HOME/Documents/GT/Gran Turismo 3/GRANTURISMO3.iso}"
-if pgrep -f "GT3 Race Edition.app/Contents/MacOS/gt3r" >/dev/null; then
+if pgrep -f "Race Edition.app/Contents/MacOS/gt3r" >/dev/null; then
   echo "The game is running: close it first, then run this again."; read -k1; exit 1
 fi
 F="$HOME/Library/Application Support/GT3RaceEdition/GT3RaceEdition/scene-cam.txt"

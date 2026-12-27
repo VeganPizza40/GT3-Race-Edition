@@ -143,8 +143,7 @@ bool course_has_pit_box(const Vfs& vfs, const std::string& course) {
     try {
         const ByteSpan lines = course::CourseFile::parse(*f).section(*f, course::kSlotAiLines);
         if (lines.empty()) return false;
-        const course::AiLines ai = course::AiLines::parse(lines);
-        return ai.lines.size() > 4 && ai.lines[3].points.size() > 0 && ai.lines[4].points.size() >= 4;
+        return course::AiLines::parse(lines).has_pit_box();
     } catch (const std::exception& e) {
         LOG_WARN("%s's pit lane: %s", course.c_str(), e.what());
         return false;

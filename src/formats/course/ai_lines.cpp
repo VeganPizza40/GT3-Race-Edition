@@ -47,6 +47,8 @@ AiLines AiLines::parse(ByteSpan d) {
     return out;
 }
 
+bool AiLines::has_pit_box() const { return lines.size() > 3 && !lines[2].points.empty() && lines[3].points.size() >= 4; }
+
 void AiLines::project(const Road& road) {
     for (AiLine& l : lines)
         for (AiPoint& p : l.points)

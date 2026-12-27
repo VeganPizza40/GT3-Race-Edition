@@ -86,6 +86,9 @@ struct AiLines {
     static AiLines parse(ByteSpan data);
     // Fills in point heights from the road surface.
     void project(const Road& road);
+    // The course has a pit lane with boxes: the game's lines 3 (the lap through the pit lane) and 4 (the stop line), which are
+    // this file's 2 and 3 (sim/exact ai_course_setup).
+    bool has_pit_box() const;
 };
 
 } // namespace gt3r::course

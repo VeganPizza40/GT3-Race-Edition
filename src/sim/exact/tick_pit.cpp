@@ -207,6 +207,13 @@ void pit_lane(Car& c, F s, F old, bool hit, bool hit_43c, const PitInputs& in, A
             hud_message(c, msg, 7);
         } else {
             pit_stop(c, plan);
+            // (ours: a lane whose distance leaps past the box itself in this one step, along a hairpin's inside: served here,
+            // or the stop would be missed. GT3's own courses never do.)
+            if (const F at = plan.stop_distance(c.pit_box); old < at && at <= s) {
+                standing_start(c);
+                c.hold = pal_rate(c) ? 250 : 300;
+                hud_message(c, msg, 11);
+            }
         }
         return;
     }

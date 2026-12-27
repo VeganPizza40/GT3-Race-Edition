@@ -8,6 +8,8 @@
 
 #include "disc/core_image.h"
 #include "disc/volume.h"
+#include "formats/course/ai_lines.h"
+#include "formats/course/course_file.h"
 #include "game/data/car_database.h"
 #include "race/backend.h"
 #include "race/exact_field.h"
@@ -786,4 +788,47 @@ TEST(exact_game_licence_lap_splits) {
     CHECK(lines[0].split_ms > 0 && lines[1].split_ms > lines[0].split_ms && (long long)run.result_time > lines[1].split_ms);
     std::printf("  L0A0004: splits at the line %.3f s, %.3f s; judged %.3f s\n", lines[0].split_ms / 1000.0,
                 lines[1].split_ms / 1000.0, run.result_time / 1000.0);
+}
+
+// Race Edition's Track Day: the car is the player's a few seconds after it starts, from its box and on the track (the AI
+// drives the run-up), and the setup page's look at the course (AiLines::has_pit_box) agrees with the race's.
+TEST(track_day_gives_the_player_the_car) {
+    if (!database() || !program()) SKIP("needs GT3R_DISC");
+    for (const char* course : {"trialmt", "smtnorth", "grandvalley"}) {
+        std::optional<Bytes> file = course_file(course);
+        CHECK(file.has_value());
+        if (!file) continue;
+        Vfs vfs(&test::test_disc()->volume());
+        std::unique_ptr<race::RaceTrack> track = race::make_track(vfs, *file, course);
+        const bool pits = course::AiLines::parse(course::CourseFile::parse(*file).section(*file, course::kSlotAiLines)).has_pit_box();
+        for (const bool on_track : {false, true}) {
+            if (!on_track && !pits) continue;
+            race::FieldConfig cfg;
+            cfg.event = "ANST0001";
+            cfg.opponents = {"r34_gtr_v_99", "r34_gtr_v_99"};
+            cfg.max_opponents = 2;
+            race::ExactFieldOptions o;
+            o.data = program();
+            o.course_file = std::make_shared<const Bytes>(*file);
+            o.course = course;
+            o.kind = ex::Conductor::FreePractice;
+            o.player.car = {"r34_gtr_v_99"};
+            o.track_day = true, o.day_on_track = on_track;
+            cfg.exact = o;
+            std::string err;
+            std::unique_ptr<race::RaceField> field = race::RaceField::create(*track, *database(), cfg, &err);
+            CHECK(field != nullptr);
+            if (!field) continue;
+            const ex::ExactRace& r = *race::exact_race_of(*field);
+            CHECK(r.has_pit_box() == pits);
+            CHECK(r.cars()[0].driver_kind == (on_track ? 1 : 3));
+            int handed = -1;
+            for (int k = 0; k < 60 * 20 && handed < 0; ++k) {
+                field->player().step(sim::ControlInputs{}, 1.0 / 60.0);
+                if (r.cars()[0].driver_kind == 0) handed = k;
+            }
+            std::printf("  %s %s: the player's after %.1f s\n", course, on_track ? "on the track" : "from the box", handed / 60.0);
+            CHECK(handed > 0 && (!on_track || handed <= 200));
+        }
+    }
 }

@@ -1064,6 +1064,7 @@ void race_mode_start(std::span<Car> cars, const RaceFlowInputs& in, std::vector<
     Car& c = cars[0];
     switch (in.kind) {
     case Conductor::SinglePlayer: rolling_start(c, in, events, hooks); return;
+    case Conductor::FreePractice: // (GT3's starts from the box, ai_hold 0: ours, a Track Day begun on the track, StartRace::on_track)
     case Conductor::FreeRun: // 0x1F1968
         if (!(s16(c.ai_hold) > 0)) return;
         c.ai_hold = u16(c.ai_hold - 1);

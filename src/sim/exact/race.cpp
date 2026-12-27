@@ -943,6 +943,10 @@ bool ExactRace::to_pit_box() {
     tyres_start(c, race_.prep.wear);
     if (!tire_plans_.empty()) tire_plans_[0].used = false;
     copy_in();
+    // (the body's outline from the new place: the old one's would be swept across the course to it, into the walls between)
+    cx::Body& b = bodies_[0];
+    b.have_points = false;
+    for (cx::Point& q : b.p) q.flags = 0;
     gap_matrix(cars_, pit_in_.lap, gaps_);
     return true;
 }

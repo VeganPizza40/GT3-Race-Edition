@@ -15,3 +15,17 @@ An open session with traffic: no grid, no flag, no finish. Setup page: `Page::Tr
   "Change car or traffic" opens the pit menu, and new tires there start the session again.
 - **Tests:** `GT3R_QUICKRACE="page=day,course=trialmt,laps=<other cars>,place=2 (on track),start"`; `GT3R_DAY_LOG=<s>` logs
   every car's pit state each 10 s and asks the player in at `<s>`. A GT4 course needs `[gt4] disc` in the test's config.ini.
+
+## Checking it with a driver on the player's controls
+
+`gt3tool day-check <iso> <course> <car> [file=<course file>] [others=N] [kmh=K] [mods=dir] [trace=1|all]` runs a day without the
+renderer: out of the box, a lap on the pad's inputs, into the pit lane, the stop, out again, "Return to the pits" and out
+once more; then a start on the track. A GT4 course is a `file=` (`gt4/files/<label>`). All 97 courses in half a minute, seven at once.
+(The first tests had the AI drive the player's car, which hid all of these, fixed 2026-12-27:)
+
+- The setup page looked at the wrong lines of the course file (its lines 2 and 3 are the game's 3 and 4), so GT4 courses had
+  "No pits here": `course::AiLines::has_pit_box`.
+- A start on the track was never handed to the player: `race_mode_start` counts `ai_hold` down in a free practice too.
+- "Return to the pits" left the collision outline on the track; swept to the box it hit walls and moved the car
+  (`ExactRace::to_pit_box`).
+- Spa's lane distance leaps past the player's box in one step: served there (`tick_pit.cpp`).

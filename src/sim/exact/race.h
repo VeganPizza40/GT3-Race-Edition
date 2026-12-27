@@ -239,6 +239,8 @@ public:
     // course has no box for it), and car i on its planned stop k's set (StartEntry::stop_tires[k]), fresh (false: no such set).
     bool has_pit_box() const { return home_.has_value(); }
     bool to_pit_box();
+    // Track Day: the player's ASM and TCS switched there and then (false: not a track day).
+    bool set_aids(bool asm_on, bool tcs_on);
     bool fit_tires(int i, int k);
     int tire_stops(int i) const { return i >= 0 && size_t(i) < tire_plans_.size() ? tire_plans_[size_t(i)].stops : 0; }
 
@@ -351,6 +353,7 @@ private:
     bool day_traffic_ = false;
     u32 day_steps_ = 0, day_random_ = 0x2F6E2B1u;
     std::vector<DayCar> day_;
+    std::array<Aids, 4> day_aids_{}; // the player's by bit 0 ASM, bit 1 TCS
     void day_step();
     std::vector<TirePlan> tire_plans_;
     // Ours: the Pace AI's plans (null: off) and each car's state.

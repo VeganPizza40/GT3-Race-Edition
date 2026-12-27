@@ -267,6 +267,13 @@ ExactRace::ExactRace(const RaceSetup& s) {
             home_ = h;
         }
         tire_plans_[0].keep = true;
+        for (int k = 0; k < 4; ++k) { // (its aids each way: set_aids)
+            StartEntry e = s.entries[0];
+            e.asm_on = (k & 1) != 0, e.tcs_on = (k & 2) != 0;
+            Car h;
+            load_image(h, start_car(r, e, 0).data());
+            day_aids_[size_t(k)] = h.p.aids;
+        }
         day_traffic_ = s.day_traffic && home_;
         day_.assign(n, {});
         for (size_t i = 1; i < n; ++i) day_[i].next = u32(60 * (40 + 25 * i)); // (the first after a minute or so, one by one)
@@ -927,6 +934,12 @@ bool ExactRace::fit_tires(int i, int k) {
     if (to != plan.on) put_set(c, plan, to);
     tyres_start(c, race_.prep.wear);
     plan.used = false;
+    return true;
+}
+
+bool ExactRace::set_aids(bool asm_on, bool tcs_on) {
+    if (day_.empty()) return false;
+    cars_[0].p.aids = day_aids_[size_t((asm_on ? 1 : 0) | (tcs_on ? 2 : 0))];
     return true;
 }
 

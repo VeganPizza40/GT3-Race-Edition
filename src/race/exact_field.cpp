@@ -942,6 +942,7 @@ public:
         return true;
     }
     bool fit_tires(int k) { return !play_ && race_->fit_tires(0, k); }
+    bool set_aids(bool asm_on, bool tcs_on) { return !play_ && race_->set_aids(asm_on, tcs_on); }
     ExactBestLaps best_laps() const {
         ExactBestLaps out;
         const std::vector<ex::EntryRecords>& rec = race_->flow().entries;
@@ -1452,6 +1453,11 @@ bool exact_to_pit_box(RaceField& f) {
 bool exact_fit_tires(RaceField& f, int k) {
     auto* e = dynamic_cast<ExactField*>(&f);
     return e && e->fit_tires(k);
+}
+
+bool exact_set_aids(RaceField& f, bool asm_on, bool tcs_on) {
+    auto* e = dynamic_cast<ExactField*>(&f);
+    return e && e->set_aids(asm_on, tcs_on);
 }
 
 const std::vector<sim::exact::PadFrame>* exact_frames_of(const RaceField& f) {

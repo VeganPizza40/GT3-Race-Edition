@@ -59,6 +59,7 @@ ExactBestLaps exact_best_laps(const RaceField& f);
 // the course has no box), and on the set of its source's stop_tires[k], fresh (false: no such set).
 bool exact_to_pit_box(RaceField& f);
 bool exact_fit_tires(RaceField& f, int k);
+bool exact_set_aids(RaceField& f, bool asm_on, bool tcs_on); // its ASM and TCS, there and then
 // Player 1's laps as the race times them, for RaceTrack::set_lap_source (nullptr for another field).
 const LapSource* exact_lap_source(const RaceField& f);
 // The race's record so far (sim/exact/race_record.h): its setup, every frame's pads and the game's changes between frames, the

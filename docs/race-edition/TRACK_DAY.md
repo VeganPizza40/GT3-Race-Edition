@@ -29,3 +29,7 @@ once more; then a start on the track. A GT4 course is a `file=` (`gt4/files/<lab
 - "Return to the pits" left the collision outline on the track; swept to the box it hit walls and moved the car
   (`ExactRace::to_pit_box`).
 - Spa's lane distance leaps past the player's box in one step: served there (`tick_pit.cpp`).
+
+The pit menu's Gearbox, Stability (ASM) and Traction (TCS) act at once (`ExactRace::set_aids`: the car's aids block, built each
+way as the day starts) and are kept for the day (`TrackDayLog::manual`, `asm_on`, `tcs_on`), a change of car included. The next
+day starts on the game's options again (the gearbox: the setup page's).

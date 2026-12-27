@@ -47,6 +47,7 @@ public:
     Next next = Next::End;
     int tires = 5;       // the set the player is on (a tire type)
     bool manual = false; // the gearbox as last left
+    int asm_on = -1, tcs_on = -1; // the aids as switched in the pits, for the rest of the day (-1: the options')
     float hour = -1;     // the clock as the session ended (-1: the course's own time)
     int time_pick = -1;  // Next::Again: the time of day chosen in the pits (race::TimeOfDay's index)
 

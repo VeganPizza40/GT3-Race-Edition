@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 using namespace gt3r;
@@ -831,4 +832,46 @@ TEST(track_day_gives_the_player_the_car) {
             CHECK(handed > 0 && (!on_track || handed <= 200));
         }
     }
+}
+
+// Track Day's pit menu: ASM and TCS switched on the car itself give it the aids of a car that started that way, whatever it
+// started with, and stay through a return to the box.
+TEST(track_day_switches_the_aids) {
+    if (!database() || !program()) SKIP("needs GT3R_DISC");
+    const char* course = "trialmt";
+    std::optional<Bytes> file = course_file(course);
+    CHECK(file.has_value());
+    if (!file) return;
+    Vfs vfs(&test::test_disc()->volume());
+    std::unique_ptr<race::RaceTrack> track = race::make_track(vfs, *file, course);
+    auto day = [&](bool a, bool t) {
+        race::FieldConfig cfg;
+        cfg.event = "ANST0001";
+        cfg.opponents = {"r34_gtr_v_99"};
+        cfg.max_opponents = 1;
+        race::ExactFieldOptions o;
+        o.data = program();
+        o.course_file = std::make_shared<const Bytes>(*file);
+        o.course = course;
+        o.kind = ex::Conductor::FreePractice;
+        o.player.car = {"r34_gtr_v_99"};
+        o.player.asm_on = a, o.player.tcs_on = t;
+        o.track_day = true;
+        cfg.exact = o;
+        std::string err;
+        return race::RaceField::create(*track, *database(), cfg, &err);
+    };
+    auto same = [](const ex::Aids& a, const ex::Aids& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+    std::unique_ptr<race::RaceField> with = day(true, true), without = day(false, false);
+    CHECK(with && without);
+    if (!with || !without) return;
+    const auto aids = [](race::RaceField& f) { return race::exact_race_of(f)->cars()[0].p.aids; };
+    const ex::Aids on = aids(*with), off = aids(*without);
+    CHECK(!same(on, off));
+    CHECK(on.tcs_gain.host() > 0 && off.tcs_gain.host() == 0);
+    CHECK(race::exact_set_aids(*with, false, false) && same(aids(*with), off));
+    CHECK(race::exact_to_pit_box(*with) && same(aids(*with), off));
+    CHECK(race::exact_set_aids(*without, true, true) && same(aids(*without), on));
+    CHECK(race::exact_set_aids(*with, false, true) && same(aids(*with), aids(*day(false, true))));
+    CHECK(race::exact_set_aids(*with, true, false) && same(aids(*with), aids(*day(true, false))));
 }

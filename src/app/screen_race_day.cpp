@@ -170,7 +170,7 @@ std::vector<std::string> RaceScreen::day_items() const {
     }
     std::vector<std::string> v{"Head back out"};
     if (day_can_choose_tires()) v.push_back("Fit tyres");
-    v.insert(v.end(), {"Change car", "Change traffic"});
+    v.insert(v.end(), {"Gearbox", "Stability (ASM)", "Traction (TCS)", "Change car", "Change traffic"});
     if (tod_day_course_) v.push_back("Time of day");
     v.push_back("End track day");
     return v;
@@ -195,6 +195,15 @@ bool RaceScreen::day_change(App& app, const std::string& item, int dir) {
         const int n = race::TimeOfDay::kTimes;
         day_time_ = day_time_ < 0 ? (dir > 0 ? 0 : n - 1) : day_time_ + dir;
         if (day_time_ >= n) day_time_ = -1; // (as it is)
+    } else if (item == "Gearbox" && day_menu_) {
+        controls_.config().automatic = !controls_.config().automatic;
+    } else if (item == "Stability (ASM)" || item == "Traction (TCS)") { // (there and then, and for the rest of the day)
+        bool a = player_asm(), t = player_tcs();
+        (item == "Stability (ASM)" ? a : t) ^= true;
+        if (!solo_field_ || !exact_set_aids(*solo_field_, a, t)) return false;
+        aids_options_apply_ = true, asm_on_ = a, tcs_on_ = t;
+        day_->asm_on = a, day_->tcs_on = t;
+        LOG_INFO("Race: track day, ASM %s, TCS %s", a ? "on" : "off", t ? "on" : "off");
     } else {
         return false;
     }
@@ -226,6 +235,9 @@ std::string RaceScreen::day_value(const std::string& item) const {
         if (day_->tires == day_tires_) return std::string("New ") + short_tire(day_tires_);
         return std::string(short_tire(day_->tires)) + " \xe2\x80\xba " + short_tire(day_tires_);
     }
+    if (item == "Gearbox") return controls_.config().automatic ? "Automatic" : "Manual";
+    if (item == "Stability (ASM)") return player_asm() ? "On" : "Off";
+    if (item == "Traction (TCS)") return player_tcs() ? "On" : "Off";
     if (item == "Change car") return text::game_text_to_utf8(car_display_name(launch_.request.car), hud_.fonts().jis());
     if (item == "Change traffic") return std::to_string(solo_field_ ? solo_field_->opponents() : 0) + " other cars";
     if (item == "Time of day") {

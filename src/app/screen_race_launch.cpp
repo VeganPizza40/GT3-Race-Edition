@@ -371,6 +371,7 @@ void RaceScreen::resolve_launch() {
     tcs_on_ = menu::flow::option_value(&app_->config(), "assist_tcs") != "off";
     // Concept's car page: the driving assist chosen there (its buttons: ASM and TCS, TCS only, neither).
     if (rq.assist >= 0) asm_on_ = rq.assist == 0, tcs_on_ = rq.assist <= 1;
+    if (rq.track_day && rq.track_day->asm_on >= 0) asm_on_ = rq.track_day->asm_on != 0, tcs_on_ = rq.track_day->tcs_on != 0;
     assist2_ = rq.assist2; // (player 2's own choice on Concept's 2 player car page)
     if (preset_.asm_on >= 0 || preset_.tcs_on >= 0) { // (tests: as the SETTINGS' rows set them)
         const bool a = player_asm(), t = player_tcs();

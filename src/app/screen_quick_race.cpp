@@ -476,6 +476,7 @@ private:
             return;
         }
         if (page_ == Page::TimeTrial) { // (the replays' list closes; else back to the home menu)
+            delete_armed_ = false;
             if (std::exchange(tt_list_, false)) return;
             save_tt(app);
             app.save_config();
@@ -564,6 +565,7 @@ private:
         gt_ = std::make_unique<game::GtMode>(data);
         concept_ = data->game == GameKind::Concept;
         power_hp_ = app.vfs() && language_units(app.vfs()->language()).power_hp;
+        if (app.vfs()) units_ = language_units(app.vfs()->language());
         for (const data::Car& c : db_.cars()) {
             std::string model = db_.model_of(c);
             if (model.empty() || !app.vfs()->exists("cars/day/" + model)) continue; // as the race screen lists them
@@ -1447,6 +1449,7 @@ private:
         grid_.set_limit(course_grid_limit(app, custom_.course));
         grid_.set_player(custom_.car, custom_.paint);
         if (first) custom_.opponent_cars = kOcClass, apply_opponent_cars(app);
+        else if (custom_.opponent_cars != 0 && !custom_.multiclass && origin_missing()) apply_opponent_cars(app); // (those standing in keep to it)
         if (custom_.players == 2) second_defaults(app);
         keep_missing();
     }
@@ -1613,8 +1616,8 @@ private:
     // What a new saved race is called until the player types a name.
     std::string race_name() const {
         if (!saved_name_.empty()) return saved_name_;
-        std::string name = cars_[size_t(grid_.car(0).car)].name;
-        if (grid_.shown() > 1) name += " +" + std::to_string(grid_.shown() - 1);
+        std::string name = cars_[size_t(custom_.car)].name; // (the player's, not the pole's)
+        if (grid_.shown() > 0) name += " +" + std::to_string(grid_.shown());
         return (name + " at " + course_name(custom_.course)).substr(0, TextKeyboard::kMaxLength);
     }
 
@@ -3700,7 +3703,7 @@ private:
         if (const data::Car* c = db_.car(label)) {
             const data::CarDatabase::Summary sm = db_.summarize(*c);
             if (full) add(sm.drive);
-            if (sm.power_ps) add(std::to_string(sm.power_ps) + " PS");
+            if (sm.power_ps) add(std::to_string(game::display_power(float(sm.power_ps), units_)) + " " + game::power_unit(units_));
             if (full && sm.weight_kg) add(std::to_string(sm.weight_kg) + " kg");
         }
         return s;
@@ -4607,13 +4610,26 @@ private:
                 picker_sound(app, "cancel");
                 return;
             }
-            tt_list_ = true, tt_rep_sel_ = 0, tt_rep_scroll_ = 0;
+            tt_list_ = true, tt_rep_sel_ = 0, tt_rep_scroll_ = 0, delete_armed_ = false;
             picker_sound(app, "ok");
             return;
         default:
             if (cross) start_tt(app);
             return;
         }
+    }
+
+    // The replay under the cursor, on the second press; its lap leaves the records too (they are read from the replays).
+    void tt_delete(App& app) {
+        if (!std::exchange(delete_armed_, !delete_armed_)) return picker_sound(app, "cursor");
+        const std::string path = tt_replays_[size_t(std::clamp(tt_rep_sel_, 0, int(tt_replays_.size()) - 1))].path;
+        const bool ok = race::delete_replay_file(path);
+        if (ok) LOG_INFO("Quick race: deleted the replay %s", path.c_str());
+        picker_sound(app, ok ? "ok" : "cancel");
+        tt_records_of_.clear(), tt_replays_of_.clear();
+        tt_refresh(app);
+        tt_rep_sel_ = std::clamp(tt_rep_sel_, 0, std::max(0, int(tt_replays_.size()) - 1)), tt_rep_scroll_ = 0;
+        if (tt_replays_.empty()) tt_list_ = false;
     }
 
     void update_tt(App& app) {
@@ -4626,9 +4642,11 @@ private:
             const int n = int(tt_replays_.size());
             if (int v = m.vertical(); v && n) {
                 tt_rep_sel_ = std::clamp(tt_rep_sel_ + v, 0, n - 1);
+                delete_armed_ = false;
                 picker_sound(app, "cursor");
             }
-            if (m.pressed(PadButton::Cross)) tt_action(app, tt_rep_sel_, 0, true);
+            if (m.pressed(PadButton::Cross)) return tt_action(app, tt_rep_sel_, 0, true);
+            if (m.pressed(PadButton::Square) && n) tt_delete(app); // (twice: it cannot be undone)
             return;
         }
         if (m.pressed(PadButton::Start)) {
@@ -4810,7 +4828,8 @@ private:
         sport_start_button(ui, {col_c_x(), col_bottom() - kStartH, col_c_w(), kStartH}, !tt_list_ && sel == kTtRows - 1, "START TIME TRIAL",
                            "ALONE \xc2\xb7 FREE LAPS", kTtRows - 1);
         ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
-                     Ui::expand_prompts(tt_list_ ? "{Cross} Watch    {Triangle} Back"
+                     Ui::expand_prompts(tt_list_ ? delete_armed_ ? "{Cross} Watch    {Square} Press again to delete    {Triangle} Back"
+                                                            : "{Cross} Watch    {Square} Delete    {Triangle} Back"
                                                  : "{Cross} Change    {Square} AT / MT    {Triangle} Back    {Start} Start time trial"),
                      Color{214, 210, 206});
     }
@@ -5213,6 +5232,7 @@ private:
         if (s.page == "tt" || s.page == "tt_replays") { // (the home menu's Time Trial; tests: its replays' list)
             open_tt(app);
             if (int k = s.car.empty() ? -1 : find_car(s.car); k >= 0) tt_car_ = k, tt_paint_ = 0; // (the car database's)
+            if (!s.course.empty()) tt_course_ = s.course, tt_refresh(app);
             if (s.page == "tt_replays") tt_action(app, 4, 0, true);
             return;
         }
@@ -5347,6 +5367,7 @@ private:
     int car_ = -1, paint_ = 0, level_ = 1;
     bool concept_ = false; // a Gran Turismo Concept disc (its skills: game::concept_car_race)
     std::string order_key_; // the lineup refresh_grid_order last ordered
+    Units units_{};         // the language's, as the car picker shows its figures
     bool power_hp_ = false; // the language's power unit is HP (BHP, CV), as the race's grid order reads it (FieldConfig::grid_hp)
     std::string power_unit() const { return power_hp_ ? "HP" : "PS"; }
     bool own_car_ = true, manual_ = false;

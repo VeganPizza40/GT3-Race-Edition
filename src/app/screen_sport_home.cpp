@@ -34,6 +34,7 @@
 #include "formats/text/charset.h"
 #include "game/course_groups.h"
 #include "game/data/car_database.h"
+#include "game/net_car.h"
 #include "game/quick_championship.h"
 #include "game/race_classes.h"
 #include "menu/menu_scene.h"
@@ -1096,7 +1097,8 @@ private:
             if (const data::Car* c = db_.car(car)) {
                 const data::CarDatabase::Summary sm = db_.summarize(*c);
                 std::string spec = ascii(sm.drive);
-                if (sm.power_ps) spec += (spec.empty() ? "" : " · ") + std::to_string(sm.power_ps) + " PS";
+                const Units units = language_units(app.vfs() ? app.vfs()->language() : Language::US);
+                if (sm.power_ps) spec += (spec.empty() ? "" : " · ") + std::to_string(game::display_power(float(sm.power_ps), units)) + " " + game::power_unit(units);
                 if (sm.weight_kg) spec += (spec.empty() ? "" : " · ") + std::to_string(sm.weight_kg) + " kg";
                 car_spec_ = spec;
             }

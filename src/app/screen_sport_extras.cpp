@@ -11,6 +11,7 @@
 #include "formats/bgm_index.h"
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
+#include "game/net_car.h"
 #include "game/race_classes.h"
 #include "vfs/vfs.h"
 
@@ -152,6 +153,7 @@ private:
 
     void load(App& app) {
         loaded_ = true;
+        if (app.vfs()) units_ = language_units(app.vfs()->language());
         if (!app.vfs()) return;
         if (!db_.load(*app.vfs())) {
             error_ = db_.player_error();
@@ -344,7 +346,7 @@ private:
             if (e.year) sub += (sub.empty() ? "" : kDot) + std::to_string(e.year);
             body(ui, v_, FontFace::Wide, 11.5f, kListX + 143, y + 57, capitals(sub), on ? Color{255, 227, 216} : kDisc, 372);
             if (e.power) {
-                const std::string p = fmt("%u PS", unsigned(e.power));
+                const std::string p = fmt("%d %s", game::display_power(float(e.power), units_), game::power_unit(units_));
                 title(ui, v_, 25, kListX + kListW - 24 - title_w(v_, 25, p), y + 44, p, on ? Color{255, 255, 255} : kAmber);
             }
             hits_.add(window_rect(v_, {kListX, y, kListW, kRowH}), kRow, k);
@@ -410,9 +412,11 @@ private:
             body(ui, v_, FontFace::Wide, 14, fx + w + 7, fy + 45, unit, kDim);
             fx += std::max(130.0f, w + 56);
         };
-        if (sm.power_ps) figure("POWER", std::to_string(sm.power_ps), "PS");
+        const int power = game::display_power(float(sm.power_ps), units_); // (in the language's unit, as the car picker)
+        const std::string unit = game::power_unit(units_), per = "PER " + unit;
+        if (power) figure("POWER", std::to_string(power), unit.c_str());
         if (sm.weight_kg) figure("WEIGHT", std::to_string(sm.weight_kg), "KG");
-        if (sm.power_ps && sm.weight_kg) figure("PER PS", fmt("%.2f", double(sm.weight_kg) / sm.power_ps), "KG");
+        if (power && sm.weight_kg) figure(per.c_str(), fmt("%.2f", double(sm.weight_kg) / power), "KG");
         // Specifications.
         const float half = kCarX + W * 0.48f - 30, sy = 636;
         body(ui, v_, FontFace::Wide, 12, x, sy, "SPECIFICATIONS", Color{255, 106, 58});
@@ -456,10 +460,10 @@ private:
         std::vector<float> nm, ps;
         float top_nm = 1, top_ps = 1;
         for (size_t i = 0; i < e->rpm.size(); ++i) {
-            nm.push_back(e->torque[i] * 9.80665f), ps.push_back(e->torque[i] * float(e->rpm[i]) / 716.2f);
+            nm.push_back(e->torque[i] * 9.80665f), ps.push_back(e->torque[i] * float(e->rpm[i]) / 716.2f * (units_.power_hp ? 0.98619f : 1.0f));
             top_nm = std::max(top_nm, nm.back()), top_ps = std::max(top_ps, ps.back());
         }
-        const std::string tq = fmt("Torque %.0f Nm", double(top_nm)), pw = "Power, PS"; // (its peak can differ a little from the catalogue's figure above)
+        const std::string tq = fmt("Torque %.0f Nm", double(top_nm)), pw = std::string("Power, ") + game::power_unit(units_); // (its peak can differ a little from the catalogue's figure above)
         const float tw = ui_font::width(FontFace::Body, v_.s(18), tq) / v_.k;
         text_right(ui, v_, FontFace::Body, 18, x1, sy, tq, Color{233, 226, 210});
         text_right(ui, v_, FontFace::Body, 18, x1 - tw - 18, sy, pw, kAmber);
@@ -494,6 +498,7 @@ private:
         line(ps, 4, kAmber);
     }
 
+    Units units_{};
     bool loaded_ = false;
     std::string error_ = "No cars found on the disc.";
     data::CarDatabase db_;

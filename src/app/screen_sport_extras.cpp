@@ -428,7 +428,7 @@ private:
         std::string layout = sm.layout; // ("Boxer6 -")
         while (!layout.empty() && (layout.back() == ' ' || layout.back() == '-')) layout.pop_back();
         row("Engine", layout + (breath.empty() ? "" : ", " + breath));
-        row("Displacement", sm.displacement);
+        row("Displacement", sm.displacement.empty() || sm.displacement[0] == '-' ? "" : sm.displacement); // ("- cc")
         row("Drivetrain", sm.drive);
         row("Gearbox", sm.gears ? fmt("%u-speed", unsigned(sm.gears)) : "");
         const auto spec = race_tyres(sm);

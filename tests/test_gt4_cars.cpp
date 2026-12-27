@@ -56,7 +56,7 @@ TEST(gt4_spec_table) {
     }
 }
 
-TEST(gt4_car_list) { CHECK(gt4::car_count() == 95); }
+TEST(gt4_car_list) { CHECK(gt4::car_count() == 96); }
 
 TEST(gt4_car_from_disc) {
     const char* disc = std::getenv("GT3R_GT4_DISC");

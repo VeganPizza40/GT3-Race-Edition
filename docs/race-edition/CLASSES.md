@@ -235,6 +235,9 @@ Race cars' theme is their series (GT500, WRC, Touring Cars, ...).
 - **City & Kei** · Daihatsu MIRA TR-XX AVANZATO R(J) (1997) · FF · 64 PS · 700 kg · 10.94 kg/PS  ·  BoP 104% power  `mira_tr_xx_avar_97`
 - **City & Kei** · Mini Cooper 1.3i (—) · FF · 62 PS · 720 kg · 11.61 kg/PS  ·  BoP 104% power  `mini_cooper_13i_00`
 - **City & Kei** · SUZUKI ALTO WORKS (1997) · 4WD · 64 PS · 710 kg · 11.09 kg/PS  ·  BoP 104% power  `altoworks_sport_ltd_97`
+### Formula Gran Turismo
+
+- **Formula Gran Turismo** · Formula Gran Turismo (GT4, 2004) · MR · 900 PS · 550 kg · 0.61 kg/PS  `formula_gran_turismo_04_gt4`
 ### Formula Classic
 6 cars
 

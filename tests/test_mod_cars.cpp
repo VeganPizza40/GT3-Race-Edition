@@ -1189,3 +1189,26 @@ TEST(mod_car_glb_image_warnings) {
     }
     CHECK(glb_image_warnings(Bytes{'n', 'o'}).empty());
 }
+
+// A race car's gearbox on the disc holds -1 for its reverse, which drives a car with gears of its own forwards.
+TEST(mod_car_race_donor_reverse) {
+    Disc* disc = test_disc();
+    if (!disc) SKIP("GT3R_DISC not set");
+    data::CarDatabase db;
+    CHECK(db.load(disc->volume()));
+    const auto reverse = [&](const std::string& label) {
+        const data::Car* c = db.car(label);
+        for (size_t i = 0; c && i < data::kCarPartTables.size(); ++i)
+            if (data::kCarPartTables[i] == int(data::TableId::Gear))
+                if (const ByteSpan* r = db.record(data::TableId::Gear, c->parts[i]); r && r->size() > 0x13) return int(s16((*r)[0x12] | (*r)[0x13] << 8));
+        return 0;
+    };
+    std::string text = kArcadeTuned, err;
+    const size_t d = text.find("donor = ");
+    text.replace(d, text.find('\n', d) - d, "donor = williams_fw16b");
+    auto def = data::parse_mod_car(text, &err);
+    CHECK(def && data::add_mod_car(db, *def, &err));
+    db.rebuild();
+    CHECK(reverse("williams_fw16b") < 0);
+    CHECK(reverse("test_arcade_tuned") == 2912); // 0.91 of its first gear
+}

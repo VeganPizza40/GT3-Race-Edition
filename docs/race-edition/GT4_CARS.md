@@ -155,6 +155,20 @@ to 87.29 (Calibra); Classic Racers' GT40 race car 85.93. The 155 and 190E stay t
 The '63 Corvette (GT4 gives it about 600 PS on 195 mm tyres) spun every lap on the Cobra; on the Camaro race car or the
 C5-R it ran clean, at the Viper GTS-R's pace as built.
 
+## Formula Gran Turismo (2026-12-27)
+
+**Formula Gran Turismo '04** (`formula_gran_turismo_04`): Polyphony's own formula car, 550 kg and 900 PS at 17,000 rpm, on
+GT3's F094/H (its tyres, downforce, brakes and sound). The disc names no engine for it: its page shows the F094's V10 and no displacement. Its drag
+(cd 0.6, 1.2 m2) gives 346 km/h, GT4's own drivers reaching 348 on its test course. 63.7 s against Formula Classic's
+65.8-66.9 (three courses' mean), so it has a class to itself, **Formula Gran Turismo**.
+It idles at 2,550 rpm (the most a car file holds): at 700 it bogged down after every spin.
+
+**Reverse gears.** Its cars got stuck for good in Laguna Seca's gravel: in reverse they drove forwards. A race car's gearbox
+on the disc holds -1 as its reverse (its real ratios are made up when it is built), and a mod car with gears of its own on
+such a donor kept that. 47 of the 96 GT4 cars had it. `add_mod_car` (mod_cars.cpp) now gives them a reverse of 0.91 of first,
+as GT3's own race cars get. With 8 cars at Laguna Seca, crawling fell from 22.8 to 0.16 s a lap. A replay saved before this
+in which such a car used reverse plays differently.
+
 ## Group B rally cars (2026-12-15)
 
 GT4's seven Group B cars, on GT3's rally cars: the Delta HF Integrale's for the 4WD cars, the Stratos's for the Renault

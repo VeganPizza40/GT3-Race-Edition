@@ -313,6 +313,7 @@ void make_car(Specs& db, const IniDocument::Section& entry, const Writer& write,
     }
     // (some race cars' spec sheets are blank, their power word another tune's: the curve's peak)
     const int hp = std::abs(c.power_hp - peak) < peak * 0.03 ? c.power_hp : int(std::lround(peak));
+    const bool no_engine = c.layout.empty() || c.layout[0] == '-'; // (Polyphony's own formula car: the disc names none)
     const std::string category = own("category"), drive = own("drive"), grip = own("grip");
     std::string t = made_by + "[car]\nlabel = " + gt3 + "\nname = " + own("name") + "\ntag = GT4\nmaker = " + own("maker") +
                     format("\nyear = %d\nprice = %d\n", c.year, price) + "category = " + (category.empty() ? "production" : category) +
@@ -323,20 +324,23 @@ void make_car(Specs& db, const IniDocument::Section& entry, const Writer& write,
     t += "cd = " + own("cd") + "\nfrontal_area_m2 = " + own("area") + format("\nride_height_mm = %d\nscale_suspension = yes\nscale_brakes = yes\n", int(c.ride));
     if (const int f = wheel_room(body, c, 0), r = wheel_room(body, c, 1); std::min(f, r) < 100) // (roomy arches need no limit)
         t += format("wheel_room_mm = %d %d\n", std::min(f, 400), std::min(r, 400));
-    t += "\n[powertrain]\ntype = engine\ncurve = " + curve + format("\nmax_rpm = %d\nidle_rpm = 700\noutput_pct = 100\n", c.max_rpm) +
-         "layout = " + c.layout + "\naspiration = " + c.aspiration + "\ndisplacement = " + c.displacement + "\n\n[drivetrain]\ndrive = " +
+    t += "\n[powertrain]\ntype = engine\ncurve = " + curve + format("\nmax_rpm = %d\nidle_rpm = %d\noutput_pct = 100\n", c.max_rpm, own("idle").empty() ? 700 : std::atoi(own("idle").c_str())) +
+         (no_engine ? "" : "layout = " + c.layout + "\n") + "aspiration = " + c.aspiration + (no_engine ? "" : "\ndisplacement = " + c.displacement) +
+         "\n\n[drivetrain]\ndrive = " +
          (drive.empty() ? c.drive : drive) + "\ngears = " + c.gears + "\nfinal_drive = " + c.final_drive + "\n\n[tires]\nfront = " +
          c.tyre[0].text() + "\nrear = " + c.tyre[1].text() + "\n" + (grip.empty() ? "" : "grip_pct = " + grip + "\n");
     t += "\n[model]\nrace = models/" + gt3 + ".glb\nmenu = models/" + gt3 + "_menu.glb\neve = models/" + gt3 + "_lights.glb\nnight = models/" +
          gt3 + "_lights.glb\nwheel = " + rim + "\n\n" + lamps(race, lift);
-    t += "\n[dealer]\nfor_sale = yes\ndescription = From Gran Turismo 4: " + format("%d HP from a ", hp) + c.displacement + " " +
-         c.layout.substr(0, c.layout.find(' ')) + ".\nicon = images/" + gt3 + "_icon.png\n\n[arcade]\nclass = auto\n";
+    t += "\n[dealer]\nfor_sale = yes\ndescription = From Gran Turismo 4: " + format("%d HP", hp) +
+         (no_engine ? "" : " from a " + c.displacement + " " + c.layout.substr(0, c.layout.find(' '))) + ".\nicon = images/" + gt3 + "_icon.png\n\n[arcade]\nclass = auto\n";
     std::string ref;
     for (const char* k : {"zero_to_60_s", "quarter_mile_s", "top_speed_kmh"})
         if (const std::string v = own(k); !v.empty()) ref += std::string(k) + " = " + v + "\n";
     if (!ref.empty()) t += "\n[reference]\n" + ref;
+    std::string maker_id = to_lower(own("maker"));
+    std::replace(maker_id.begin(), maker_id.end(), ' ', '_');
     if (const auto region = list().get("maker " + own("maker"), "region"))
-        write("makers/" + to_lower(own("maker")) + ".ini", "[maker]\nname = " + own("maker") + "\nregion = " + *region + "\ndescription = " +
+        write("makers/" + maker_id + ".ini", "[maker]\nname = " + own("maker") + "\nregion = " + *region + "\ndescription = " +
                                                                list().get("maker " + own("maker"), "description").value_or("") + "\n");
     write("cars/" + gt3 + ".ini", t); // (last: a car with its file is whole)
 }

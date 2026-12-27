@@ -170,11 +170,33 @@ void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const CourseQu
 }
 
 template <class Gaps>
-void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps) {
+void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps, F tight = F()) {
     const size_t m = xs.size();
     std::vector<F> nx, ny, lo, hi;
     std::vector<u8> free;
     corridor(xs, ys, road, edge, clear, wall_gaps, nx, ny, lo, hi, free);
+    if (kZero < tight) {
+        // A further pass, over the tight corners only: a point may move as far as its distance to the nearest point whose
+        // bend is tighter than `tight` metres allows, nothing past kReach metres of one.
+        const F kReach = F(90.0f), kFull = F(30.0f), most = F(24.0f);
+        const s32 span = ee::to_int(kReach / kStep);
+        std::vector<s32> away(m, span);
+        for (size_t i = 0; i < m; ++i) {
+            const size_t a = (i + m - 2) % m, b = (i + 2) % m; // (over 8 m: a single point's jitter is no corner)
+            const F ux = xs[i] - xs[a], uy = ys[i] - ys[a], vx = xs[b] - xs[i], vy = ys[b] - ys[i];
+            const F lu = ee::sqrt(ux * ux + uy * uy), lv = ee::sqrt(vx * vx + vy * vy);
+            if (ee::abs(ux * vy - uy * vx) * tight <= lu * lv * (lu + lv) * kHalf) continue; // (sin of the turn <= length / radius)
+            for (s32 k = -span + 1; k < span; ++k) {
+                s32& w = away[size_t((s32(i) + k + s32(m)) % s32(m))];
+                w = std::min(w, k < 0 ? -k : k);
+            }
+        }
+        for (size_t i = 0; i < m; ++i) {
+            const F f = clampf((kReach - ee::int_to_f(away[i]) * kStep) / (kReach - kFull), kZero, kOne) * most;
+            lo[i] = ee::min(kZero, ee::max(lo[i], -f)), hi[i] = ee::max(kZero, ee::min(hi[i], f));
+            if (f == kZero) lo[i] = hi[i] = kZero;
+        }
+    }
     // Least curvature: the sum of the squared second differences of the points, by gradient steps on the offsets with the
     // bounds enforced, first on every 4th point (the long bends settle), then on all.
     std::vector<F> d(m);
@@ -222,7 +244,7 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road
 } // namespace
 
 PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear, const CourseQuery* road,
-                   F edge) {
+                   F edge, int passes) {
     PacePath out;
     const int line = k.resolve(6);
     if (line < 0 || line == 3 || line == 4) return out;
@@ -318,7 +340,11 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
             else right = ee::min(right, d);
         }
     };
-    if (road) racing_line(xs, ys, *road, edge, clear, wall_gaps);
+    // The spacing of the points favours the inside of a tight corner (points moved outwards spread, and the measure grows
+    // with their spacing): `passes` > 1 solves again from the line found, the corners tighter than 150 m only.
+    const F tight = F(150.0f);
+    if (road)
+        for (int r = 0; r < std::max(passes, 1); ++r) racing_line(xs, ys, *road, edge, clear, wall_gaps, r == 0 ? kZero : tight);
     smooth(2);
     const size_t m = xs.size();
     if (m < 32) return out;
@@ -883,7 +909,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         if (s64(n) / 2 < dj) st.launch = 0; // (there)
     }
     racecraft(c, st, sh, cars, all, i0, e, av);
-    const F e_r = e - st.off; // the offset from the line the car is driving
+    const F aim = prof.aim.empty() ? kZero : prof.aim[i0];
+    const F e_r = e - st.off - aim; // the offset from the line the car is driving
 
     // The car's direction: its velocity's when moving, else its heading's.
     F fx = c.fwd.x, fy = c.fwd.y;
@@ -947,8 +974,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
     // Onto a long straight (no braking zone in the next 400 m of the plan) with road to spare on the corner's outside (3 m and
     // more over the next 60 m): 10 % over the plan, running wide flat out rather than braking for the line (as a driver
-    // would: nothing to set up for). Not in practice (the plan is learned on the line).
-    if (st.seen.empty()) {
+    // would: nothing to set up for). Not while the plan is learned (it is learned on the line).
+    if (prof.wide_exit == 1 || (prof.wide_exit == 2 && st.seen.empty())) {
         bool free = true;
         for (s32 k = 1; k < 200 && free; ++k) free = prof.v[ia] * F(0.97f) <= prof.v[path.wrap(s64(ia) + k)];
         if (free) {
@@ -1038,8 +1065,43 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         st.seen[i0] |= f;
         const F u = fs < rs ? rs : fs;
         if (st.used[i0] < u) st.used[i0] = u;
+        if (!st.hit.empty()) {
+            // A kerb struck the car (1 on its left, -1 on its right): far more speed lost in the step than its brakes can
+            // take off. Or wheels of one side off the road (2, -2).
+            const auto on = [&](int w, bool kerb) {
+                const u8 m = u8(c.w[size_t(w)].surface);
+                return kerb ? m == 1 : !(m == 0 || m == 1 || m == 7 || m == 8 || m == 9);
+            };
+            const bool kl = on(0, true) || on(2, true), kr = on(1, true) || on(3, true);
+            const bool gl = on(0, false) || on(2, false), gr = on(1, false) || on(3, false);
+            if (kl != kr && dec_max * c.dt * F(2.5f) + F(0.3f) < st.last_v - v) st.hit[i0] = kl ? 1 : -1;
+            else if (gl != gr && st.hit[i0] == 0) st.hit[i0] = gl ? 2 : -2;
+            st.last_v = v;
+        }
     }
     return true;
+}
+
+void pace_keep_off(const PacePath& path, PaceProfile& prof, PaceCar& st) {
+    const size_t n = path.p.size();
+    if (prof.aim.empty() || st.hit.size() != n) return;
+    // Where a kerb struck the car, or its wheels left the road, the car steers further from it: over the 0.5 s before (its
+    // steering's answer) and 12 m after, tapering over 16 m each side.
+    std::vector<F> out(n), in(n);
+    for (size_t i = 0; i < n; ++i) {
+        if (st.hit[i] == 0) continue;
+        const bool left = 0 < st.hit[i], blow = st.hit[i] == 1 || st.hit[i] == -1;
+        const F by = blow ? F(0.4f) : F(0.2f);
+        const s64 before = 2 + ee::to_int(prof.v[i] * F(0.5f) / kStep), after = 6;
+        for (s64 k = -before - 8; k <= after + 8; ++k) {
+            const s64 past = k < -before ? -before - k : after < k ? k - after : 0;
+            const F w = by * (kOne - ee::int_to_f(s32(past)) * F(0.125f));
+            F& o = (left ? in : out)[path.wrap(s64(i) + k)];
+            if (o < w) o = w;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) prof.aim[i] = clampf(prof.aim[i] + out[i] - in[i], F(-1.6f), F(1.6f));
+    std::fill(st.hit.begin(), st.hit.end(), s8(0));
 }
 
 int pace_learn(const PacePath& path, PaceProfile& prof, PaceCar& st, F top) {
@@ -1073,6 +1135,7 @@ int pace_learn(const PacePath& path, PaceProfile& prof, PaceCar& st, F top) {
         else if (most < F(0.92f)) mult[i] = F(1.008f);
     }
     for (size_t i = 0; i < n; ++i) prof.scale[i] = clampf(prof.scale[i] * mult[i], F(0.55f), F(1.6f));
+    pace_keep_off(path, prof, st);
     std::fill(st.seen.begin(), st.seen.end(), u8(0));
     std::fill(st.used.begin(), st.used.end(), kZero);
     pace_speeds(path, prof, top);

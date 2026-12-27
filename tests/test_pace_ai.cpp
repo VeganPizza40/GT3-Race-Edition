@@ -226,3 +226,20 @@ TEST(pace_ai_replay_reuses_plans) {
     CHECK(fresh != nullptr && fresh != r->pace());
     CHECK(same2 && *same2);
 }
+
+// The rules a car drives by go in the record (16); one recorded before them reads as 0 and is written as before.
+TEST(pace_ai_record_keeps_rules) {
+    ex::RaceRecord r;
+    r.entries.resize(3);
+    r.entries[1].pace_pm = 1000;
+    r.entries[2].pace_pm = 1000;
+    r.pads.assign(3, {});
+    const Bytes before = r.serialize();
+    CHECK(before[4] == 12);
+    CHECK(ex::RaceRecord::parse(before).entries[1].pace_rev == 0);
+    r.entries[1].pace_rev = 1;
+    const Bytes now = r.serialize();
+    CHECK(now[4] == 16);
+    const ex::RaceRecord back = ex::RaceRecord::parse(now);
+    CHECK(back.entries[1].pace_rev == 1 && back.entries[2].pace_rev == 0);
+}

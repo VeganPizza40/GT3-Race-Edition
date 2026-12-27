@@ -36,6 +36,18 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   40 m before it) where the car ran wide on a corner's outside, ended up more than 2 m off the line, slid (rear slip angle
   past 1.25 x the tyres' peak, fronts past 1.5 x), was still too fast while braking hard, or hit a wall; up 0.8-2.5 % where
   every point near it was driven within 75-92 % of the tyres' peak. The best lap's plan (time + 0.1 s per point over) is kept.
+- **Rules 1** (`StartEntry::pace_rev`, 2026-12-27; a race recorded before it is driven as before, record version 16):
+  - *Tight corners solved again.* (42 of 76 tarmac layouts) The line's measure grows with the points' spacing, which favours the inside of a tight
+    corner. The line is solved three times, each from the one before, the later passes moving only points near bends tighter
+    than 150 m. La Sarthe's final chicane: 52 -> 98 km/h. Some courses are quicker with one pass: `course_passes`, race.cpp.
+  - *Keeping off* (`pace_keep_off`). Practice notes where a kerb struck the car (more speed lost in a step than its brakes can
+    take) and where a side's wheels left the road. If the best lap had any, a second part of up to 9 laps goes on from it with
+    the car steering further from those places; a point off the road costs a lap 0.02 s. The better part is kept, so a kerb
+    that pays is still used. Each car learns its own: a low car (Formula Gran Turismo) avoids kerbs a GT500 car rides.
+    Off on r_route5_dry (`course_keeps_off`): the Formula car's floor stuck in its chicane, the field behind it.
+  - *Trials.* One best lap may be luck: the quickest three plans and the best eased 1.5 % each drive two laps unchanged and
+    the best pair wins. Last, the winner is tried running wide 10 % over the plan onto long straights; before, every car did
+    that in races, untried (High Speed Ring: 58.7 s in practice, 61 s in the race).
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %
@@ -80,6 +92,15 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
   spin or crash (its state), its line bookkeeping. The Pace AI hands back to it in the pit lane, in recovery, more than 12 m off
   its path, and on dirt courses.
 - EE arithmetic throughout (ee::F): the same on every host, so replays and online races' CPU cars agree.
+
+## Results of rules 1 (2026-12-27, ai-bench)
+
+76 tarmac layouts (GT3, GT4, mod), rules 0 -> 1. Alone (6 cars from a road Skyline to the Formula Gran Turismo, 3 laps, a course's better
+of one and three passes): quicker or level on 75 of 76, up to 2.3 % a lap; r_route5 0.5 % slower. Fields of 16, 3 laps, before
+eight courses went back to one pass: GT500 and Le Mans cars mean lap -0.24 %, car contacts 0.84 -> 0.81 a car-lap, time off the road
+0.93 -> 0.43 s; Formula Gran Turismo -0.99 %, contacts 0.99 -> 0.83, off 2.9 -> 1.2 s, passes 43 -> 37. Check fields at several sizes for
+places where many cars all but stop: solo laps do not show them (the Nurburgring, r_route5_dry). Known, as with rules 0: Formula
+fields at the Nurburgring (11.9 km), Laguna Seca (2.4 km) and Assisi (2.7 km). Practice takes about twice as long.
 
 ## Results (2026-12-19, ai-bench)
 

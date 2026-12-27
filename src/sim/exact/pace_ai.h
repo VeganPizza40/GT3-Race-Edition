@@ -43,9 +43,10 @@ class CourseQuery;
 // From the course's main line (game line 6, or its fallback), moved off any wall it runs within `clear` metres of (walls:
 // the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line. With the
 // road (`road` set): the racing line, the least curving line within the road's drivable width either side of the main line
-// (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls).
+// (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls); `passes` > 1: its tight corners solved
+// again from the line found, which opens them out.
 PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear,
-                   const CourseQuery* road = nullptr, F edge = F(1.1f));
+                   const CourseQuery* road = nullptr, F edge = F(1.1f), int passes = 1);
 
 // What a car can do, the speed planner's model: lateral grip a(v) = lat (1 + lat_k v^2) (m/s^2, lat_k the downforce
 // term), braking deceleration brake (m/s^2) on the same terms.
@@ -59,6 +60,12 @@ struct PaceProfile {
     std::vector<F> scale; // per path point (1: the model's)
     std::vector<F> v;     // planned speed (m/s) per path point
     F brake_scale = F(1.0f);
+    // The offset from the line the car steers for (m, left positive; empty: none): practice moves it out where a kerb struck
+    // the car or its wheels left the road.
+    std::vector<F> aim;
+    // Over the plan onto a long straight (pace_drive): 0 never, 1 in practice too (its trials found it quicker), 2 in the race
+    // only, untried (before pace_rev 1).
+    u8 wide_exit = 2;
 };
 // The speeds from the model and scales: each point's cornering speed, then braking back from every point within the grip
 // left over (a friction ellipse), around the lap twice. top: the car's top speed.
@@ -113,6 +120,8 @@ struct PaceCar {
     // driven), and the most grip used there.
     std::vector<u8> seen;
     std::vector<F> used;
+    std::vector<s8> hit; // a kerb struck it there (1 on its left, -1 on its right), or that side's wheels left the road (2, -2)
+    F last_v;
     std::array<s32, 6> why{}; // (dev) the steps over the limit by reason: wide, off, rear, front, wall, braking
 };
 
@@ -128,5 +137,7 @@ PaceModel pace_model_guess(const Car& c);
 // Practice: after a lap, each point's scale up where the car had grip to spare, down before where it went over.
 // Returns the points that went over.
 int pace_learn(const PacePath& path, PaceProfile& prof, PaceCar& st, F top);
+// Its part for the steering: moves the plan's aim out from where a kerb struck the car or its wheels left the road (st.hit).
+void pace_keep_off(const PacePath& path, PaceProfile& prof, PaceCar& st);
 
 } // namespace gt3r::sim::exact

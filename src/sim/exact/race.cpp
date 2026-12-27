@@ -114,6 +114,7 @@ std::shared_ptr<const RaceCourse> RaceCourse::load(ByteSpan file, const ProgramD
     const course::CourseFile cf = course::CourseFile::parse(file);
     const ByteSpan road = cf.section(file, 28);
     if (road.empty()) throw std::runtime_error("course: no road block (slot 28)");
+    c->road_hash = record_hash(road);
     c->road = course::Road::parse(road);
     // Every per-surface table the race reads has 16 entries (a wheel's surface index is its triangle's material byte, or 12 ..
     // 14 for the alternate materials): a course with a material past them would have the program read past its tables.
@@ -326,7 +327,7 @@ namespace {
 
 // Two entries with the same car as raced (its parts, settings and ballast): one plan serves both.
 bool same_car(const StartEntry& a, const StartEntry& b) {
-    return a.eq.car == b.eq.car && a.eq.part == b.eq.part && a.eq.setting == b.eq.setting && a.ballast_kg == b.ballast_kg &&
+    return a.eq.car == b.eq.car && a.eq.part == b.eq.part && a.eq.setting == b.eq.setting && a.ballast_kg == b.ballast_kg && a.pace_rev == b.pace_rev &&
            a.stop_tires == b.stop_tires;
 }
 
@@ -342,6 +343,57 @@ double course_edge(u64 file_hash) {
     case 0x22bcdbf959ff180eull: return 1.4; // super (Super Speedway, the US disc)
     default: return 1.1;
     }
+}
+
+// The passes over the tight corners of a course's racing line (pace_path), by its road's fingerprint: 3, or 1 where the line
+// of one pass was quicker (measured with six cars alone and fields of 16, 2026-12-27; docs/race-edition/PACE_AI.md). GT3R_PACE_PASSES (dev) for all.
+int course_passes(u64 road_hash) {
+    switch (road_hash) {
+    case 0x9365ca7000a658f0ull: // akasaka
+    case 0x619e0238d0117f7eull: // assisi_gt4
+    case 0xecfebe2234cf96e7ull: // autumn_gt4
+    case 0x1708018c058f283eull: // capri_gt4
+    case 0x2e71c9631d3ca643ull: // grandvalley_east_gt4
+    case 0xeb06451125c81c62ull: // highspeedring_gt4
+    case 0xb5bc330156fc8e31ull: // hongkong_gt4
+    case 0xafab6cb1b0baf227ull: // infineon_gt4
+    case 0x91ff6fa43e950396ull: // interlagos
+    case 0x355561a30439bdbeull: // mini_gt4
+    case 0x44e101cc5c0fd210ull: // motegi_gt4
+    case 0x6688c31b836f6545ull: // r_akasaka
+    case 0x80fe0240a5bcb722ull: // r_capri_gt4
+    case 0x5f1d2693be1d7495ull: // r_deepforest
+    case 0xae1eb888dc208014ull: // r_highspeedring_gt4
+    case 0x2d8a07d015f57b0bull: // r_newyork_gt4
+    case 0x15ea1c2656e25cb3ull: // r_paris_tarmac_gt4
+    case 0x40c38fbc70739f40ull: // r_rome
+    case 0xd38b3bdb9b1bc042ull: // r_route11
+    case 0x3f5324fc43db016bull: // r_route5_dry
+    case 0xee28813c8691e44eull: // r_seoul_gt4
+    case 0x5691babe62d384bcull: // rome
+    case 0xe8a80db8f27eb7bcull: // route11
+    case 0x9b7abd9a4813719eull: // seoul_gt4
+    case 0x44750945a6a5a0f8ull: // tsukuba_gt4
+    case 0x02b8b415e6c67c61ull: // yosemite_gt4
+    case 0x767af3d4ca586c74ull: // apricot
+    case 0xf9fb27f1826fd6c7ull: // montecarlo
+    case 0x95b7faaf8795755bull: // montecarlo_gt4
+    case 0x9a3dab43fde1b6b2ull: // r_hongkong_gt4
+    case 0x1bd2b175407a6b77ull: // r_kashiwa_gt4
+    case 0x3ca927832104979eull: // seattle
+    case 0x8c4f45f51da3a430ull: // nurburgring_gt4 (three: every fast car all but stops at 11.9 km)
+    case 0x0d4a5f8181d0c6c5ull: // laguna
+        return 1;
+    default: return 3;
+    }
+}
+
+// Whether practice may move a car off the kerbs and edges that cost it (pace_keep_off), by the same fingerprint: not where that
+// took the Formula Gran Turismo so slowly into a chicane that its floor stuck on the next kerb, and a field behind it.
+// GT3R_PACE_OFF=0/1 (dev) for all.
+bool course_keeps_off(u64 road_hash) {
+    if (const char* e = std::getenv("GT3R_PACE_OFF")) return e[0] != '0';
+    return road_hash != 0x3f5324fc43db016bull; // r_route5_dry
 }
 
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
@@ -425,6 +477,7 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
     if (!st) return prof;
     const size_t n = path.p.size();
     st->seen.assign(n, 0), st->used.assign(n, F());
+    if (s.entries[i].pace_rev != 0) st->hit.assign(n, 0), prof->wide_exit = 0;
     pr.start_countdown();
     const std::vector<PadFrame> pads(1);
     s16 lap = pr.cars()[0].laps;
@@ -433,9 +486,21 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
     // The best lap's plan is kept (a lap's time, plus a tenth for each point it went over at): practice can make a lap worse.
     PaceProfile best = *prof;
     double best_score = 1e30;
+    // Since pace_rev 1, a second part where the best lap met a harmful kerb or left the road: on from that lap's plan, the car
+    // now kept off those (pace_keep_off), up to 8 laps more; the best lap of both parts is kept, so it is used where it pays.
+    // A point with a side's wheels off the road costs a lap 0.02 s, so a cut has to be worth it.
+    const bool keeps_off = !st->hit.empty();
+    std::vector<s8> best_hit;
+    int part2 = -1; // (the laps done when it began)
+    // Then the trials: the best lap may be a lucky one, its plan too close to the limit to drive again. The quickest three plans
+    // and the best one eased 1.5 % are each driven two laps as they are; the best pair of laps decides.
+    std::vector<std::pair<double, PaceProfile>> tops; // (by score, the quickest first)
+    size_t trial = 0;
+    int trial_laps = -1; // (-1: not begun)
+    double trial_score = 0, trial_best = 1e30;
     static const bool log = std::getenv("GT3R_PACE_LOG") != nullptr;
     const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
-    for (u32 k = 0; k < 60u * 60u * 40u && done < most; ++k) {
+    for (u32 k = 0; k < 60u * 60u * 60u; ++k) {
         pr.step(pads);
         if (lap_now) lap_now->store(done + 1, std::memory_order_relaxed);
         const Car& c = pr.cars()[0];
@@ -445,8 +510,35 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
         int over = 0;
         for (u8 f : st->seen) over += f & 1;
         // (the first lap starts from the grid and the second from a standing start's speed: not scored)
-        const double score = secs + 0.1 * over;
-        if (done >= 2 && score < best_score) best_score = score, best = *prof;
+        // (nor the lap in which the second part's plan came in)
+        double score = secs + 0.1 * over;
+        for (s8 h : st->hit) score += h == 2 || h == -2 ? 0.02 : 0.0;
+        if (trial_laps >= 0) {
+            trial_score += secs + 0.02 * over;
+            for (s8 h : st->hit) trial_score += h == 2 || h == -2 ? 0.02 : 0.0;
+            std::fill(st->hit.begin(), st->hit.end(), s8(0));
+            std::fill(st->seen.begin(), st->seen.end(), u8(0));
+            std::fill(st->used.begin(), st->used.end(), F());
+            st->why = {};
+            lap_start = k, ++done;
+            if (log) std::fprintf(stderr, "pace practice car %zu trial %zu: %.2f s, %d points over\n", i, trial, secs, over);
+            if (++trial_laps < 2) continue;
+            if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second;
+            if (++trial == tops.size()) {
+                if (best.wide_exit != 0 || trial > 4) break;
+                tops.push_back({0.0, best}); // (last, the best of them running wide onto the long straights)
+                tops.back().second.wide_exit = 1;
+            }
+            *prof = tops[trial].second, trial_laps = 0, trial_score = 0;
+            continue;
+        }
+        if (keeps_off && done >= 2 && (part2 < 0 || done > part2)) {
+            const auto at = std::find_if(tops.begin(), tops.end(), [&](const auto& t) { return score < t.first; });
+            if (at != tops.end() || tops.size() < 3) tops.insert(at, {score, *prof});
+            if (tops.size() > 3) tops.pop_back();
+        }
+        if (done >= 2 && (part2 < 0 || done > part2) && score < best_score) best_score = score, best = *prof, best_hit = st->hit;
+        if (keeps_off && part2 < 0) std::fill(st->hit.begin(), st->hit.end(), s8(0));
         pace_learn(path, *prof, *st, top);
         if (log)
             std::fprintf(stderr, "pace practice car %zu lap %d: %.2f s, %d points over (wide %d off %d rear %d front %d wall %d brake %d)\n",
@@ -455,7 +547,23 @@ std::shared_ptr<const PaceProfile> pace_practice(const RaceSetup& s, size_t i, c
         lap_start = k;
         ++done;
         clean = over == 0 ? clean + 1 : 0;
-        if (clean >= 2 && done >= 4) break;
+        if (part2 >= 0 ? done >= part2 + 9 || (clean >= 2 && done >= part2 + 4) : (clean >= 2 && done >= 4) || done >= most) {
+            if (!keeps_off || tops.empty()) break;
+            if (part2 >= 0 || !course_keeps_off(pr.course().road_hash) || std::all_of(best_hit.begin(), best_hit.end(), [](s8 h) { return h == 0; })) {
+                PaceProfile eased = tops[0].second;
+                for (F& v : eased.scale) v = v * F(0.985f);
+                pace_speeds(path, eased, top);
+                tops.push_back({0.0, std::move(eased)});
+                *prof = tops[0].second, trial_laps = 0;
+                std::fill(st->hit.begin(), st->hit.end(), s8(0));
+                continue;
+            }
+            part2 = done, clean = 0;
+            *prof = best;
+            prof->aim.assign(n, F());
+            st->hit = best_hit;
+            pace_keep_off(path, *prof, *st);
+        }
     }
     if (best_score < 1e29) *prof = best;
     return prof;
@@ -477,10 +585,16 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     {
         const char* clear = std::getenv("GT3R_PACE_CLEAR");
         const char* edge = std::getenv("GT3R_PACE_EDGE");
+        // Since StartEntry::pace_rev 1: the tight corners' line solved three times over, but for the courses it did not suit.
+        const bool rev1 = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev != 0; });
+        int passes = rev1 ? course_passes(course_->road_hash) : 1;
+        if (const char* e = std::getenv("GT3R_PACE_PASSES")) passes = std::atoi(e); // (dev)
+        if (std::getenv("GT3R_PACE_LOG")) std::fprintf(stderr, "pace: road 0x%016llx, %d passes\n", (unsigned long long)course_->road_hash, passes);
         const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)
         const bool own = !(line && line[0] == '0');
         sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
-                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash))));
+                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash))),
+                             passes);
     }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))

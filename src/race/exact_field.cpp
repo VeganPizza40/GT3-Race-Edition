@@ -35,6 +35,11 @@ bool split_race(const sim::exact::RaceRecord& r) {
 
 namespace {
 
+// The Pace AI's rules a new race drives by (StartEntry::pace_rev); GT3R_PACE_REV=0 (dev): the ones before.
+u8 pace_rev() {
+    const char* e = std::getenv("GT3R_PACE_REV");
+    return e ? u8(std::atoi(e)) : 1;
+}
 // Ours: the Pace AI's pace at each level (0 Easy .. 3 Professional), as a share of the limit in thousandths: about 8 %, 4 %
 // and 1.5 % slower a lap than Professional with the level's racecraft and mistakes. GT3R_PACE_LEVELS="e,n,h,p" (dev) tries others.
 u16 level_pace_pm(u8 level) {
@@ -463,7 +468,7 @@ public:
             e.stop_tires = h.car.stop_tires;
             e.tire_tune = h.car.tire_tune, e.stay_out_lap = h.car.stay_out_lap;
             e.ballast_kg = h.car.ballast_kg, e.power_pm = h.car.power_pm;
-            if (cfg_.pace_ai && opts_.config == 3) e.pace_pm = 1000; // (the AI drives the player's car: the Pace AI)
+            if (cfg_.pace_ai && opts_.config == 3) e.pace_pm = 1000, e.pace_rev = pace_rev(); // (the AI drives the player's car: the Pace AI)
             return e;
         };
         // Free practice: each entry's best lap of the visit's earlier practices (FieldConfig::entry_best), one for every car.
@@ -511,7 +516,7 @@ public:
             e.stop_tires = opps[i].stop_tires;
             e.tire_tune = opps[i].tire_tune, e.stay_out_lap = opps[i].stay_out_lap;
             e.ballast_kg = opps[i].ballast_kg, e.power_pm = opps[i].power_pm;
-            e.pace_pm = opps[i].pace_pm, e.pace_level = opps[i].pace_level;
+            e.pace_pm = opps[i].pace_pm, e.pace_level = opps[i].pace_level, e.pace_rev = e.pace_pm ? pace_rev() : 0;
             rs.entries.push_back(e);
         }
         // Online: the other players' cars after the opponents, each on its grid slot as the session's grid has it.

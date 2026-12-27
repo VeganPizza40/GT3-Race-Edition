@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draws Race Edition's application icon (original artwork, no game assets).
+"""Draws GT3: Race Edition's application icon (original artwork, no game assets).
 
-An R in the menu's heavy type (Barlow Condensed ExtraBold Italic, third_party/fonts) cut by the menu's red blade, dark above
+GT3 in the menu's heavy type (Barlow Condensed ExtraBold Italic, third_party/fonts) cut by the menu's red blade, dark above
 it and red below. Writes packaging/icon.png (1024x1024), packaging/icon_256.png (the Linux window icon), packaging/icon.ico
 (Windows) and the Android launcher icons. Needs Pillow:
 python3 packaging/make_icon.py
@@ -44,20 +44,23 @@ def ramp(top, bottom):
 
 def letter(dx, dy):
     m = Image.new("L", (BIG, BIG), 0)
-    font = ImageFont.truetype(FONT, 900 * SS)
-    ImageDraw.Draw(m).text(((272 + dx) * SS, (832 + dy) * SS), "R", font=font, fill=255, anchor="ls")
+    font = ImageFont.truetype(FONT, 540 * SS)
+    x = (478 + dx) * SS - (font.getlength("GT3") - 18 * SS) / 2  # (each letter 6 units closer)
+    for c in "GT3":
+        ImageDraw.Draw(m).text((x, (706 + dy) * SS), c, font=font, fill=255, anchor="ls")
+        x += font.getlength(c) - 6 * SS
     return m
 
 
 def draw():
     art = Image.new("RGBA", (BIG, BIG), DARK)
     art.paste(ramp(489, 1060), (0, 0), poly([(-20, 770), (1060, 489), (1060, 1060), (-20, 1060)]))
-    # The R's halves, moved apart along the cut.
+    # The word's halves, moved apart along the cut.
     line = lambda dx, dy: [(-200 + dx, 768 + dy), (1300 + dx, 378 + dy)]
-    a, b = line(26, -20)
-    art.paste(INK, (0, 0), ImageChops.multiply(letter(26, -20), poly([(-300, -300), (1400, -300), b, a])))
-    a, b = line(-8, 20)
-    art.paste(INK, (0, 0), ImageChops.multiply(letter(-8, 20), poly([a, b, (1400, 1400), (-300, 1400)])))
+    a, b = line(20, -18)
+    art.paste(INK, (0, 0), ImageChops.multiply(letter(20, -18), poly([(-300, -300), (1400, -300), b, a])))
+    a, b = line(-8, 18)
+    art.paste(INK, (0, 0), ImageChops.multiply(letter(-8, 18), poly([a, b, (1400, 1400), (-300, 1400)])))
     art.paste(PALE, (0, 0), poly([(-20, 722), (1060, 424), (1060, 472), (-20, 748)]))
     art.paste(RED, (0, 0), poly([(-20, 734), (1060, 448), (1060, 476), (-20, 752)]))
     mask = Image.new("L", (BIG, BIG), 0)

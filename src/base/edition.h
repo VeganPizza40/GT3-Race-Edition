@@ -10,11 +10,11 @@
 
 namespace gt3r::edition {
 
-inline constexpr const char* kName = "Race Edition"; // (no name or logo of Sony's: the user, 2026-12-27)
+inline constexpr const char* kName = "GT3: Race Edition"; // (no logo of Sony's: the user, 2026-12-27)
 inline constexpr const char* kDataFolder = "GT3RaceEdition";        // SDL_GetPrefPath's org and app: as it was, for the saves in it
 inline constexpr const char* kBundleId = "io.github.veganpizza40.gt3raceedition";
 inline constexpr bool kUpdateCheck = false;
-inline constexpr const char* kTitleBar = "RACE EDITION"; // the old home menu's title bar (Developer options)
+inline constexpr const char* kTitleBar = "GT3: RACE EDITION"; // the old home menu's title bar (Developer options)
 // The home menu is our own (app/screen_sport_home.cpp: tabs Race, Championship, Time Trial, Track Day, Settings,
 // Extras over a scene), not GT3 Revisited's grid of screens.
 inline constexpr bool kSportHome = true;

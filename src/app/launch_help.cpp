@@ -147,7 +147,7 @@ void print_launch_help() {
         freopen_s(&f, "CONOUT$", "w", stdout);
     }
 #endif
-    std::printf("Race Edition %s\n\n", GT3R_VERSION);
+    std::printf("GT3: Race Edition %s\n\n", GT3R_VERSION);
     std::fputs(kOptions, stdout);
     std::printf("\nScreens (--screen <id>; * needs no disc):\n On the home menu\n");
     print_screens(true);

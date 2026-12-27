@@ -146,7 +146,7 @@ TEST(custom_cameras_files) {
     a.fov = 60, a.mirror = true, a.mirror_size = 1.5f;
     const CustomCamera b = camera(7, "Blimp");
     const std::string text = export_custom_cameras({a, b});
-    CHECK(text.rfind("# Race Edition cameras", 0) == 0 && text.find("[gt3r_cameras]") != std::string::npos);
+    CHECK(text.rfind("# GT3: Race Edition cameras", 0) == 0 && text.find("[gt3r_cameras]") != std::string::npos);
     const std::vector<CustomCamera> in = import_custom_cameras(text);
     CHECK(in.size() == 2 && same(in[0], a) && same(in[1], b));
 

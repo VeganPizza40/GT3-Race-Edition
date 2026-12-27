@@ -1,4 +1,4 @@
-// Race Edition's home menu (Phase 6; built from the mockup approved 2026-12-09).
+// GT3: Race Edition's home menu (Phase 6; built from the mockup approved 2026-12-09).
 //
 // A top bar with the game's own logo (app/race_logo.h) and tabs as GT3-style round icon buttons: Race, Championship, Time Trial, Track
 // Day | Settings, Extras; three tiles at the bottom (continue the championship, the last race, time
@@ -132,8 +132,8 @@ std::unique_ptr<Screen> registered(const char* id) {
 // GT3's "getacar" (played once, then silence until Start), from the mockup approved 2026-12-27. The music's moments,
 // measured on the US disc's str13a.ads: a stab at 0 s, a swell 0.5-2 s, nine drum hits speeding up 1.95-3.5 s, a snare
 // roll 3.6-4.55 s, the crash at 4.55 s, the beat from 9.25 s (80 bpm).
-// R, A, C and E slam in on the first four hits, five start lights come on with the other five and hold through the
-// roll while a light sweeps the letters; on the crash the lights go out, the menu's red blade cuts the name, EDITION is
+// G, T and 3 slam in on the first three hits, the start lights drop in on the fourth, come on with the other five and hold through the
+// roll while a light sweeps the letters; on the crash the lights go out, the menu's red blade cuts the name, RACE EDITION is
 // stamped under it, with a white flash, a ring, a shake and the menu's slash wipe. PRESS START (the menu's jagged button)
 // shows once the scenes are ready and the mark has landed; its letters pulse with the beat from 9.25 s.
 namespace intro {
@@ -141,7 +141,7 @@ constexpr float kSwell0 = 0.5f, kSwell1 = 2.0f, kRoll0 = 3.6f, kCrash = 4.55f, k
 constexpr float kHits[] = {1.95f, 2.15f, 2.40f, 2.60f, 2.83f, 3.05f, 3.27f, 3.42f, 3.50f};
 constexpr float kKicks[] = {4.70f, 5.45f, 6.20f, 6.95f, 7.30f, 7.80f, 8.15f};
 constexpr int kHitCount = int(sizeof(kHits) / sizeof(kHits[0]));
-constexpr int kLetters = 4, kLights = kHitCount - kLetters;
+constexpr int kLetters = int(race_logo::kLetters), kLights = 5, kLight0 = kHitCount - kLights; // (kLight0 - 1: they drop in)
 float clamp01(float x) { return std::clamp(x, 0.0f, 1.0f); }
 float ease_out(float x) { return 1 - std::pow(1 - clamp01(x), 3.0f); }
 float decay(float t, float at, float len) { const float d = t - at; return d < 0 || d > len ? 0.0f : 1 - d / len; }
@@ -629,8 +629,9 @@ private:
         };
         const float cut = landed ? ease_out(rr / 0.09f) : 0;
 
-        // The start lights, over the letters: they fade in as the last letter lands and go once they are out.
-        const float lamps = t >= kHits[kLetters - 1] ? clamp01((t - kHits[kLetters - 1]) / 0.12f) * (landed ? 1 - clamp01((rr - 0.35f) / 0.4f) : 1) : 0;
+        // The start lights, over the letters: they drop in on a hit of their own and go once they are out.
+        const float drop = t - kHits[kLight0 - 1];
+        const float lamps = drop >= 0 ? clamp01(0.3f + drop / 0.12f) * (landed ? 1 - clamp01((rr - 0.35f) / 0.4f) : 1) : 0;
         if (lamps > 0) {
             auto a = [&](Color c) { return with_alpha(c, lamps); };
             auto round = [&](float cx, float cy, float rad, Color c) {
@@ -648,10 +649,11 @@ private:
                     }
                 poly(r, p, c);
             };
-            quad(r, sv.x(700), sv.y(172), sv.s(520), sv.s(6), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}));
+            const float up = -150 * (1 - ease_out(drop / 0.12f));
+            quad(r, sv.x(700), sv.y(172 + up), sv.s(520), sv.s(6), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}), a({58, 50, 52}));
             for (int i = 0; i < kLights; ++i) {
-                const float cx = 760 + 100 * float(i), cy = 216, at = kHits[kLetters + i], hot = landed ? 0 : decay(t, at, 0.16f);
-                const bool on = !landed && n > kLetters + i;
+                const float cx = 760 + 100 * float(i), cy = 216 + up, at = kHits[kLight0 + i], hot = landed ? 0 : decay(t, at, 0.16f);
+                const bool on = !landed && n > kLight0 + i;
                 box(cx, cy, 76, 84, 10, a({58, 50, 52})), box(cx, cy, 72, 80, 8, a({23, 18, 20}));
                 if (on) glow(r, sv.x(cx), sv.y(cy), sv.s(70 + 20 * hot), sv.s(70 + 20 * hot), a(Color{255, 58, 18, u8(170 + 60 * hot)}), a(Color{255, 58, 18, 70}));
                 round(cx, cy, 28, a({0, 0, 0}));
@@ -693,16 +695,16 @@ private:
                 for (SDL_FPoint& p : *q) p = P2(p);
             poly(r, b.pale, Color{255, 225, 210});
             poly(r, b.red, kRed);
-            if (const float k = clamp01((rr - 0.08f) / 0.18f); k > 0) { // EDITION, stamped
-                const float s = 1.7f - 0.7f * ease_out(k), ex[] = {-206, -139, -68, -26, 40, 82, 155};
+            if (const float k = clamp01((rr - 0.08f) / 0.18f); k > 0) { // RACE EDITION, stamped
+                const float s = 1.7f - 0.7f * ease_out(k);
                 Style st;
                 st.shadow = false;
-                st.em = sv.s(86 * s * S * punch);
+                st.em = sv.s(race_logo::kUnderEm * s * S * punch);
                 for (int pass = 0; pass < 2; ++pass)
-                    for (int i = 0; i < 7; ++i) {
+                    for (size_t i = 0; i < race_logo::kUnder.size(); ++i) {
                         st.color = with_alpha(pass ? kRedHi : Color{0, 0, 0}, k);
                         const float o = pass ? 0.0f : 5 * s;
-                        label(ui, X(logo_.width / 2 + 2 + ex[i] * s + o), Y(302 + 30 * s + o), std::string_view("EDITION").substr(size_t(i), 1), st);
+                        label(ui, X(logo_.width / 2 + 2 + logo_.under_x[i] * s + o), Y(302 + 30 * s + o), race_logo::kUnder.substr(i, 1), st);
                     }
             }
         }

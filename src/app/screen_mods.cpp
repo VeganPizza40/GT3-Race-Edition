@@ -309,9 +309,9 @@ public:
         std::string status = message_;
         if (status.empty()) {
 #if defined(SDL_PLATFORM_ANDROID)
-            status = "Mods folder: in the Files app, under Race Edition > mods (Open folder takes you there).";
+            status = "Mods folder: in the Files app, under GT3: Race Edition > mods (Open folder takes you there).";
 #elif defined(SDL_PLATFORM_IOS)
-            status = "Mods folder: in the Files app, On My iPhone > Race Edition > mods (Open folder takes you there).";
+            status = "Mods folder: in the Files app, On My iPhone > GT3: Race Edition > mods (Open folder takes you there).";
 #else
             if (can_open_folder()) status = "Mods folder: " + Ui::elide(app.mods_dir(), S.w - 16 - Ui::text_width("Mods folder: "));
 #endif
@@ -434,9 +434,9 @@ private:
         SDL_CreateDirectory(app.mods_dir().c_str());
         if (platform::open_user_folder(app.mods_dir(), app.data_dir())) return;
 #if defined(SDL_PLATFORM_ANDROID)
-        say("No app could open the folder. Open the Files app: Race Edition is listed with the other places there.", true);
+        say("No app could open the folder. Open the Files app: GT3: Race Edition is listed with the other places there.", true);
 #elif defined(SDL_PLATFORM_IOS)
-        say("Could not open the Files app. The folder is there under On My iPhone > Race Edition > mods.", true);
+        say("Could not open the Files app. The folder is there under On My iPhone > GT3: Race Edition > mods.", true);
 #else
         say("Could not open " + app.mods_dir(), true);
 #endif

@@ -191,7 +191,7 @@ Bytes Replay::serialize() const {
 }
 
 Replay Replay::parse(ByteSpan data) {
-    if (data.size() < 8 || std::memcmp(data.data(), kMagic, 8) != 0) throw FormatError("not a Race Edition replay");
+    if (data.size() < 8 || std::memcmp(data.data(), kMagic, 8) != 0) throw FormatError("not a GT3: Race Edition replay");
     Reader r(data.subspan(8));
     Replay rp;
     u32 version = r.get<u32>();

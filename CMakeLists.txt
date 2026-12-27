@@ -157,7 +157,7 @@ else()
     set_target_properties(gt3r PROPERTIES
       MACOSX_BUNDLE TRUE
       MACOSX_BUNDLE_GUI_IDENTIFIER ${_ios_bundle_id}
-      MACOSX_BUNDLE_BUNDLE_NAME "Race Edition"
+      MACOSX_BUNDLE_BUNDLE_NAME "GT3: Race Edition"
       MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
       XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${_ios_bundle_id}
       XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2") # iPhone, iPad
@@ -165,7 +165,7 @@ else()
     set_target_properties(gt3r PROPERTIES
       MACOSX_BUNDLE TRUE
       MACOSX_BUNDLE_GUI_IDENTIFIER io.github.veganpizza40.gt3raceedition
-      MACOSX_BUNDLE_BUNDLE_NAME "Race Edition"
+      MACOSX_BUNDLE_BUNDLE_NAME "GT3: Race Edition"
       MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
   elseif(WIN32)
     set_target_properties(gt3r PROPERTIES WIN32_EXECUTABLE TRUE)

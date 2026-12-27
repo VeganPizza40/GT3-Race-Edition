@@ -432,7 +432,7 @@ std::optional<CarExport> export_car(const CarDatabase& db, const CarDatabase::Re
     std::string name = ini_safe(utf8(car->latin_name, jis));
     if (name.empty()) name = label; // (a car without a name on its disc)
     std::string ini;
-    ini += "; " + name + ", exported from " + source + " with Race Edition.\n";
+    ini += "; " + name + ", exported from " + source + " with GT3: Race Edition.\n";
     ini += "; It holds that disc's data for this car (records, models, sounds): for your own use.\n";
     for (const std::string& n : out.notes) ini += "; Note: " + n + ".\n";
     ini += "\n[car]\n";
@@ -461,7 +461,7 @@ std::optional<CarExport> export_car(const CarDatabase& db, const CarDatabase::Re
 
     const std::string mod_ini = mod_dir + "/mod.ini";
     if (!host_path_exists(mod_ini)) {
-        std::string m = "[mod]\nname = Cars from " + ini_safe(source) + "\nversion = 1\nauthor = exported with Race Edition\n";
+        std::string m = "[mod]\nname = Cars from " + ini_safe(source) + "\nversion = 1\nauthor = exported with GT3: Race Edition\n";
         m += "; every disc but the one they came from\ndiscs = !" + std::string(disc_key) + "\n";
         m += "description = Cars exported from " + ini_safe(source) + ". They hold that disc's data: for your own use.\n";
         if (!write_text(mod_ini, m)) return fail("cannot write " + mod_ini);

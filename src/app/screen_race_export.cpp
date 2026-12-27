@@ -347,7 +347,7 @@ void RaceScreen::finish_video_export(App& app, bool cancelled) {
         for (u32 i = 0; i < e.writer.files(); ++i) files += (i ? "|" : "") + PngStreamWriter::segment_name(i);
         char text[1024];
         std::snprintf(text, sizeof text,
-                      "Race Edition video export\n"
+                      "GT3: Race Edition video export\n"
                       "%u frames at %.3f fps (%d replay tick%s each), %d x %d, %d renders each, %d degree shutter.\n"
                       "frames-NNN.pngs: PNG pictures one after another, %u in each file.\n\n"
                       "A video with ffmpeg:\n"

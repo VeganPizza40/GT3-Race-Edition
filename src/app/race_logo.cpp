@@ -26,7 +26,7 @@ namespace race_logo {
 namespace {
 
 constexpr float kScale = 3; // pixels per unit: more than a 4K screen shows
-constexpr float kEm = 300, kEditionEm = 86;
+constexpr float kEm = 300, kUnderGap = 5;
 constexpr float kCutLeft = 196, kCutRight = 138; // the blade's height at either end
 float left_end() { return -46; }
 float right_end(float width) { return width + 58; }
@@ -116,33 +116,40 @@ void make(Logo& logo) {
         LOG_WARN("Logo: the font could not be read");
         return;
     }
-    const char* const word = "RACE";
     const float em = stbtt_ScaleForMappingEmToPixels(&font, kEm);
     logo.width = 0;
-    for (size_t i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < kLetters; ++i) {
         int adv = 0, lsb = 0;
-        stbtt_GetCodepointHMetrics(&font, word[i], &adv, &lsb);
+        stbtt_GetCodepointHMetrics(&font, kWord[i], &adv, &lsb);
         logo.letter_x[i] = logo.width;
         logo.width += float(adv) * em - 2;
     }
+    const float under = stbtt_ScaleForMappingEmToPixels(&font, kUnderEm);
+    float ux = 0;
+    for (size_t i = 0; i < kUnder.size(); ++i) {
+        int adv = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(&font, kUnder[i], &adv, &lsb);
+        logo.under_x[i] = ux;
+        ux += float(adv) * under + kUnderGap;
+    }
+    for (float& x : logo.under_x) x -= (ux - kUnderGap) / 2;
     const float W = logo.width, x0 = left_end(), x1 = right_end(W);
-    Plane race(kLeft, 0, W + 130, 290);
-    for (size_t i = 0; i < 4; ++i) {
-        const float next = i < 3 ? logo.letter_x[i + 1] : W;
+    Plane word(kLeft, 0, W + 130, 290);
+    for (size_t i = 0; i < kLetters; ++i) {
+        const float next = i + 1 < kLetters ? logo.letter_x[i + 1] : W;
         Plane one(logo.letter_x[i] - 30, 0, next - logo.letter_x[i] + 80, 290);
-        add_letter(one, font, kEm, word[i], logo.letter_x[i], kBaseline);
-        add_letter(race, font, kEm, word[i], logo.letter_x[i], kBaseline);
+        add_letter(one, font, kEm, kWord[i], logo.letter_x[i], kBaseline);
+        add_letter(word, font, kEm, kWord[i], logo.letter_x[i], kBaseline);
         to_part(one, logo.letters[i]);
     }
     const SDL_FPoint a{x0 - 300, kCutLeft + 54}, b{x1 + 300, kCutRight - 36};
-    Plane up = race, low = race;
+    Plane up = word, low = word;
     cut(up, a, b, true), cut(low, a, b, false);
     to_part(up, logo.upper), to_part(low, logo.lower);
 
     // All of it, for the menu's corner.
-    Plane base(kLeft, 0, W + 130, kHeight), edition = base, shape = base;
-    const float ex[] = {-206, -139, -68, -26, 40, 82, 155};
-    for (size_t i = 0; i < 7; ++i) add_letter(edition, font, kEditionEm, "EDITION"[i], W / 2 + 2 + ex[i], 332);
+    Plane base(kLeft, 0, W + 130, kHeight), below = base, shape = base;
+    for (size_t i = 0; i < kUnder.size(); ++i) add_letter(below, font, kUnderEm, kUnder[i], W / 2 + 2 + logo.under_x[i], kUnderBaseline);
     std::vector<u8> px(base.a.size() * 4, 0);
     const Color black{0, 0, 0};
     lay(px, base, up, black, kShift + 8, -kGap + 8), lay(px, base, up, sport::kCream, kShift, -kGap);
@@ -150,7 +157,7 @@ void make(Logo& logo) {
     const Blade bl = blade(W, 1);
     add_polygon(shape, bl.pale), lay(px, base, shape, Color{255, 225, 210}, 0, 0);
     add_polygon(shape, bl.red), lay(px, base, shape, sport::kRed, 0, 0);
-    lay(px, base, edition, black, 5, 5), lay(px, base, edition, sport::kRedHi, 0, 0);
+    lay(px, base, below, black, 5, 5), lay(px, base, below, sport::kRedHi, 0, 0);
     logo.whole.x = kLeft, logo.whole.y = 0, logo.whole.w = float(base.w) / kScale, logo.whole.h = float(base.h) / kScale;
     logo.whole.tex.rgba = std::move(px), logo.whole.tex.w = base.w, logo.whole.tex.h = base.h;
     logo.ok = true;

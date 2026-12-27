@@ -50,7 +50,7 @@ bool g_native = false;       // the open dialog is the system's, over the window
 std::string g_export_dir;
 
 const SDL_DialogFileFilter kOpenFilters[] = {
-    {"Saves (Race Edition, PS2)", "sav;psu;ps2;mcd;raw"},
+    {"Saves (GT3: Race Edition, PS2)", "sav;psu;ps2;mcd;raw"},
     {"All files", "*"},
 };
 const SDL_DialogFileFilter kPictureFilters[] = {

@@ -222,6 +222,9 @@ std::vector<RaceScreen::SetKey> RaceScreen::settings_keys() const {
     if (race_free_tires_ && !player_tire_sets_.empty()) {
         if (launch_.request.qualifying) k.push_back(SetKey::Qual);
         k.insert(k.end(), {SetKey::Strategy, SetKey::Start, SetKey::Stop0, SetKey::Stop1, SetKey::Stop2});
+    } else if (custom_race()) { // (tyres that are not chosen: shown, greyed)
+        if (launch_.request.qualifying) k.push_back(SetKey::Qual);
+        k.push_back(SetKey::Start);
     }
     return k;
 }
@@ -290,7 +293,7 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
         if (!settings || i >= int(keys.size())) return nullptr;
         if (i == 0) return "CAR";
         if (keys[size_t(i)] == SetKey::Qual) return "QUALIFYING";
-        if (keys[size_t(i)] == SetKey::Strategy) return "RACE";
+        if (keys[size_t(i)] == SetKey::Strategy || (keys[size_t(i)] == SetKey::Start && !race_free_tires_)) return "RACE";
         return nullptr;
     };
     const float X0 = 44, W0 = 760, kRow = 56, kSec = 38, kHelp = 50, top0 = 170;
@@ -328,7 +331,11 @@ void RaceScreen::draw_sport_panel(App&, Ui& ui) {
     // The help line: what the row does.
     std::string help;
     const std::string& lab = rows[size_t(panel_sel_)].label;
-    if (rows[size_t(panel_sel_)].greyed && settings) help = "Turn Recommended strategy off to set your own tyres";
+    if (rows[size_t(panel_sel_)].greyed && settings && !race_free_tires_)
+        help = dirt_course() ? "Every car runs its dirt tyres here"
+               : launch_.request.tire_wear == 1 ? "Controlled tyres are on: every car runs the same set"
+                                                : "Tyre wear is off: every car runs its standard set";
+    else if (rows[size_t(panel_sel_)].greyed && settings) help = "Turn Recommended strategy off to set your own tyres";
     else if (lab == "Transmission") help = "The gearbox for this race";
     else if (lab == "Stability (ASM)") help = "ON: your car's own stability control. OFF: none";
     else if (lab == "Traction (TCS)") help = "ON: your car's own traction control. OFF: none, the wheels can spin";

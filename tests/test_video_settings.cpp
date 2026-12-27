@@ -71,4 +71,6 @@ TEST(video_settings_display_described) {
           "window 2560x1440 pixels (full screen), 120 Hz, 3D at 100% of it (dynamic)");
     CHECK(render::describe_display(1280, 720, false, 59.94, 0.75f, false) == "window 1280x720 pixels, 60 Hz, 3D at 75% of it");
     CHECK(render::describe_display(800, 600, false, 0, 0, false) == "window 800x600 pixels, refresh rate unknown, 3D none");
+    CHECK(render::describe_video_settings(IniDocument::parse("[video]\nrender_scale = 1440p\n"), false).find("render_scale 1440p,") !=
+          std::string::npos);
 }

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <sstream>
 
 namespace gt3r {
@@ -21,6 +22,7 @@ namespace {
 constexpr double kStep = 1.0 / 60.0; // the recording's steps (the game's 60 Hz), and the playback's frames
 constexpr int kWarmSteps = 30;       // steps before the recording starts
 constexpr double kMaxLoop = 3.0;    // the longest loop tried (s): longer ones hold too many frames
+constexpr size_t kKeepShapes = 3;    // recordings kept a scene, one for each window shape (the ones used last)
 constexpr int kMaxWidth = 2600;      // wider pictures are halved (a 200% render scale: no sharper behind the menu)
 constexpr int kTolerance = 12;       // a channel's change that counts (below it: noise)
 constexpr int kPad = 2;              // pixels around the changed rectangle (no seam where it is scaled)
@@ -69,19 +71,41 @@ std::string HomeScene::dir(App& app) const {
     return app.save_folder() + "/menu_scenes";
 }
 
+// "r246_razo-159": a recording for each window shape (hundredths of its width over its height), so going from one screen
+// to another and back plays what was recorded.
+std::string HomeScene::stem(App& app, float aspect) const {
+    return dir(app) + "/" + name_ + "-" + std::to_string(int(std::lround(aspect * 100)));
+}
+
+// A recording from before there was one a shape ("<name>.txt"): it takes its shape's name.
+void HomeScene::adopt_old(App& app) const {
+    const std::string old = dir(app) + "/" + name_;
+    const std::optional<Bytes> meta = read_host_file(old + ".txt");
+    if (!meta) return;
+    std::istringstream in(std::string(meta->begin(), meta->end()));
+    std::string keys;
+    std::getline(in, keys);
+    int w = 0, h = 0;
+    std::error_code ec;
+    if (in >> w >> h && w > 0 && h > 0) {
+        const std::string to = stem(app, float(w) / float(h));
+        for (const char* part : {"-base.png", "-loop.png", ".txt"}) std::filesystem::rename(old + part, to + part, ec);
+    }
+}
+
 void HomeScene::start_host(App& app) {
     if (!host_) {
         LOG_INFO("Home scene %s: loading the scene", name_.c_str());
         host_ = make_hosted_scene(keys_);
     }
-    (void)app;
+    app.scene_render_scale(true), held_scale_ = true; // (the same picture size throughout)
     warm_ = kWarmSteps;
     first_.clear(), crops_.clear();
 }
 
 void HomeScene::stop_host(App& app) {
     host_.reset();
-    if (held_scale_) app.hold_render_scale(false), held_scale_ = false;
+    if (held_scale_) app.scene_render_scale(false), held_scale_ = false;
 }
 
 void HomeScene::release(App& app) {
@@ -95,7 +119,6 @@ void HomeScene::update(App& app, double dt, Mode mode, float aspect) {
     mode_ = mode, aspect_ = aspect;
     if (mode == Mode::Live) {
         if (state_ != State::Live) {
-            if (held_scale_) app.hold_render_scale(false), held_scale_ = false;
             start_host(app);
             state_ = State::Live;
         }
@@ -140,7 +163,6 @@ void HomeScene::update(App& app, double dt, Mode mode, float aspect) {
     case State::Starting:
         host_->update(app, kStep);
         if (host_->ready() && --warm_ <= 0) {
-            app.hold_render_scale(true), held_scale_ = true; // (the same picture size throughout)
             candidates_.clear();
             for (double c : host_->loop_candidates()) // (within 0.05 s of one already tried: the same seam, near enough)
                 if (c <= kMaxLoop && (candidates_.empty() || c - candidates_.back() > 0.05)) candidates_.push_back(c);
@@ -265,7 +287,6 @@ void HomeScene::done_recording(App& app) {
     LOG_INFO("Home scene %s: recorded, %dx%d, %d frames of %.4f s over %dx%d at (%d, %d), cells 1/%d", name_.c_str(), loop_.w,
              loop_.h, loop_.frames, loop_.step, loop_.bw, loop_.bh, loop_.bx, loop_.by, loop_.shrink);
     save(app);
-    if (held_scale_) app.hold_render_scale(false), held_scale_ = false;
     if (mode_ == Mode::Recorded) {
         stop_host(app);
         state_ = State::Playing, clock_ = 0;
@@ -389,7 +410,7 @@ void HomeScene::direct_frame(App& app, std::vector<u32>& px, int w, int h) {
 void HomeScene::save(App& app) {
     const std::string d = dir(app);
     host_make_dir(d);
-    const std::string stem = d + "/" + name_;
+    const std::string stem = this->stem(app, float(loop_.w) / float(loop_.h));
     std::ostringstream meta;
     meta << keys_ << "\n" << loop_.w << " " << loop_.h << " " << loop_.bx << " " << loop_.by << " " << loop_.bw << " "
          << loop_.bh << " " << loop_.frames << " " << loop_.step << " " << loop_.shrink << " 2\n";
@@ -400,11 +421,25 @@ void HomeScene::save(App& app) {
         if (l.bw > 0) ok = ok && write_host_file(stem + "-loop.png", encode_png(u32(l.cw()), u32(l.ch() * l.frames), l.strip));
         ok = ok && write_host_file(stem + ".txt", ByteSpan(reinterpret_cast<const u8*>(m.data()), m.size()));
         if (!ok) LOG_WARN("Home scene %s: could not save it in %s", name.c_str(), d.c_str());
+        // The shapes used last kept, older ones removed (a window dragged through many sizes).
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        std::vector<std::pair<fs::file_time_type, std::string>> old;
+        for (const fs::directory_entry& e : fs::directory_iterator(d, ec)) {
+            const std::string f = e.path().stem().string(), own = name + "-";
+            if (e.path().extension() == ".txt" && f.rfind(own, 0) == 0 &&
+                f.find_first_not_of("0123456789", own.size()) == std::string::npos)
+                old.emplace_back(fs::last_write_time(e.path(), ec), d + "/" + f);
+        }
+        std::sort(old.rbegin(), old.rend());
+        for (size_t i = kKeepShapes; i < old.size(); ++i)
+            for (const char* part : {".txt", "-base.png", "-loop.png"}) fs::remove(old[i].second + part, ec);
     });
 }
 
 bool HomeScene::load(App& app, float aspect) {
-    const std::string stem = dir(app) + "/" + name_;
+    adopt_old(app);
+    const std::string stem = this->stem(app, aspect);
     const std::optional<Bytes> meta = read_host_file(stem + ".txt");
     if (!meta) return false;
     std::istringstream in(std::string(meta->begin(), meta->end()));
@@ -418,6 +453,8 @@ bool HomeScene::load(App& app, float aspect) {
     if (std::abs(float(l.w) / float(l.h) - aspect) >= 0.01f) return false; // another window shape
     if (l.w > kMaxWidth) return false; // (recorded before they were halved: again, smaller)
     if (saving_.valid()) saving_.wait();
+    std::error_code ec;
+    std::filesystem::last_write_time(stem + ".txt", std::filesystem::file_time_type::clock::now(), ec); // (used last: kept)
     loading_ = std::async(std::launch::async, [stem, name = name_, l = std::move(l)]() mutable -> std::optional<Loop> {
     try {
         const std::optional<Bytes> base = read_host_file(stem + "-base.png");

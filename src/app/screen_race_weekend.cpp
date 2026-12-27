@@ -10,7 +10,7 @@
 namespace gt3r::race_screen {
 
 void RaceScreen::weekend_session_start() {
-    if (practice_minutes_ <= 0 && qualifying_minutes_ <= 0) {
+    if (practice_minutes_ <= 0 && qualifying_minutes_ <= 0 && !launch_.request.qualifying) {
         session_ = Session::None;
         session_limit_s_ = -1;
         return;
@@ -53,7 +53,7 @@ void RaceScreen::weekend_session_step() {
 bool RaceScreen::weekend_session_end() {
     const bool practice = session_ == Session::Practice;
     if (practice) practice_done_ = true;
-    else if (session_ == Session::Qualifying) qualifying_done_ = true;
+    else if (session_ == Session::Qualifying) qualifying_done_ = practice_minutes_ > 0; // (without practice it can be run again)
     session_limit_s_ = -1;
     return practice;
 }

@@ -5,7 +5,7 @@
 // Live: the race screen hosted behind the menu, drawn every frame. Recorded (the default): the same scene stepped
 // through exactly one cycle of the course's animations (race::ClutAnimations::periods), a frame each 1/60 s or so,
 // so the frame after the last is the first again, and read back a frame a step; saved in the save folder
-// (menu_scenes/<name>: the first frame whole, and a strip of the rectangle any frame changes, one cell a frame).
+// (menu_scenes/<name>-<shape>: the first frame whole, and a strip of the rectangle any frame changes, one cell a frame).
 // From then on the menu plays the strip over the still and the 3D scene is not loaded at all. Recorded again when
 // the window's shape or the scene's keys change.
 
@@ -61,6 +61,8 @@ private:
         int ch() const { return (bh + shrink - 1) / shrink; }
     };
     std::string dir(App& app) const;
+    std::string stem(App& app, float aspect) const;
+    void adopt_old(App& app) const;
     // The saved recording read and decoded on another thread (its files are large: the menu keeps moving):
     // false when nothing is saved for these keys and this window shape; loading_ gives it (or nothing).
     bool load(App& app, float aspect);

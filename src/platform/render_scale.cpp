@@ -9,7 +9,23 @@
 
 namespace gt3r::platform {
 
+int parse_render_lines(std::string_view value) {
+    while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+    while (!value.empty() && value.back() == ' ') value.remove_suffix(1);
+    if (value.size() < 2 || (value.back() != 'p' && value.back() != 'P')) return 0;
+    int n = 0;
+    const auto [end, err] = std::from_chars(value.data(), value.data() + value.size() - 1, n);
+    if (err != std::errc() || end != value.data() + value.size() - 1 || n <= 0) return 0;
+    return std::clamp(n, kMinRenderLines, kMaxRenderLines);
+}
+
+float render_scale_for_lines(int lines, float screen_lines) {
+    if (lines <= 0 || !(screen_lines > 0)) return 1.0f;
+    return std::clamp(float(lines) / screen_lines, kMinRenderScale, kMaxRenderScale);
+}
+
 std::optional<float> parse_render_scale(std::string_view value) {
+    if (parse_render_lines(value) > 0) return std::nullopt; // (render_scale_for_lines)
     while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
     while (!value.empty() && value.back() == ' ') value.remove_suffix(1);
     if (value.empty() || value == "auto") return std::nullopt;

@@ -86,7 +86,10 @@ bool Player::play(AudioEngine& audio, Vfs& vfs, int id, int index, bool loop, fl
         ++generation_;
         return false;
     }
-    if (!audio.play_music(vfs, path, loop, volume, resume)) return false;
+    audio.next_is_race_song(id == kRace);
+    const bool ok = audio.play_music(vfs, path, loop, volume, resume);
+    audio.next_is_race_song(false);
+    if (!ok) return false;
     ++generation_;
     track_ = (index >= 0 && (index & kIntro)) ? nullptr : &g[size_t(i)];
     id_ = id;
@@ -97,7 +100,10 @@ bool Player::play(AudioEngine& audio, Vfs& vfs, int id, int index, bool loop, fl
 
 bool Player::play_file(AudioEngine& audio, const std::string& path, int id, bool loop, float volume, bool resume,
                        float trim) {
-    if (!audio.play_music_file(path, loop, volume, resume, trim)) {
+    audio.next_is_race_song(id == kRace);
+    const bool ok = audio.play_music_file(path, loop, volume, resume, trim);
+    audio.next_is_race_song(false);
+    if (!ok) {
         stop(audio);
         return false;
     }

@@ -525,7 +525,7 @@ public:
             sel_[tab_] = to;
             follow_ = true;
         }
-        if (const int d = m.horizontal()) volume(app, app.audio().music_volume() + 0.05f * float(d));
+        if (const int d = m.horizontal()) volume(app, volume(app) + 0.05f * float(d));
         if (m.pressed(PadButton::Cross) && n) play(app, tab_, sel_[tab_]);
         if (m.pressed(PadButton::Circle)) stop(app);
         if (m.pressed(PadButton::L2)) skip(app, -1);
@@ -613,7 +613,9 @@ private:
     void play(App& app, int tab, int i) {
         const Track& t = tracks_[tab][size_t(i)];
         touched_ = true;
+        app.audio().next_is_race_song(tab == 0 && t.sequence < 0);
         const bool ok = t.sequence >= 0 ? app.audio().play_sequence(*app.vfs(), t.sequence) : app.audio().play_music(*app.vfs(), "bgm/" + t.file, false);
+        app.audio().next_is_race_song(false);
         playing_ = ok ? i : -1, playing_tab_ = tab;
     }
     void stop(App& app) {
@@ -628,7 +630,13 @@ private:
         play(app, tab, to);
         if (playing_ >= 0 && tab == tab_ && sel_[tab] == from) sel_[tab] = to, follow_ = true; // (the cursor stays with the song it was on)
     }
-    void volume(App& app, float x) { app.audio().set_music_volume(std::clamp(x, 0.0f, 1.0f)); }
+    // The slider: the volume of what plays (else of the list shown), Settings' Race music or Other music.
+    bool race_volume() const { return (playing_ >= 0 ? playing_tab_ : tab_) == 0; }
+    float volume(App& app) const { return race_volume() ? app.audio().race_music_volume() : app.audio().music_volume(); }
+    void volume(App& app, float x) {
+        if (race_volume()) app.audio().set_race_music_volume(x);
+        else app.audio().set_music_volume(x);
+    }
     void leave(App& app) {
         if (touched_) app.audio().stop_music(); // (the menu's music again)
         app.save_config();
@@ -696,7 +704,7 @@ private:
         add_button(ui, {x, d.y + 540, 180, 60}, "PREVIOUS", false, kPrev);
         add_button(ui, {x + 192, d.y + 540, w - 384, 60}, on ? "STOP" : "PLAY", true, kStop);
         add_button(ui, {x + w - 180, d.y + 540, 180, 60}, "NEXT", false, kNext);
-        const float vol = app.audio().music_volume(), vx = x + 106, vw = w - 196, vy = d.y + 659;
+        const float vol = volume(app), vx = x + 106, vw = w - 196, vy = d.y + 659;
         title(ui, v_, 24, x, vy + 8, "Volume", Color{255, 255, 255});
         ui.fill(v_.x(vx), v_.y(vy - 4), v_.s(vw), v_.s(8), Color{68, 60, 60});
         ui.fill(v_.x(vx), v_.y(vy - 4), v_.s(vw * vol), v_.s(8), kAmber);

@@ -136,6 +136,12 @@ public:
         return bgm::stream_gain(level, music_volume) * VoiceMixer::kOutputTrim;
     }
     float music_volume() const { return music_volume_; }
+    // The race songs' own volume (bgm::kRace streams, the player's own files among them); every other piece (menus, the
+    // race menu, the start, the finish, results) keeps the Music volume.
+    void set_race_music_volume(float v);
+    float race_music_volume() const { return race_music_volume_; }
+    // bgm::Player: the stream started next is a race song (or not).
+    void next_is_race_song(bool on) { next_race_song_ = on; }
 
     // Voice mixer for sound effects and engine notes (thread-safe).
     VoiceMixer& voices() { return voices_; }
@@ -189,7 +195,9 @@ private:
     std::unique_ptr<MusicStream> music_;
     std::shared_ptr<Bytes> music_data_; // backing store when not streamed from disc
     double music_length_ = 0.0;
-    float music_volume_ = 0.8f;
+    float music_volume_ = 0.8f, race_music_volume_ = 0.8f;
+    bool next_race_song_ = false, race_song_ = false; // the current stream is a race song
+    float stream_volume() const { return race_song_ ? race_music_volume_ : music_volume_; }
     float stream_level_ = 1.0f; // the current stream request's level
     float stream_trim_ = 1.0f;  // the current stream's own gain (a music file's loudness)
     bool music_finished_ = false;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 #include <cstdlib>
 #include <vector>
 
@@ -91,7 +92,7 @@ AudioEngine::AudioEngine(const std::string& device) : device_name_(device) {
         music_stream_ = sfx_stream_ = nullptr;
         return;
     }
-    SDL_SetAudioStreamGain(music_stream_, stream_output_gain(stream_level_, music_volume_) * stream_trim_);
+    SDL_SetAudioStreamGain(music_stream_, stream_output_gain(stream_level_, stream_volume()) * stream_trim_);
     // The voices play at unity gain: the volumes are the mixer's bus gains.
     // An early device open can be refused (seen on Android, where an open later in the app's
     // life succeeds): keep the streams unbound and let the switcher thread retry the open.
@@ -401,6 +402,7 @@ void AudioEngine::start_stream(std::unique_ptr<MusicStream> stream, std::shared_
                                bool resume, const std::string& what, float trim) {
     sequencer_.stop(voices_);
     replaced_sequence_ = -1;
+    race_song_ = std::exchange(next_race_song_, false);
     const u32 rate = stream->sample_rate(), channels = stream->channels();
     SDL_AudioSpec in{SDL_AUDIO_S16, int(channels), int(rate)};
     const double length = rate ? double(stream->total_frames()) / rate : 0.0;
@@ -421,7 +423,7 @@ void AudioEngine::start_stream(std::unique_ptr<MusicStream> stream, std::shared_
         stream_trim_ = trim;
     }
     SDL_UnlockAudioStream(music_stream_);
-    SDL_SetAudioStreamGain(music_stream_, stream_output_gain(volume, music_volume_) * trim);
+    SDL_SetAudioStreamGain(music_stream_, stream_output_gain(volume, stream_volume()) * trim);
     // A new piece plays at once: a pause (the race pause) ends with the piece it paused.
     // Without this, leaving a race from its pause menu left the device paused and the
     // next race's music silent until the next pause / resume. Only a piece chosen while the
@@ -535,7 +537,7 @@ void AudioEngine::set_stream_level(float level) {
         stream_level_ = level;
         trim = stream_trim_;
     }
-    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, music_volume_) * trim);
+    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, stream_volume()) * trim);
 }
 
 void AudioEngine::set_stream_trim(float trim) {
@@ -546,7 +548,7 @@ void AudioEngine::set_stream_trim(float trim) {
         stream_trim_ = trim;
         level = stream_level_;
     }
-    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, music_volume_) * trim);
+    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, stream_volume()) * trim);
 }
 
 double AudioEngine::music_length() const {
@@ -564,8 +566,13 @@ void AudioEngine::set_music_volume(float v) {
         level = stream_level_;
         trim = stream_trim_;
     }
-    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, music_volume_) * trim);
+    if (music_stream_) SDL_SetAudioStreamGain(music_stream_, stream_output_gain(level, stream_volume()) * trim);
     voices_.set_bus_gain(VoiceBus::Music, music_volume_);
+}
+
+void AudioEngine::set_race_music_volume(float v) {
+    race_music_volume_ = std::clamp(v, 0.0f, 1.0f);
+    set_music_volume(music_volume_); // (the stream's gain anew)
 }
 
 void AudioEngine::begin_capture() {
@@ -622,10 +629,10 @@ void AudioEngine::capture(s16* out, size_t frames, bool music) {
                 music_finished_ = true;
             }
             if (capture_conv_) SDL_GetAudioStreamData(capture_conv_, m.data(), want);
-            gain = stream_output_gain(stream_level_, music_volume_) * stream_trim_;
+            gain = stream_output_gain(stream_level_, stream_volume()) * stream_trim_;
         } else if (capture_conv_ && !capture_reset_) { // (the piece's last converted samples)
             SDL_GetAudioStreamData(capture_conv_, m.data(), int(frames * 4));
-            gain = stream_output_gain(stream_level_, music_volume_) * stream_trim_;
+            gain = stream_output_gain(stream_level_, stream_volume()) * stream_trim_;
         }
     }
     if (!music || gain <= 0) return;

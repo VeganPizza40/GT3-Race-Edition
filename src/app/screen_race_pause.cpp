@@ -35,7 +35,8 @@ std::vector<std::string> RaceScreen::pause_items() const {
         if (photo_allowed()) v.push_back("Photo mode");
         std::string end = "End " + s;
         end[4] = char(std::tolower(static_cast<unsigned char>(end[4])));
-        v.insert(v.end(), {"Gearbox", end, exit});
+        v.insert(v.end(), {"Gearbox", end});
+        if (session_ != Session::Qualifying) v.push_back(exit); // (qualifying ends into the race menu; its EXIT leaves)
         return v;
     }
     // A time trial (GT3's RETRY): "Try again", greyed after a record until the next run.

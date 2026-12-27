@@ -269,7 +269,7 @@ bool App::init(int argc, char** argv) {
     gpu_opts.pipeline_cache = cache + "vulkan_pipelines.cache";
     show_fps_ = to_lower(config_.get("video", "show_fps").value_or("off")) == "on";
     gamma_ = render::parse_gamma(config_.get("video", "gamma").value_or(""));
-    // [video] render_scale = auto | 0.5..4.0 (auto: native on desktop, capped on mobile)
+    // [video] render_scale = auto | 0.5..4.0 | <lines>p (auto: native on desktop, capped on mobile)
     std::optional<float> render_scale = platform::parse_render_scale(config_.get("video", "render_scale").value_or("auto"));
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -284,8 +284,10 @@ bool App::init(int argc, char** argv) {
     SDL_GetWindowSizeInPixels(window_, &win_pw, &win_ph);
     gpu_opts.render_scale = render_scale ? *render_scale
                                          : platform::auto_render_scale(win_pw, win_ph, platform::is_mobile());
+    const bool lines = !render_scale_arg_ && platform::parse_render_lines(config_.get("video", "render_scale").value_or("")) > 0;
+    if (lines) gpu_opts.render_scale = configured_render_scale();
     configured_scale_ = gpu_opts.render_scale;
-    scale_auto_ = !render_scale;
+    scale_auto_ = !render_scale && !lines;
 #if GT3R_XR
     // A headset when there is one ([vr] enabled = off or --no-vr: the window, as on a phone).
     gpu_opts.xr = to_lower(config_.get("vr", "enabled").value_or("on")) != "off";
@@ -341,6 +343,9 @@ bool App::init(int argc, char** argv) {
     follow_music_folder(false);
     audio_ = std::make_unique<AudioEngine>(config_.get("audio", "device").value_or(""));
     if (auto vol = config_.get("audio", "music_volume")) audio_->set_music_volume(std::strtof(vol->c_str(), nullptr));
+    // (the race songs' own volume; before there was one, both at the Music volume)
+    audio_->set_race_music_volume(audio_->music_volume());
+    if (auto vol = config_.get("audio", "race_music_volume")) audio_->set_race_music_volume(std::strtof(vol->c_str(), nullptr));
     if (auto vol = config_.get("audio", "sfx_volume")) audio_->set_sfx_volume(std::strtof(vol->c_str(), nullptr));
     if (auto v = config_.get("audio", "surround_cue")) audio_->voices().set_surround_cue(*v == "on");
     dialog_mutex_ = SDL_CreateMutex();
@@ -791,6 +796,7 @@ platform::Aspect App::aspect() const {
 
 void App::set_aspect(platform::Aspect a) {
     config_.set("video", "aspect", platform::aspect_value(a));
+    window_resized(); // (the picture's height may change with it)
     save_config();
 }
 
@@ -833,12 +839,53 @@ void App::set_dynamic_resolution(bool on) {
     reset_dynamic_scale();
 }
 
+float App::screen_lines() const {
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window_, &w, &h);
+    return aspect() == platform::Aspect::Wide ? std::min(float(h), float(w) * 9.0f / 16.0f) : float(h);
+}
+
+float App::configured_render_scale() const {
+    const std::string value = config_.get("video", "render_scale").value_or("auto");
+    if (const int lines = platform::parse_render_lines(value)) return platform::render_scale_for_lines(lines, screen_lines());
+    if (const std::optional<float> v = platform::parse_render_scale(value)) return *v;
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window_, &w, &h);
+    return platform::auto_render_scale(w, h, platform::is_mobile());
+}
+
+void App::window_resized() {
+    if (!gpu_ || render_scale_arg_ || platform::parse_render_lines(config_.get("video", "render_scale").value_or("")) == 0) {
+        if (scene_scale_) scene_render_scale(true);
+        return;
+    }
+    const float s = configured_render_scale();
+    if (std::abs(s - configured_scale_) < 1e-4f) return;
+    configured_scale_ = s;
+    if (scene_scale_) scene_render_scale(true);
+    else reset_dynamic_scale();
+}
+
+void App::scene_render_scale(bool on) {
+    const bool was = std::exchange(scene_scale_, on);
+    hold_scale_ = on;
+#if GT3R_XR
+    if (xr_) return;
+#endif
+    if (!gpu_) return;
+    if (!on) {
+        if (was) reset_dynamic_scale();
+        return;
+    }
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window_, &w, &h);
+    gpu_->set_render_scale(std::min(configured_scale_, platform::render_scale_for_lines(kSceneLines, float(h))));
+}
+
 void App::apply_render_scale() {
-    std::optional<float> v = platform::parse_render_scale(config_.get("video", "render_scale").value_or("auto"));
-    int pw = 0, ph = 0;
-    SDL_GetWindowSizeInPixels(window_, &pw, &ph);
-    configured_scale_ = v ? *v : platform::auto_render_scale(pw, ph, platform::is_mobile());
-    scale_auto_ = !v;
+    const std::string value = config_.get("video", "render_scale").value_or("auto");
+    configured_scale_ = configured_render_scale();
+    scale_auto_ = !platform::parse_render_scale(value) && platform::parse_render_lines(value) == 0;
     render_scale_arg_ = false; // the setting rules from now on
     config_.set("video", "dynamic_start", ""), race_scale_ = 0; // a fresh start
     save_config();
@@ -951,6 +998,8 @@ void App::save_config() {
     char vol[16];
     std::snprintf(vol, sizeof(vol), "%.2f", audio_ ? audio_->music_volume() : 0.8f);
     config_.set("audio", "music_volume", vol);
+    std::snprintf(vol, sizeof(vol), "%.2f", audio_ ? audio_->race_music_volume() : 0.8f);
+    config_.set("audio", "race_music_volume", vol);
     std::snprintf(vol, sizeof(vol), "%.2f", audio_ ? audio_->sfx_volume() : 0.8f);
     config_.set("audio", "sfx_volume", vol);
     if (audio_ && !audio_->output_device().empty()) config_.set("audio", "device", audio_->output_device());
@@ -1321,6 +1370,7 @@ SDL_AppResult App::event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
         e.type == SDL_EVENT_DID_ENTER_FOREGROUND)
         display_insets_.reset(), insets_retry_ = 0; // re-query (rotation, foldables)
+    if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) window_resized();
     SDL_Event local = e; // pointer coordinates in UI space
     SDL_ConvertEventToRenderCoordinates(renderer_, &local);
 #if GT3R_XR

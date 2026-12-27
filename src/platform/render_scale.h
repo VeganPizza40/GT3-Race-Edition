@@ -16,6 +16,13 @@ constexpr float kMaxRenderScale = 4.0f;
 // Parses a config value; nullopt means "auto" (or an unparsable value).
 std::optional<float> parse_render_scale(std::string_view value);
 
+// Or a height in pixels, "1080p": the 3D picture that many lines high whatever the screen, 0 when `value` is not one.
+constexpr int kMinRenderLines = 360, kMaxRenderLines = 8640;
+constexpr float kMinRenderScale = 0.25f; // (360 lines and up on a 4K screen; a fraction from the config starts at 0.5)
+int parse_render_lines(std::string_view value);
+// The scale that draws `lines` lines on a picture `screen_lines` high.
+float render_scale_for_lines(int lines, float screen_lines);
+
 // The most a view of w x h pixels supersamples to: kMaxTargetSide pixels a side (400% up to
 // 4096 pixels across, e.g. 3840x2160; 320% of 5120x2880), at least 1. kMaxTargetSide is the
 // largest 2D texture SDL_GPU assumes (SDL_gpu.c MAX_2D_DIMENSION), the render-target limit of

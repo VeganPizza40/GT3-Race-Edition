@@ -343,7 +343,7 @@ void GpuContext::set_anisotropy(int level) {
 }
 
 void GpuContext::set_render_scale(float s) {
-    render_scale_ = std::isfinite(s) ? std::clamp(s, 0.5f, platform::kMaxRenderScale) : 1.0f;
+    render_scale_ = std::isfinite(s) ? std::clamp(s, platform::kMinRenderScale, platform::kMaxRenderScale) : 1.0f;
 }
 
 void GpuContext::set_render_ceiling(float s) {

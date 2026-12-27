@@ -166,6 +166,13 @@ public:
     // The dynamic resolution keeps its scale while on (photo mode's accumulation: every picture of
     // its mean the same size).
     void hold_render_scale(bool on) { hold_scale_ = on; }
+    // The home menu's background scene being drawn or recorded (home_scene.h): at most kSceneLines lines high, whatever the
+    // screen and the 3D resolution (it lies blurred and dimmed behind the menu; a 4K screen's own size took the frame rate
+    // down with it). Off: the 3D resolution setting again.
+    static constexpr int kSceneLines = 1080;
+    void scene_render_scale(bool on);
+    // The 3D picture's height at 100%, in pixels: the window's, or the 16:9 game area's in it.
+    float screen_lines() const;
     // Video export: vsync and [video] limit_60fps off while on, so frames are drawn as fast as
     // they build; off puts back the settings' vsync and frame limit. (Not with a headset or
     // windowless, whose pacing is their own.)
@@ -183,6 +190,9 @@ public:
     void remember_race_scale();
     // Applies [video] render_scale (after the setting changed).
     void apply_render_scale();
+    // [video] render_scale as a scale on this window (a height such as 1440p needs its size).
+    float configured_render_scale() const;
+    void window_resized(); // (a height in pixels: another scale)
 
     void push(std::unique_ptr<Screen> s) { pending_.push_back(std::move(s)); }
     bool pushing() const { return !pending_.empty(); } // a screen goes on top after this update
@@ -395,6 +405,7 @@ private:
     render::DynamicScale dyn_;
     bool dyn_on_ = false;
     bool hold_scale_ = false; // hold_render_scale
+    bool scene_scale_ = false; // scene_render_scale
     std::string display_logged_; // log_display's last line
     void reset_dynamic_scale();
     float race_scale_ = 0; // note_race_scale: the dynamic scale in the last race frame (0: none)

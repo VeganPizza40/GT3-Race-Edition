@@ -86,6 +86,19 @@ TEST(platform_tilt_roll_filter) {
     CHECK(out > 0.45f);
 }
 
+TEST(platform_render_lines) {
+    CHECK(platform::parse_render_lines("1440p") == 1440);
+    CHECK(platform::parse_render_lines(" 1080P ") == 1080);
+    CHECK(platform::parse_render_lines("100p") == platform::kMinRenderLines);
+    for (const char* not_lines : {"", "p", "auto", "1.0", "1440", "12x0p", "-720p"}) CHECK(platform::parse_render_lines(not_lines) == 0);
+    CHECK(!platform::parse_render_scale("1440p"));
+    CHECK(std::fabs(platform::render_scale_for_lines(1080, 2260) - 1080.0f / 2260) < 1e-5f);
+    CHECK(platform::render_scale_for_lines(2160, 1080) == 2.0f);
+    CHECK(platform::render_scale_for_lines(480, 4320) == platform::kMinRenderScale);
+    CHECK(platform::render_scale_for_lines(8640, 1080) == platform::kMaxRenderScale);
+    CHECK(platform::render_scale_for_lines(1080, 0) == 1.0f);
+}
+
 TEST(platform_render_scale) {
     CHECK(!platform::parse_render_scale("auto"));
     CHECK(!platform::parse_render_scale(""));

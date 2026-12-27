@@ -111,11 +111,18 @@ bool RaceScreen::menu_before_run() const {
     const std::string& m = launch_.request.mode;
     if (split_race_) return false; // (Race Edition: both players' plans are chosen for them; the race starts at once)
     if (m == "single_race" && concept_menus()) return true;
-    // Ours, Quick race's custom race: GT mode's race menu first with Qualifying (its QUALIFY) or free tires (its SETTING).
-    if (m == "single_race" && (launch_.request.qualifying || race_free_tires_ || launch_.request.practice_minutes > 0 ||
-                                 launch_.request.champ_round > 0)) return true; // (ours: Quick race's custom race with qualifying)
+    if (custom_race()) return true; // Ours, Quick race's custom race: GT mode's race menu first (SETTING; QUALIFY with Qualifying)
     return m == "go_race" || m == "go_machine_test" || m == "go_license" || m == "go_free_run" ||
            m == "time_trial" || m == "free_run";
+}
+
+bool RaceScreen::custom_race() const {
+    const menu::flow::GameRequest& rq = launch_.request;
+    return rq.page == "quickrace" && rq.mode == "single_race" && rq.big_field && !day_ && !split_race_;
+}
+
+std::string RaceScreen::set_tires_name() const {
+    return dirt_course() ? "Dirt" : launch_.request.tire_wear == 1 ? "Controlled" : "Standard";
 }
 
 // The race was asked for by a Gran Turismo Concept disc's menus: its drivers' quick menus.
@@ -285,8 +292,8 @@ bool RaceScreen::dirt_course() const {
 
 void RaceScreen::update_quick_menu_items() {
     race::QuickMenuItems q = qm_items_;
-    q.visit(run_kind(), launch_.request.car_parts.has_value() || race_free_tires_, dirt_course()); // (free tires: SETTING)
-    if (race_free_tires_ && !launch_.request.qualifying) q.free_run_locked = true; // (no QUALIFY without Qualifying)
+    q.visit(run_kind(), launch_.request.car_parts.has_value() || custom_race(), dirt_course()); // (the custom race: SETTING)
+    if (custom_race() && !launch_.request.qualifying) q.free_run_locked = true; // (no QUALIFY without Qualifying)
     if (practice_minutes_ > 0 && (qualifying_done_ || (practice_done_ && !launch_.request.qualifying)))
         q.free_run_locked = true; // (Race Edition: a weekend's sessions once each)
     quick_menu_.set_items(q);
@@ -331,12 +338,12 @@ void RaceScreen::open_prerace_menu(App& app) {
     start_menu_backdrop(true);
 }
 
-// The race from its start again. Ours, free tires: by way of the race menu, to choose the tires and stops anew; the grid, its
+// The race from its start again. Ours, the custom race: by way of the race menu, to choose its settings anew; the grid, its
 // qualifying times and the plan last chosen are kept.
 void RaceScreen::race_again(App& app) {
     restart();
-    if (race_free_tires_ && race_mode_ && field_ && !online_ && !two_player_ && menu_before_run()) {
-        LOG_INFO("Race: restarted; the race menu first (free tires)");
+    if (custom_race() && race_mode_ && field_ && !online_ && !two_player_ && menu_before_run()) {
+        LOG_INFO("Race: restarted; the race menu first");
         open_prerace_menu(app);
     }
 }
@@ -418,7 +425,7 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
     }
     switch (act) {
     case QmAction::Start:
-        if (!prerace_ && race_free_tires_ && field_) { // (the result menu's: the race menu first)
+        if (!prerace_ && custom_race() && field_) { // (the result menu's: the race menu first)
             race_again(app);
             break;
         }
@@ -541,9 +548,19 @@ std::vector<OptionRow> RaceScreen::option_rows() const {
             case SetKey::Trans: break; // (above)
             case SetKey::Asm: rows.push_back({"Stability (ASM)", player_asm() ? "ON" : "OFF"}); break;
             case SetKey::Tcs: rows.push_back({"Traction (TCS)", player_tcs() ? "ON" : "OFF"}); break;
-            case SetKey::Qual: rows.push_back({"Qualifying tires", race::tire_choice_name(qual_stage()), qualifying_done_}); break;
+            case SetKey::Qual:
+                if (!race_free_tires_) {
+                    rows.push_back({"Qualifying tires", set_tires_name(), true});
+                    break;
+                }
+                rows.push_back({"Qualifying tires", race::tire_choice_name(qual_stage()), qualifying_done_}); break;
             case SetKey::Strategy: rows.push_back({"Recommended strategy", kStrategyNames[std::clamp(tire_strategy_, 0, 3)]}); break;
-            case SetKey::Start: rows.push_back({"Start tires", race::tire_choice_name(player_plan_.start), tires_recommended()}); break;
+            case SetKey::Start:
+                if (!race_free_tires_) {
+                    rows.push_back({"Start tires", set_tires_name(), true});
+                    break;
+                }
+                rows.push_back({"Start tires", race::tire_choice_name(player_plan_.start), tires_recommended()}); break;
             default: {
                 const int n = int(k) - int(SetKey::Stop0);
                 const int st = player_plan_.stops[size_t(n)];
@@ -588,6 +605,7 @@ void RaceScreen::change_option(App& app, int row, int dir) {
     if (panel_ == Panel::Settings) {
         const std::vector<SetKey> keys = settings_keys();
         const SetKey k = row >= 0 && row < int(keys.size()) ? keys[size_t(row)] : SetKey::Trans;
+        if (k >= SetKey::Qual && !race_free_tires_) return; // (greyed: the tyres are set)
         if (k == SetKey::Asm || k == SetKey::Tcs) {
             // ASM / TCS for this race: the car is built again as the panel closes (as the tyres are).
             const bool a = player_asm(), t = player_tcs();

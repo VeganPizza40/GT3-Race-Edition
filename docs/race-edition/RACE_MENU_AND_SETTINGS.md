@@ -1,0 +1,17 @@
+# Race menu, sound, resolution and menu scenes (2026-12-27)
+
+- **Race menu first, always.** Every custom race and championship round (`RaceScreen::custom_race`) opens on the yellow race
+  menu, whatever its tyres and with or without qualifying; Restart and the result menu's START go there too
+  (`race_again`). Split screen still starts at once.
+- **SETTING with set tyres.** Controlled, no tyre wear and dirt: Transmission, ASM and TCS can be changed; the tyre rows are
+  shown greyed ("Controlled", "Standard", "Dirt") with the reason in the help line.
+- **Qualifying's pause list** has no exit to the menu: End qualifying, then the race menu's EXIT. Untimed qualifying is
+  a `Session::Qualifying` too (it was named "Free run"), and it can be run again on the qualifying set.
+- **Race music and other music** (Settings > Audio): `[audio] race_music_volume` is the gain of `bgm::kRace` streams (the
+  disc's songs and the player's own), `music_volume` of every other piece. Without the new key it starts at `music_volume`.
+  The Jukebox's slider sets the one of what plays.
+- **3D resolution** is a height in pixels: `render_scale = 1440p`, turned into a scale on the window's height
+  (`App::configured_render_scale`) and again when the window changes. Old fractions still work.
+- **Menu scenes** are drawn and recorded at most 1080 lines high (`App::scene_render_scale`), and one recording is kept for
+  each window shape (`menu_scenes/<name>-<shape>`, the last 3), so changing screens doesn't record them again. At
+  3600x2260 with 125% resolution the first 28 s went from 793 frames over 25 ms to 3 (the scenes' loads).

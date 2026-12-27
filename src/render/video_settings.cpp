@@ -22,6 +22,8 @@ std::string describe_video_settings(const IniDocument& config, bool mobile) {
     const std::optional<float> scale = platform::parse_render_scale(raw("render_scale", "auto"));
     char scale_text[16] = "auto", gamma_text[16];
     if (scale) std::snprintf(scale_text, sizeof scale_text, "%.2f", double(*scale));
+    else if (const int lines = platform::parse_render_lines(raw("render_scale", "auto")))
+        std::snprintf(scale_text, sizeof scale_text, "%dp", lines);
     std::snprintf(gamma_text, sizeof gamma_text, "%.2f", double(parse_gamma(raw("gamma", ""))));
     const std::string dof = low("depth_of_field", mobile ? "off" : "high");
     const std::string gpu = low("gpu", "auto");

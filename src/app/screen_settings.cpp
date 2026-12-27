@@ -737,40 +737,43 @@ private:
         if (!msaa.enabled) af.desc = msaa.desc;
         else if (!af.enabled) af.desc = "This GPU has no anisotropic filtering.";
 
-        // Auto sits among the fixed sizes at the scale it picks, so Left is always lower.
+        // The 3D picture's height in pixels (platform::parse_render_lines): the usual sizes, with the screen's own among
+        // them (render_scale 1.0; Auto on phones). More lines than the screen's render larger and are scaled down
+        // (supersampling), as far as platform::supersample_limit goes.
         int win_w = 0, win_h = 0;
         SDL_GetWindowSizeInPixels(app.window(), &win_w, &win_h);
-        const float auto_scale = platform::auto_render_scale(win_w, win_h, platform::is_mobile());
-        // With dynamic resolution, Auto climbs to the screen's full resolution when the GPU keeps up.
-        const float auto_top = app.dynamic_resolution() ? std::max(auto_scale, platform::dynamic_ceiling(win_w, win_h))
-                                                        : auto_scale;
-        // Above 100% (supersampling): the sizes this screen allows (platform::supersample_limit).
-        static const char* const kScales[] = {"0.5", "0.6", "0.7", "0.75", "0.8", "0.9",
-                                              "1.0", "1.25", "1.5", "2.0", "3.0", "4.0"};
-        const float limit = platform::supersample_limit(float(win_w), float(win_h));
+        const float own = app.screen_lines(), limit = platform::supersample_limit(float(win_w), float(win_h));
+        const std::string own_lines = std::to_string(int(std::lround(own))) + "p";
         std::vector<std::string> svalues, snames;
-        for (const char* v : kScales) {
-            const float f = std::strtof(v, nullptr);
-            if (f > limit + 1e-3f) break;
-            if (auto_scale <= f && std::find(svalues.begin(), svalues.end(), "auto") == svalues.end())
-                svalues.push_back("auto"), snames.push_back(auto_top > auto_scale + 0.001f
-                                                                ? "Auto (up to " + percent(auto_top) + ")"
-                                                                : "Auto (" + percent(auto_scale) + ")");
-            svalues.push_back(v), snames.push_back(percent(f));
+        std::vector<float> slines;
+        auto add_size = [&](std::string value, std::string shown, float lines) {
+            svalues.push_back(std::move(value)), snames.push_back(std::move(shown)), slines.push_back(lines);
+        };
+        bool own_in = false;
+        for (int lines : {480, 720, 900, 1080, 1440, 1800, 2160, 2880, 4320}) {
+            if (!own_in && float(lines) > own * 0.99f) {
+                own_in = true;
+                add_size("1.0", own_lines + " (your screen)", own);
+                if (float(lines) < own * 1.01f) continue; // (the same size)
+            }
+            if (float(lines) < own * platform::kMinRenderScale || float(lines) > own * limit) continue;
+            add_size(std::to_string(lines) + "p", std::to_string(lines) + "p", float(lines));
         }
-        std::optional<float> rs = platform::parse_render_scale(cfg.get("video", "render_scale").value_or("auto"));
-        int sidx = int(std::find(svalues.begin(), svalues.end(), "auto") - svalues.begin());
-        if (rs) {
-            float best = 9;
-            for (int i = 0; i < int(svalues.size()); ++i)
-                if (svalues[size_t(i)] != "auto")
-                    if (float d = std::fabs(std::strtof(svalues[size_t(i)].c_str(), nullptr) - *rs); d < best)
-                        best = d, sidx = i;
+        if (!own_in) add_size("1.0", own_lines + " (your screen)", own);
+        const std::string rs = cfg.get("video", "render_scale").value_or("auto");
+        const bool mobile_auto = platform::is_mobile() || app.dynamic_resolution();
+        const bool is_auto = !platform::parse_render_scale(rs) && platform::parse_render_lines(rs) == 0;
+        int sidx = 0;
+        for (int i = 0; i < int(svalues.size()); ++i) // (the size nearest to the one in use)
+            if (std::fabs(slines[size_t(i)] - own * app.configured_render_scale()) <
+                std::fabs(slines[size_t(sidx)] - own * app.configured_render_scale()))
+                sidx = i;
+        if (mobile_auto || (is_auto && platform::is_mobile())) {
+            svalues.insert(svalues.begin(), "auto"), snames.insert(snames.begin(), "Auto");
+            sidx = is_auto ? 0 : sidx + 1;
         }
-        std::string scale_desc = "Resolution of 3D views vs. the screen. Lower is faster on phones.";
-        if (limit > 1.0f)
-            scale_desc += " Above 100% renders larger and scales down: smoother edges and sharper textures for much "
-                          "more GPU time and memory.";
+        std::string scale_desc = "How many pixels high races and other 3D views are drawn. Lower is faster; menus and text stay sharp.";
+        if (limit > 1.0f) scale_desc += " Above your screen's own size: smoother edges, for much more GPU time and memory.";
         Row& scale = choice("3D resolution", scale_desc, snames, sidx, [a, svalues](int i) {
             a->config().set("video", "render_scale", svalues[size_t(i)]);
             a->apply_render_scale();
@@ -779,10 +782,10 @@ private:
         scale.enabled = app.gpu() != nullptr;
         if (!scale.enabled) scale.desc = msaa.desc;
 
-        std::string dyn_desc = "Lowers the 3D resolution in heavy scenes (to 50% at most) to keep the frame rate and "
+        std::string dyn_desc = "Lowers the 3D resolution in heavy scenes (to half at most) to keep the frame rate and "
                                "raises it while the GPU keeps up: to 3D resolution above, or with Auto the screen's "
                                "full resolution.";
-        if (const render::DynamicScale* d = app.dynamic_scale()) dyn_desc += " Now " + percent(d->scale()) + ".";
+        if (const render::DynamicScale* d = app.dynamic_scale()) dyn_desc += " Now " + std::to_string(int(std::lround(own * d->scale()))) + "p.";
         Row& dyn = toggle("Dynamic resolution", dyn_desc, app.dynamic_resolution(),
                           [a](bool v) { a->set_dynamic_resolution(v); });
         dyn.enabled = scale.enabled;
@@ -1127,11 +1130,16 @@ private:
                        a->save_config();
                    });
         }
-        slider("Music volume",
-               disc ? "Soundtrack and menu music. Changing it plays a preview track." : "Soundtrack and menu music.",
+        slider("Race music", disc ? "The songs in races and replays. Changing it plays a preview song." : "The songs in races and replays.",
+               au.race_music_volume(), 0, 1, 0.05f, percent(au.race_music_volume()), [this, a](float v) {
+                   a->audio().set_race_music_volume(v);
+                   start_preview(*a, true);
+                   a->save_config();
+               });
+        slider("Other music", "Everything else: the opening, the menus, before a race, the finish and the results.",
                au.music_volume(), 0, 1, 0.05f, percent(au.music_volume()), [this, a](float v) {
                    a->audio().set_music_volume(v);
-                   start_preview(*a);
+                   start_preview(*a, false);
                    a->save_config();
                });
         slider("Sound effects", "Engines, tyres, crashes and menu sounds.", au.sfx_volume(), 0, 1, 0.05f,
@@ -2811,10 +2819,19 @@ private:
 
     void leave(App& app) { stop_preview(app); }
 
-    void start_preview(App& app) {
-        if (!app.vfs() || app.audio().music_playing()) return;
+    // What a music slider sets, to hear it: a race song, or the menu music that plays already (or one of its pieces).
+    void start_preview(App& app, bool race) {
+        if (!app.vfs()) return;
         AudioEngine& au = app.audio();
-        // The menu music at its own level, so the Music slider is heard as in the menus.
+        if (preview_ && preview_race_ != race) stop_preview(app);
+        if (race) {
+            if (preview_ && au.music_playing()) return;
+            preview_ = preview_race_ = au.bgm().play(au, *app.vfs(), bgm::kRace, -1, false, bgm::kRaceSongVolume);
+            return;
+        }
+        preview_race_ = false;
+        if (au.music_playing()) return;
+        // The menu music at its own level, so the slider is heard as in the menus.
         if (au.play_sequence(*app.vfs(), std::string("gtmenu01"), bgm::kMenuVolume) ||
             au.play_sequence(*app.vfs(), 0, bgm::kMenuVolume))
             preview_ = true;
@@ -2823,7 +2840,7 @@ private:
     void stop_preview(App& app) {
         if (!preview_) return;
         app.audio().stop_music();
-        preview_ = false;
+        preview_ = preview_race_ = false;
     }
 
     void play_se(App& app, const char* name) {
@@ -3259,7 +3276,7 @@ private:
     bool follow_sel_ = true; // keep the selection in view (keyboard / pad); off while scrolling by touch
     int dragging_ = -1;      // slider row being dragged
     bool focus_tabs_ = false;
-    bool preview_ = false;
+    bool preview_ = false, preview_race_ = false;
     bool se_tried_ = false;
     SDL_AudioDeviceID heard_device_ = 0; // the output device as of the last frame
     Gesture gesture_;

@@ -585,6 +585,8 @@ private:
     void end_free_run(App& app);
     std::string quick_menu_layout(bool before) const;
     bool menu_before_run() const;
+    // Quick race's own custom race, a championship's rounds among them (no track day, one player).
+    bool custom_race() const;
     bool concept_menus() const;
     void fill_license_menu(App& app);
     std::string records_key() const;
@@ -865,6 +867,8 @@ private:
     int qual_stage() const;
     std::vector<std::array<int, 3>> plan_stints(const race::TirePlan& plan) const;
     const std::vector<race::TirePlan>& leaning_plans();
+    // Tyres that are not chosen (Controlled, no wear, dirt): what SETTING's greyed rows say, and why.
+    std::string set_tires_name() const;
     // The plan of the tyres on the player's car now: qualifying's set while it is fitted, else the race's.
     const race::TirePlan& fitted_plan() const { return qual_fitted_ ? qual_plan_ : player_plan_; }
     void fit_tires(App& app); // the player's car built on fitted_plan()

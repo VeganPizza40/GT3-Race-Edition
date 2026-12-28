@@ -3,12 +3,14 @@
 #
 #   tools/release/make-mac-release.sh
 #
-# SDL is built in (its source is fetched from github.com/libsdl-org/SDL), the Discord status and gt3tool are left
+# SDL, glslang and SPIRV-Cross are built in (their sources are fetched from GitHub), the Discord status and gt3tool are left
 # out. Uploads nothing. build-release also gets gt3r_tests, to run the tests on the released code.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 extra=()
 [ -d build/_deps/libchdr-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_LIBCHDR=$PWD/build/_deps/libchdr-src")
+[ -d build/_deps/glslang-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_GLSLANG=$PWD/build/_deps/glslang-src")
+[ -d build/_deps/spirv_cross-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_SPIRV_CROSS=$PWD/build/_deps/spirv_cross-src")
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
   -DCMAKE_OSX_ARCHITECTURES=arm64 -DGT3R_FETCH_SDL=ON -DGT3R_DISCORD_STATUS=OFF -DGT3R_PACKAGE_TOOLS=OFF "${extra[@]}"
 cmake --build build-release --target gt3r gt3r_tests gt3tool

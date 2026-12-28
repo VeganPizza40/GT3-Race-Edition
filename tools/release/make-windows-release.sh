@@ -4,12 +4,14 @@
 #
 #   tools/release/make-windows-release.sh
 #
-# SDL and the compiler's libraries are built in, the Discord status and gt3tool are left out. Uploads nothing.
+# SDL, glslang, SPIRV-Cross and the compiler's libraries are built in, the Discord status and gt3tool are left out. Uploads nothing.
 # build-mingw also gets gt3r_tests.exe, to run the tests on the released code (docs/dev/PLATFORMS.md "Windows").
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 extra=()
 [ -d build/_deps/libchdr-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_LIBCHDR=$PWD/build/_deps/libchdr-src")
+[ -d build/_deps/glslang-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_GLSLANG=$PWD/build/_deps/glslang-src")
+[ -d build/_deps/spirv_cross-src ] && extra+=("-DFETCHCONTENT_SOURCE_DIR_SPIRV_CROSS=$PWD/build/_deps/spirv_cross-src")
 cmake -S . -B build-mingw -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release \
   -DGT3R_FETCH_SDL=ON -DGT3R_DISCORD_STATUS=OFF -DGT3R_PACKAGE_TOOLS=OFF \
   "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++" ${extra[@]+"${extra[@]}"}

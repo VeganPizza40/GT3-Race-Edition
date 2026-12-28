@@ -97,6 +97,37 @@ TEST(pace_ai_laguna_field) {
     CHECK(pace.walls <= 1);
 }
 
+// A nudge moves the line sideways by its curve at its place, and nothing elsewhere.
+TEST(pace_ai_nudge_moves_line) {
+    using F = decltype(ex::AiPoint::x);
+    ex::AiCourse k; // a circle of radius 200 m, driven to the left
+    const int n = 180;
+    const double len = 2 * 3.14159265358979 * 200;
+    k.lap_length = F(float(len));
+    k.table = true;
+    k.fallback[6] = {6, -1, -1, -1, -1, -1};
+    for (std::vector<ex::AiPoint>& line : k.lines)
+        for (int i = 0; i < n; ++i) {
+            const double a = i * 2 * 3.14159265358979 / n;
+            ex::AiPoint q{};
+            q.x = F(float(200 * std::cos(a))), q.y = F(float(200 * std::sin(a)));
+            q.dist = F(float(len * i / n));
+            line.push_back(q);
+        }
+    const ex::PacePath a = ex::pace_path(k, {}, F(2.3f));
+    const ex::PacePath b = ex::pace_path(k, {}, F(2.3f), nullptr, F(1.1f), 1, {{400.0f, 28.0f, {1.5f}}});
+    CHECK(a.ok());
+    CHECK(a.p.size() == b.p.size());
+    double most = 0, far = 0;
+    for (size_t i = 0; i < a.p.size(); ++i) {
+        const double in = std::hypot(a.p[i].x.host(), a.p[i].y.host()) - std::hypot(b.p[i].x.host(), b.p[i].y.host());
+        most = std::max(most, in);
+        if (i < 165 || i > 235) far = std::max(far, std::abs(in));
+    }
+    CHECK(most > 0.9 && most < 1.05); // (two thirds of the knot's weight, to the left: inside)
+    CHECK(far < 1e-3);
+}
+
 TEST(pace_ai_record_keeps_pace) {
     ex::RaceRecord r;
     r.entries.resize(2);

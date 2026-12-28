@@ -244,7 +244,7 @@ void racing_line(std::vector<F>& xs, std::vector<F>& ys, const CourseQuery& road
 } // namespace
 
 PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear, const CourseQuery* road,
-                   F edge, int passes) {
+                   F edge, int passes, const std::vector<PaceNudge>& nudges) {
     PacePath out;
     const int line = k.resolve(6);
     if (line < 0 || line == 3 || line == 4) return out;
@@ -404,6 +404,33 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
             F tx = xs[j] - xs[h], ty = ys[j] - ys[h];
             const F tl = ee::sqrt(tx * tx + ty * ty);
             nx[i] = xs[i] - (ty / tl) * sm[i], ny[i] = ys[i] + (tx / tl) * sm[i]; // (left normal: (-ty, tx))
+        }
+        xs = std::move(nx), ys = std::move(ny);
+    }
+    // The course's own corrections.
+    if (!nudges.empty()) {
+        std::vector<F> by(m);
+        for (const PaceNudge& g : nudges)
+            for (size_t k = 0; k < g.off.size(); ++k) {
+                const F mid = F(g.at) + ee::int_to_f(s32(k)) * F(g.step);
+                for (s32 i = std::max(0, ee::to_int((mid - F(g.step) * F(2.0f)) / kStep)); i < s32(m); ++i) {
+                    const F u = ee::abs(ee::int_to_f(i) * kStep - mid) / F(g.step);
+                    if (F(2.0f) <= u) {
+                        if (mid < ee::int_to_f(i) * kStep) break;
+                        continue;
+                    }
+                    const F v = F(2.0f) - u, w = kOne - u;
+                    F b = v * v * v; // (the cubic B-spline, times 6)
+                    if (u < kOne) b = b - F(4.0f) * w * w * w;
+                    by[size_t(i)] = by[size_t(i)] + F(g.off[k]) * b / F(6.0f);
+                }
+            }
+        std::vector<F> nx = xs, ny = ys;
+        for (size_t i = 0; i < m; ++i) {
+            if (by[i] == kZero) continue;
+            const size_t j = (i + 1) % m, h = (i + m - 1) % m;
+            const F tx = xs[j] - xs[h], ty = ys[j] - ys[h], tl = ee::sqrt(tx * tx + ty * ty);
+            nx[i] = xs[i] - (ty / tl) * by[i], ny[i] = ys[i] + (tx / tl) * by[i];
         }
         xs = std::move(nx), ys = std::move(ny);
     }

@@ -56,6 +56,13 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     76 layouts: -1.3 % mean, 69 quicker or level, worst +1.2 % (r_20r60r_gt4), Hong Kong 67.6 -> 64.5 s. The same steering made
     GT500, Le Mans and GT300 cars 0.3-0.9 % slower, so they keep the plain one.
     Not at Laguna Seca (`course_sharp`): Formula fields bunched up at 2.4 km more often.
+- **Rules 3** (2026-12-28, record as rules 1's): *a course's own corrections* (`PaceNudge`, `course_nudges`): smooth sideways
+    moves of the finished line at chosen places. Seattle so far (the user: turn 2 and the double left down to the back straight
+    slow): there, and in the chicane after that straight, cars ran up to 1.8 m inside the line onto kerbs. Found by driving
+    (CMA-ES over the spline's knots, 28 m apart; each place scored on its own section's time and the straight after it, six
+    cars, three laps each; the search's mean, not its luckiest line). Alone, 11 cars: -1.3 % a lap, all quicker; Mobil NSX
+    92.05 -> 90.2 s, Formula Gran Turismo 73.7 -> 72.6. Fields of 16 and 32 (Formula, GT500, Le Mans, road): mean lap 0.5 to
+    2 % quicker, walls 0.05-0.37 a car-lap (0.06-0.28 before). GT3R_PACE_NUDGE (dev) tries others on any course.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

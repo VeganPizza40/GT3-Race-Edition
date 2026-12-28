@@ -44,9 +44,16 @@ class CourseQuery;
 // the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line. With the
 // road (`road` set): the racing line, the least curving line within the road's drivable width either side of the main line
 // (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls); `passes` > 1: its tight corners solved
-// again from the line found, which opens them out.
+// again from the line found, which opens them out. `nudges`: a course's own corrections, added last.
+//
+// A nudge moves the line sideways (metres, > 0 to the left) by a smooth curve: a cubic B-spline whose knots lie `step` metres
+// apart along the line from `at` metres past its first point (kStep a point), each weighing `off[k]`; nothing beyond them.
+struct PaceNudge {
+    float at, step;
+    std::vector<float> off;
+};
 PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3>>& walls, F clear,
-                   const CourseQuery* road = nullptr, F edge = F(1.1f), int passes = 1);
+                   const CourseQuery* road = nullptr, F edge = F(1.1f), int passes = 1, const std::vector<PaceNudge>& nudges = {});
 
 // What a car can do, the speed planner's model: lateral grip a(v) = lat (1 + lat_k v^2) (m/s^2, lat_k the downforce
 // term), braking deceleration brake (m/s^2) on the same terms.

@@ -402,6 +402,33 @@ bool course_sharp(u64 road_hash) {
     return road_hash != 0x0d4a5f8181d0c6c5ull; // laguna
 }
 
+// A course's own corrections to its racing line (PaceNudge), by the same fingerprint, since pace_rev 3; found by driving it
+// (docs/race-edition/PACE_AI.md, Rules 3). GT3R_PACE_NUDGE (dev): "at,step,off,off,...;at,..." in their place.
+std::vector<PaceNudge> course_nudges(u64 road_hash) {
+    if (const char* e = std::getenv("GT3R_PACE_NUDGE")) {
+        std::vector<PaceNudge> out;
+        for (const char* p = e; *p;) {
+            std::vector<float> v;
+            for (char* end = nullptr; *p && *p != ';'; p = *end == ',' ? end + 1 : end) {
+                v.push_back(std::strtof(p, &end));
+                if (end == p) return out;
+            }
+            if (*p == ';') ++p;
+            if (v.size() > 2) out.push_back({v[0], v[1], {v.begin() + 2, v.end()}});
+        }
+        return out;
+    }
+    switch (road_hash) {
+    case 0x3ca927832104979eull: // seattle
+        return {
+            {590, 28, {0.1716f, -0.1253f, -0.5374f, 0.7258f, -0.4007f, 0.1038f, -0.06697f, 0.2932f, -0.9616f}}, // turn 2, the left up the hill: off the inside kerb, which struck low cars
+            {1735, 28, {-0.4593f, -1.952f, 0.3728f, -0.3129f, -1.093f, -0.35f, 0.1596f, -0.7595f, -1.721f, -0.5206f, -0.2498f, 0.5251f, 0.3589f}}, // the two lefts down to the back straight: the first one wider and later
+            {2740, 28, {-0.5341f, -0.5174f, 0.93f, 1.219f, 0.4722f, 0.6157f, -0.3389f, -1.518f, -1.498f, -0.2769f, -0.6165f}}, // the chicane after that straight: past the kerbs that all but stopped the cars
+        };
+    default: return {};
+    }
+}
+
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
@@ -610,6 +637,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         const char* edge = std::getenv("GT3R_PACE_EDGE");
         // Since StartEntry::pace_rev 1: the tight corners' line solved three times over, but for the courses it did not suit.
         const bool rev1 = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev != 0; });
+        const bool rev3 = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 3; });
         int passes = rev1 ? course_passes(course_->road_hash) : 1;
         if (const char* e = std::getenv("GT3R_PACE_PASSES")) passes = std::atoi(e); // (dev)
         if (std::getenv("GT3R_PACE_LOG")) std::fprintf(stderr, "pace: road 0x%016llx, %d passes\n", (unsigned long long)course_->road_hash, passes);
@@ -617,7 +645,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         const bool own = !(line && line[0] == '0');
         sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
                              own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash))),
-                             passes);
+                             passes, rev3 ? course_nudges(course_->road_hash) : std::vector<PaceNudge>());
     }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))

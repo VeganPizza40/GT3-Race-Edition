@@ -98,7 +98,7 @@ track. GT4 is optional, and the game works fully without it.
 
 ## Room for modded tracks
 
-![Touring cars racing at a modded Adelaide street circuit](pictures/adelaide-touring.jpg)
+![Touring cars at a modded Adelaide street circuit, seen from the trackside](pictures/adelaide-touring.jpg)
 
 The game can load tracks that were never in Gran Turismo. The picture shows touring cars on a test version of the Adelaide
 street circuit. **It's here to show what's possible: the track isn't included and isn't being released.**
@@ -132,8 +132,8 @@ Online racing isn't ready yet. The menu shows it as coming soon.
 
 | | |
 |---|---|
-| ![A full field at Laguna Seca from the trackside](pictures/laguna-trackside.jpg) | ![GT500 cars at Suzuka from the roof camera](pictures/suzuka-roof.jpg) |
-| ![Rally cars on snow at Ice Arena](pictures/ice-rally.jpg) | ![A Mazda 787B over the kerbs at Laguna Seca](pictures/laguna-mazda.jpg) |
+| ![A full field at Laguna Seca from the trackside](pictures/laguna-trackside.jpg) | ![Road cars racing through Hong Kong at night](pictures/hongkong-road.jpg) |
+| ![Rally cars on snow at Ice Arena](pictures/ice-rally.jpg) | ![A pack of road cars at Tokyo R246](pictures/r246-road.jpg) |
 
 Most of the pictures on this page use cars or tracks from Gran Turismo 4.
 

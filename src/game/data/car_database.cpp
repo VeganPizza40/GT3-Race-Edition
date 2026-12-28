@@ -226,6 +226,9 @@ bool CarDatabase::load(const Reader& read, std::optional<std::string> suffix_opt
         return false;
     }
     error_.clear();
+    std::vector<std::pair<std::string, game::AddedCar>> added; // (the cars Race Edition's class file does not know)
+    for (const ModCar& m : mod_cars_) added.emplace_back(m.label, m.race);
+    game::set_added_cars(std::move(added));
     return true;
 }
 

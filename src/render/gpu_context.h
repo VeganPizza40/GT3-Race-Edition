@@ -120,6 +120,14 @@ struct GpuOptions {
 };
 
 class Uploader;
+class ModShaders; // render/mod_shaders.h
+struct ModShaderPass;
+
+// How far a list of shaders is with being built.
+struct WarmProgress {
+    int done = 0, total = 0;
+    bool ready() const { return done >= total; }
+};
 
 // A generated shader (render/shaders/generated/<name>.h, as GT3R_SHADER_CODE(<name>)): SPIR-V,
 // MSL, and GLSL ES with its uniform block and sampler names in slot order.
@@ -200,6 +208,14 @@ public:
     // cull / write combination appears in a session. Not on OpenGL ES (its objects belong to
     // the context, on the main thread).
     void warm_pipelines();
+    // Shader mods (render/mod_shaders.h): the passes drawn over each 3D view's finished picture, from now on. They are
+    // compiled on a thread (on SDL_GPU their pipelines built there too); the same list again changes nothing.
+    void set_mod_shaders(std::vector<ModShaderPass> passes);
+    ModShaders* mod_shaders() { return mod_shaders_.get(); }
+    static int warm_test_delay_ms(); // GT3R_SHADER_WAIT (testing): each pass takes this long at least
+    // The frame being drawn, counted (App::iterate): several views of one frame share a number.
+    void next_frame() { ++frame_serial_; }
+    u64 frame_serial() const { return frame_serial_; }
     // no_mips: the full-size image only (GS MXL 0), linear, no anisotropy.
     SDL_GPUSampler* sampler(bool clamp_u, bool clamp_v, bool no_mips = false) const {
         return samplers_[(clamp_u ? 1 : 0) | (clamp_v ? 2 : 0) | (no_mips ? 4 : 0)];
@@ -283,6 +299,8 @@ private:
     std::mutex pipelines_mutex_; // pipelines_ (warm_pipelines' thread adds to it)
     std::thread warm_thread_;
     std::atomic<bool> warm_stop_{false};
+    std::unique_ptr<ModShaders> mod_shaders_; // set_mod_shaders
+    u64 frame_serial_ = 0;
     bool warm_ = false; // warm_pipelines was asked for (again after an MSAA change)
     struct TextureKey {
         u32 width, height;

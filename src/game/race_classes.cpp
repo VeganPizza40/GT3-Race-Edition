@@ -9,6 +9,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <sstream>
 
 namespace gt3r::race_classes_data {
@@ -107,6 +108,79 @@ const CarClassEntry* RaceClasses::car(std::string_view label) const {
     return it != cars_.end() && it->first == label ? &it->second : nullptr;
 }
 
+void RaceClasses::add_cars(const std::vector<std::pair<std::string, CarClassEntry>>& cars) {
+    for (const auto& c : cars) {
+        auto it = std::lower_bound(cars_.begin(), cars_.end(), c.first, [](const auto& a, const std::string& l) { return a.first < l; });
+        if (it == cars_.end() || it->first != c.first) cars_.insert(it, c);
+    }
+}
+
+namespace {
+
+// The classes added cars are put in by power to weight: the median kg/PS of each class's disc cars (CLASSES.md's lists).
+struct ClassWeight {
+    const char* id;
+    float kg_per_ps;
+};
+constexpr ClassWeight kRoadWeights[] = {{"gt1_road", 1.48f}, {"road_x", 2.27f}, {"road_s", 3.88f}, {"road_a", 4.73f},
+                                        {"road_b", 5.71f},   {"road_c", 6.93f}, {"road_d", 9.63f}};
+constexpr ClassWeight kRaceWeights[] = {{"le_mans_prototypes_gt1", 1.48f}, {"gt2_gts", 1.93f}, {"gt500", 2.34f}, {"gt300", 3.83f}};
+// The other race and rally classes, for whether a donor's class still fits.
+constexpr ClassWeight kOtherWeights[] = {{"formula_gt", 0.61f},     {"formula_classic", 0.67f}, {"gt2_gts_b", 2.40f},
+                                         {"touring_cars", 2.22f},   {"classic_racers", 2.70f},  {"wrc", 4.05f},
+                                         {"historic_rally", 3.60f}};
+
+float class_weight(std::string_view id) {
+    for (const auto& list : {std::span<const ClassWeight>(kRoadWeights), std::span<const ClassWeight>(kRaceWeights),
+                             std::span<const ClassWeight>(kOtherWeights)})
+        for (const ClassWeight& w : list)
+            if (id == w.id) return w.kg_per_ps;
+    return 0;
+}
+
+std::string nearest_class(std::span<const ClassWeight> list, float kg_per_ps) {
+    const ClassWeight* best = &list[0];
+    for (const ClassWeight& w : list)
+        if (std::abs(std::log(kg_per_ps / w.kg_per_ps)) < std::abs(std::log(kg_per_ps / best->kg_per_ps))) best = &w;
+    return best->id;
+}
+
+} // namespace
+
+std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const AddedCar& car) {
+    if (car.class_id == "none") return std::nullopt;
+    const CarClassEntry* donor = car.donor.empty() ? nullptr : rc.car(car.donor);
+    const RaceClass* donor_class = donor ? rc.find_class(donor->class_id) : nullptr;
+    const bool sized = car.kg_per_ps > 0;
+    const int category = car.category >= 0 ? car.category : !donor_class ? 0 : donor_class->group == "race" ? 1 : donor_class->group == "rally" ? 2 : 0;
+    const char* group = category == 1 ? "race" : category == 2 ? "rally" : "road";
+    CarClassEntry e;
+    if (rc.find_class(car.class_id)) e.class_id = car.class_id;
+    else if (category != 0 && donor_class && donor_class->group == group) {
+        const float w = class_weight(donor_class->id);
+        constexpr float kNear = 1.2f; // (as far as the race classes' own cars spread)
+        if (!sized || w <= 0 || (car.kg_per_ps < w * kNear && car.kg_per_ps > w / kNear)) e.class_id = donor_class->id;
+    }
+    if (e.class_id.empty()) {
+        if (!sized) return std::nullopt;
+        if (category == 0) e.class_id = nearest_class(kRoadWeights, car.kg_per_ps);
+        else if (category == 2)
+            e.class_id = car.year > 0 && car.year < 1980 ? "historic_rally" : car.kg_per_ps < 3.0f ? "group_b" : "wrc";
+        else if (car.kg_per_ps < 1.0f) e.class_id = car.year >= 2000 ? "formula_gt" : "formula_classic";
+        else if (car.year > 0 && car.year < 1980) e.class_id = "classic_racers";
+        else e.class_id = nearest_class(kRaceWeights, car.kg_per_ps);
+    }
+    const RaceClass* c = rc.find_class(e.class_id);
+    if (!c) return std::nullopt; // (a classes.ini of the player's without it)
+    if (c->group != "road") e.theme_id = c->id; // (a race car's theme is its series)
+    else if (rc.find_theme(car.theme_id)) e.theme_id = car.theme_id;
+    else if (car.concept_car) e.theme_id = "concept_cars";
+    else if (donor && rc.find_theme(donor->theme_id)) e.theme_id = donor->theme_id;
+    else if (car.year > 0 && car.year < 1980) e.theme_id = "classic_sports";
+    else e.theme_id = "sport_saloons_coupes";
+    return e;
+}
+
 std::string_view builtin_race_classes() {
     return {reinterpret_cast<const char*>(race_classes_data::kClasses), race_classes_data::kClasses_size};
 }
@@ -116,8 +190,20 @@ namespace {
 std::mutex g_mutex;
 std::string g_user_file;
 std::shared_ptr<const RaceClasses> g_classes;
+std::vector<std::shared_ptr<const RaceClasses>> g_retired; // (race_classes() gave out references to them)
+std::vector<std::pair<std::string, AddedCar>> g_added;
 
-std::shared_ptr<const RaceClasses> load_classes() {
+bool same(const AddedCar& a, const AddedCar& b) {
+    return a.class_id == b.class_id && a.theme_id == b.theme_id && a.donor == b.donor && a.category == b.category &&
+           a.concept_car == b.concept_car && a.year == b.year && a.kg_per_ps == b.kg_per_ps;
+}
+
+void drop_classes() {
+    if (g_classes) g_retired.push_back(std::move(g_classes));
+    g_classes.reset();
+}
+
+std::shared_ptr<RaceClasses> load_file_classes() {
     if (!g_user_file.empty()) {
         std::ifstream f(g_user_file, std::ios::binary);
         if (f) {
@@ -136,6 +222,22 @@ std::shared_ptr<const RaceClasses> load_classes() {
     return r;
 }
 
+std::shared_ptr<const RaceClasses> load_classes() {
+    std::shared_ptr<RaceClasses> r = load_file_classes();
+    std::vector<std::pair<std::string, CarClassEntry>> cars;
+    for (const auto& [label, car] : g_added) {
+        if (r->car(label)) continue; // (its own line in the file)
+        if (!car.class_id.empty() && car.class_id != "none" && !r->find_class(car.class_id))
+            LOG_WARN("Car classes: %s: no class '%s'", label.c_str(), car.class_id.c_str());
+        if (std::optional<CarClassEntry> e = class_for_added_car(*r, car)) {
+            LOG_INFO("Car classes: mod car %s: %s, %s (%.2f kg/PS)", label.c_str(), e->class_id.c_str(), e->theme_id.c_str(), double(car.kg_per_ps));
+            cars.emplace_back(label, std::move(*e));
+        }
+    }
+    r->add_cars(cars);
+    return r;
+}
+
 } // namespace
 
 const RaceClasses& race_classes() {
@@ -147,12 +249,20 @@ const RaceClasses& race_classes() {
 void set_race_classes_file(std::string user_file) {
     std::lock_guard lock(g_mutex);
     g_user_file = std::move(user_file);
-    g_classes.reset();
+    drop_classes();
 }
 
 void reload_race_classes() {
     std::lock_guard lock(g_mutex);
-    g_classes.reset();
+    drop_classes();
+}
+
+void set_added_cars(std::vector<std::pair<std::string, AddedCar>> cars) {
+    std::lock_guard lock(g_mutex);
+    const auto equal = [](const auto& a, const auto& b) { return a.first == b.first && same(a.second, b.second); };
+    if (std::equal(cars.begin(), cars.end(), g_added.begin(), g_added.end(), equal)) return;
+    g_added = std::move(cars);
+    drop_classes();
 }
 
 } // namespace gt3r::game

@@ -21,6 +21,7 @@
 #include "platform/windowless.h"
 #include "platform/music_folder.h"
 #include "platform/user_files.h"
+#include "render/mod_shaders.h"
 #include "vfs/mod_archive.h"
 
 #include <algorithm>
@@ -742,6 +743,8 @@ private:
             if (!mod.cars.empty()) right = std::to_string(mod.cars.size()) + (mod.cars.size() == 1 ? " car" : " cars");
             else if (!mod.wheels.empty())
                 right = std::to_string(mod.wheels.size()) + (mod.wheels.size() == 1 ? " wheel" : " wheels");
+            else if (!mod.shaders.empty())
+                right = std::to_string(mod.shaders.size()) + (mod.shaders.size() == 1 ? " shader pass" : " shader passes");
             else if (mod.texture_count() != 0)
                 right = std::to_string(mod.texture_count()) + (mod.texture_count() == 1 ? " texture" : " textures");
             const float rw = right.empty() ? 0 : Ui::text_width(right) + 10;
@@ -789,6 +792,7 @@ private:
         count(mod.wheels.size(), " wheel", " wheels");
         count(mod.texture_count(), " texture", " textures");
         count(mod.liveries.size(), " paint or livery", " paints and liveries");
+        count(mod.shaders.size(), " shader pass", " shader passes");
         line((what.empty() ? std::string("Nothing to load") : what) + "   priority " + std::to_string(mod.priority) +
                  (!mod.for_disc ? "" : mod.enabled ? "" : "   (off on this disc)"),
              colors::kDim);
@@ -796,6 +800,15 @@ private:
                                : "For " + discs_text(mod) + (mod.for_disc ? "" : " (not this disc)"),
              mod.for_disc ? colors::kDim : colors::kBad);
         line("Folder: mods/" + mod.id, colors::kDim);
+        // Its shader passes that are not drawn, each with the first of the compiler's messages (all of them in the log).
+        if (render::ModShaders* shaders = app.gpu() ? app.gpu()->mod_shaders() : nullptr; shaders && mod.active())
+            for (const render::ModShaders::Error& e : shaders->errors()) {
+                if (std::find(mod.shaders.begin(), mod.shaders.end(), e.path) == mod.shaders.end()) continue;
+                const size_t slash = e.path.find_last_of("/\\");
+                const std::string file = slash == std::string::npos ? e.path : e.path.substr(slash + 1);
+                line(file + " is not drawn:", colors::kBad);
+                line(e.message.substr(0, e.message.find('\n')), colors::kBad);
+            }
         if (!mod.cars.empty()) {
             y += 5;
             render_cars(app, ui, mod, x, w, y, bottom);
@@ -993,6 +1006,7 @@ private:
         count(mod.liveries.size(), "livery", "liveries");
         count(mod.wheels.size(), "wheel", "wheels");
         count(mod.texture_count(), "texture", "textures");
+        count(mod.shaders.size(), "picture effect", "picture effects");
         if (out.empty()) count(mod.files.size(), "game file", "game files");
         return out.empty() ? "Nothing to load" : out;
     }
@@ -1135,10 +1149,15 @@ private:
 
     // Why some of a mod's cars or wheels are not in the game.
     std::string problems(App& app, const ModInfo& mod) {
-        if (mod.cars.empty() && mod.wheels.empty()) return {};
-        if (!cars_loaded_) cars_loaded_ = true, db_ok_ = db_.load(*app.vfs());
         std::string out;
         auto add = [&](const std::string& file, const std::string& why) { out += (out.empty() ? "" : "; ") + stem(file) + ": " + why; };
+        // (its picture effects that do not compile, each with the first of the compiler's messages)
+        if (render::ModShaders* shaders = app.gpu() ? app.gpu()->mod_shaders() : nullptr; shaders && mod.active())
+            for (const render::ModShaders::Error& err : shaders->errors())
+                if (std::find(mod.shaders.begin(), mod.shaders.end(), err.path) != mod.shaders.end())
+                    add(err.path, err.message.substr(0, err.message.find('\n')));
+        if (mod.cars.empty() && mod.wheels.empty()) return out;
+        if (!cars_loaded_) cars_loaded_ = true, db_ok_ = db_.load(*app.vfs());
         for (const std::string& file : mod.cars)
             for (const std::string& e : db_.mod_car_errors())
                 if (e.rfind(file + ": ", 0) == 0) add(file, e.substr(file.size() + 2));

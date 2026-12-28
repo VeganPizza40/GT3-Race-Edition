@@ -642,7 +642,6 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan car_file, const std::stri
             bo.lod = -1;
             bo.body = false;
             bo.wheel_spec = ws;
-            bo.frame_alpha_reflection = build.frame_alpha_reflection;
             bo.wheel_override = *(blur[0] ? blur[0] : blur[1]);
             if (blur[0] && blur[1] && blur[0] != blur[1]) {
                 bo.body_mod.wheel = "front", bo.body_mod.wheel_rear = "rear";

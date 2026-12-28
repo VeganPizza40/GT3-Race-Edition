@@ -4,6 +4,7 @@
 #include "base/log.h"
 #include "platform/render_scale.h"
 #include "render/guard_band.h"
+#include "render/mod_shaders.h"
 #include "render/shaders/generated/model_clip_vert.h"
 #include "render/shaders/generated/model_frag.h"
 #include "render/shaders/generated/model_frag_copy.h"
@@ -216,9 +217,26 @@ bool GpuContext::init(SDL_Window* window, const GpuOptions& options) {
 #endif
 }
 
+void GpuContext::set_mod_shaders(std::vector<ModShaderPass> passes) {
+    if (!mod_shaders_) {
+        if (passes.empty()) return;
+        mod_shaders_ = std::make_unique<ModShaders>(*this);
+    }
+    mod_shaders_->set(std::move(passes));
+}
+
+int GpuContext::warm_test_delay_ms() {
+    static const int ms = [] {
+        const char* e = SDL_getenv("GT3R_SHADER_WAIT");
+        return e ? std::clamp(std::atoi(e), 0, 1000) : 0;
+    }();
+    return ms;
+}
+
 GpuContext::~GpuContext() {
     if (device_) {
         SDL_WaitForGPUIdle(device_);
+        mod_shaders_.reset();
         release_pipelines();
         release_samplers();
         if (white_) SDL_ReleaseGPUTexture(device_, white_);

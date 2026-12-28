@@ -24,6 +24,8 @@ notices follow.
 | [Barlow](https://github.com/jpt/barlow) | — | SIL OFL 1.1 | font; Copyright 2017 The Barlow Project Authors |
 | [Michroma](https://github.com/googlefonts/Michroma-font) | — | SIL OFL 1.1 | font; its license file names the authors |
 | [PromptFont](https://shinmera.com/promptfont) | 1.10 | SIL OFL 1.1 | button icons; Copyright 2018-2023 Yukari Hafner |
+| [glslang](https://github.com/KhronosGroup/glslang) | 16.6.0 | BSD-3-Clause, with BSD-2-Clause, MIT and Apache-2.0 parts | compiling shader mods' GLSL |
+| [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | vulkan-sdk-1.4.363.0 | Apache-2.0 | shader mods' passes for Metal and OpenGL ES |
 
 libchdr and SDL are fetched at build time from the pinned tags (SDL with the small fixes in `cmake/patches`) and are
 not committed to this repository; the texts below are those of the pinned versions. The fonts' licenses are in

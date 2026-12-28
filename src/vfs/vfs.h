@@ -14,6 +14,9 @@
 namespace gt3r {
 
 class IniDocument;
+namespace render {
+struct ModShaderPass;
+}
 
 // A mod is a directory under <user data>/mods/<id>/ containing:
 //   mod.ini   [mod] name, version, author, description, priority, discs
@@ -52,6 +55,10 @@ struct ModInfo {
     std::vector<std::pair<std::string, std::string>> pcsx2_pictures; // their PCSX2 names and host paths
     std::vector<std::pair<u64, std::string>> textures; // textures/: key and host path of each picture
     std::vector<std::string> wheels; // host paths of wheels/*.ini (vfs/mod_wheels.h)
+    // Shader mods (render/mod_shaders.h): host paths of its passes in shaders/, in the order drawn ([shader] passes, else
+    // every shaders/*.glsl by name), and their parameters ([shader.parameters]: name = number, at most 16).
+    std::vector<std::string> shaders;
+    std::vector<std::pair<std::string, float>> shader_params;
 };
 
 // Layered read-only filesystem: enabled mods (by priority) over GT3.VOL.
@@ -81,6 +88,8 @@ public:
     // A mod folder the game makes itself, outside the mods folder (the GT4 cars, gt4/gt4_cars.h): scanned with the
     // others from the next scan_mods on, in place of a mod of the same id there. An empty root takes it out.
     void set_made_mod(std::string id, std::string root) { made_id_ = std::move(id), made_root_ = std::move(root); }
+    // The active mods' shader passes, in the order drawn: the mods from the lowest priority up, each mod's in its own order.
+    std::vector<render::ModShaderPass> shader_passes() const;
     void set_mod_enabled(const std::string& id, bool enabled);
 
     bool exists(const std::string& path) const;

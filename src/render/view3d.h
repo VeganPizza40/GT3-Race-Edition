@@ -242,6 +242,9 @@ struct DrawOptions {
     // not written back to be shown, no last picture is kept and nothing goes to the 2D renderer
     // (a later Add of the frame, not quiet, shows the mean).
     bool accumulate_quiet = false;
+    // The shader mods' passes (render/mod_shaders.h) over the finished picture, when there are any. Only over an
+    // opaque picture: not a repeated one, a transmission picture or one with a transparent clear or composite.
+    bool mod_shaders = true;
 };
 
 // The grade pass's arithmetic on one 8-bit pixel: model.frag's gt3_grade on the CPU (tests).
@@ -664,6 +667,15 @@ private:
     SDL_GPUTexture* half_ = nullptr;
     SDL_Texture* half_wrapper_ = nullptr;
     int half_w_ = 0, half_h_ = 0;
+    // The shader mods' passes (DrawOptions::mod_shaders): drawn this frame (decided as the draw begins), and the two
+    // pictures they draw into in turn (target-sized, made when first needed; mod_b_ only for more than one pass).
+    bool mods_this_draw_ = false;
+    SDL_GPUTexture *mod_a_ = nullptr, *mod_b_ = nullptr;
+    SDL_Texture *mod_a_wrapper_ = nullptr, *mod_b_wrapper_ = nullptr;
+    bool mods_wanted(const DrawOptions& o);
+    bool ensure_mod_target(SDL_Renderer* renderer, SDL_GPUTexture*& t, SDL_Texture*& wrapper);
+    // The picture shown last (color_, or the mods' last picture): read_picture's and the capture's.
+    SDL_GPUTexture* shown_ = nullptr;
     // Supersampled targets that failed (GPU memory) lower this view's most: 75% of the failed
     // size each time, down to native.
     float scale_cap_ = platform::kMaxRenderScale;
@@ -682,7 +694,8 @@ private:
     bool ensure_accum();
     bool add_accumulated(SDL_GPUCommandBuffer* cmd, int pw, int ph, bool show = true); // (show: the mean into color_)
     bool show_accumulated(SDL_GPUCommandBuffer* cmd, int pw, int ph);
-    // The end of a draw: the capture, the halving blit, the submit and the composite into the 2D frame.
+    // The end of a draw: the shader mods' passes, the capture, the halving blit, the submit and the composite into the
+    // 2D frame.
     void present(SDL_Renderer* renderer, const SDL_FRect& rect, const DrawOptions& opt, SDL_GPUCommandBuffer* cmd, int pw,
                  int ph, float out_w, float out_h, bool cycle);
     int last_w_ = 0, last_h_ = 0, snap_w_ = 0, snap_h_ = 0; // their pictures' sizes

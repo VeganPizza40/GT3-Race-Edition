@@ -68,3 +68,39 @@ TEST(race_record_balance) {
     CHECK(y.entries[1].ballast_kg == 35 && y.entries[1].power_pm == 962);
     CHECK(!y.entries[0].has_bop());
 }
+
+// A mod car's class: its own, else its donor's while its power to weight fits, else the nearest of its kind.
+TEST(race_classes_added_car) {
+    const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
+    game::AddedCar c;
+    auto is = [&](const char* id, const char* theme) {
+        const auto e = game::class_for_added_car(rc, c);
+        const bool ok = e && e->class_id == id && e->theme_id == theme && e->ballast_kg == 0 && e->power_pm == 1000;
+        if (!ok) std::printf("  %s, %s (not %s, %s)\n", e ? e->class_id.c_str() : "none", e ? e->theme_id.c_str() : "", id, theme);
+        return ok;
+    };
+    c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2019;
+    CHECK(is("gt500", "gt500"));
+    c.kg_per_ps = 4.0f; // (slower than its donor's class)
+    CHECK(is("gt300", "gt300"));
+    c.kg_per_ps = 0.7f;
+    CHECK(is("formula_gt", "formula_gt"));
+    c.kg_per_ps = 2.2f, c.category = -1; // (its donor's kind)
+    CHECK(is("gt500", "gt500"));
+    c.category = 0, c.kg_per_ps = 6.6f;
+    CHECK(game::class_for_added_car(rc, c)->class_id == "road_c");
+    c = {.donor = "rx7_rz_00", .category = 0, .kg_per_ps = 4.6f};
+    CHECK(is("road_a", "jdm_sports"));
+    c.concept_car = true;
+    CHECK(is("road_a", "concept_cars"));
+    c.class_id = "road_x", c.theme_id = "tuner";
+    CHECK(is("road_x", "tuner"));
+    c.class_id = "none";
+    CHECK(!game::class_for_added_car(rc, c));
+    // The game's classes have them, until the next database's.
+    game::set_added_cars({{"a_mod_car", {.donor = "rx7_rz_00", .kg_per_ps = 4.6f}}, {"rx7_rz_00", {.class_id = "road_d"}}});
+    CHECK(game::race_classes().car("a_mod_car") && game::race_classes().car("a_mod_car")->class_id == "road_a");
+    CHECK(game::race_classes().car("rx7_rz_00")->class_id == "road_s"); // (a listed car's own line)
+    game::set_added_cars({});
+    CHECK(!game::race_classes().car("a_mod_car"));
+}

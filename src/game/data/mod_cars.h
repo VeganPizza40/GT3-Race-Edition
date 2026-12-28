@@ -36,6 +36,8 @@ namespace gt3r::data {
 struct ModCarDef {
     std::string label, name, maker, donor, model;
     std::string tag; // [car] tag: the word after its name in the car lists ("GT4"); "" = "mod"
+    std::string race_class, theme; // [car] class, theme: Race Edition's (game/race_classes.h); "" = found from its figures
+    bool concept_car = false;      // [car] category = concept
     std::string records;    // [car] records: an exported car's records file (relative to the mod folder); no donor then
     std::string sound_bank; // [sound] bank: a folder of engine sound banks (engine/<id>, normal0/<id>...), mod-relative
     std::string mod; // providing mod id (filled by the loader)

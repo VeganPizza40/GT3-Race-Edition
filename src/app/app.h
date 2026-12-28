@@ -272,6 +272,8 @@ public:
     // or turns a mod on or off and keeps that in the config; the game's next start (title menu,
     // GT Mode, arcade) has the mods as they are now.
     void rescan_mods();
+    // The active mods' shader passes to the 3D renderer (render/mod_shaders.h), after the mods change.
+    void apply_mod_shaders();
     void set_mod_enabled(const std::string& id, bool enabled);
     // The player's Gran Turismo 4 disc ([gt4] disc; "" none): its courses race here (gt4/gt4_courses.h), made from it
     // into <data dir>/gt4 the first time each is read. Setting it saves the config and lists its courses at once.

@@ -35,6 +35,7 @@
 #include "race/custom_paints.h"
 #include "race/exact_setup.h"
 #include "race/replay_library.h"
+#include "render/mod_shader_source.h"
 #include "render/video_settings.h"
 #include "gt4/gt4_cars.h"
 #include "gt4/gt4_courses.h"
@@ -490,9 +491,14 @@ void App::set_language(const std::string& code) {
     game::close_gt_mode(); // its data follows the language (units, money, names)
 }
 
+void App::apply_mod_shaders() {
+    if (gpu_) gpu_->set_mod_shaders(vfs_ ? vfs_->shader_passes() : std::vector<render::ModShaderPass>{});
+}
+
 void App::rescan_mods() {
     if (!vfs_) return;
     vfs_->scan_mods(mods_dir(), &config_);
+    apply_mod_shaders();
     texture_pack::set_pack(vfs_->textures()); // for what loads from now on
     race::set_custom_paints(race::load_custom_paints(*vfs_));
     game::reload_gt_mode_data(); // loaded at the first title menu, with the mods of then
@@ -529,6 +535,7 @@ void App::set_mod_enabled(const std::string& id, bool enabled) {
     config_.set(vfs_->mods_section(), id, enabled ? "on" : "off"); // this disc's choice
     save_config();
     vfs_->set_mod_enabled(id, enabled);
+    apply_mod_shaders();
     texture_pack::set_pack(vfs_->textures());
     race::set_custom_paints(race::load_custom_paints(*vfs_));
     game::reload_gt_mode_data();
@@ -562,6 +569,7 @@ std::string App::open_disc(const std::string& path) {
         vfs_ = std::shared_ptr<Vfs>(new Vfs(&disc_->volume()), [disc = disc_](Vfs* v) { delete v; });
         vfs_->set_made_mod(gt4::kCarsModId, gt4_disc().empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
         vfs_->scan_mods(mods_dir(), &config_);
+    apply_mod_shaders();
         gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true);
         gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
         race::prepare_program_data(*vfs_); // on a thread, while the menus open
@@ -961,6 +969,7 @@ void App::close_disc() {
     race::forget_program_data();
     race::forget_course_ahead(); // its thread reads this disc and uses the GPU context
     vfs_.reset();
+    apply_mod_shaders(); // (none without a disc)
     disc_.reset();
 }
 
@@ -1151,6 +1160,7 @@ SDL_AppResult App::iterate() {
     const Screen* shown = screens_.empty() ? nullptr : screens_.back().get(); // (after this frame's changes)
     layout_ui(shown && shown->adaptive_ui(), shown && shown->follows_aspect());
     Ui::set_prompts(button_prompts(*input_, touch_.controls().visible(), touch_ui_)); // "{Cross}" in our hints
+    if (gpu_) gpu_->next_frame();
     begin_gamma_frame();
     ui_->clear();
     Uint64 h_r0 = SDL_GetTicksNS();

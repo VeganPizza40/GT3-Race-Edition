@@ -77,6 +77,7 @@ struct Glb {
         int ctype = 0;
         bool normalized = false;
         float get(size_t i, size_t c) const {
+            if (c >= comps) return 0; // (fewer components than the reader's: not the bytes after them)
             const u8* p = base + i * stride;
             switch (ctype) {
             case 5126: { float f; std::memcpy(&f, p + c * 4, 4); return f; }

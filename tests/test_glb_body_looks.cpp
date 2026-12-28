@@ -286,6 +286,12 @@ Bytes plain_gltf(const Bytes& glb) {
     return out;
 }
 
+// The car on the ground, as a glTF body stands: raised by its ride height, the wheels left where they are.
+void stand_on_ground(scene::Model& m, float ride_height) {
+    for (scene::Mesh& mesh : m.meshes)
+        if (mesh.name.rfind("wheel_", 0) != 0) mesh.transform[13] += ride_height;
+}
+
 } // namespace
 
 TEST(glb_plain_body_like_disc_disc) {

@@ -296,6 +296,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "donor") d.donor = v;
                 else if (key == "model") d.model = v;
                 else if (key == "tag") d.tag = v;
+                else if (key == "class") d.race_class = to_lower(v);
+                else if (key == "theme") d.theme = to_lower(v);
                 else if (key == "records") d.records = v;
                 else if (key == "year") set_u16(d.year);
                 else if (key == "price") {
@@ -303,6 +305,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 } else if (key == "category") {
                     std::string c = to_lower(v);
                     d.category = u8(c == "race" ? 1 : c == "rally" ? 2 : 0);
+                    d.concept_car = c == "concept";
                 } else if (key == "fit_body") d.fit_body = to_lower(v) != "no" && v != "0" && to_lower(v) != "off";
                 else if (key == "driver_side") {
                     const std::string side = to_lower(v);
@@ -511,6 +514,16 @@ void choose_arcade_class(const ModCarDef& def, float weight_kg, float ps, ModCar
     if (cls != "none" && cls != "auto") m.arcade_class = "CLASS_" + to_upper_ascii(cls);
     m.arcade_variant = std::max(variant, 0);
     m.arcade_level = def.arcade_level;
+}
+
+// What Race Edition's classes ask of the car (game::class_for_added_car). No category given: its donor's kind.
+void choose_race_class(const ModCarDef& def, float weight_kg, float ps, ModCar& m) {
+    m.race.class_id = def.race_class, m.race.theme_id = def.theme;
+    m.race.donor = def.donor;
+    m.race.concept_car = def.concept_car;
+    m.race.category = def.category ? int(*def.category) : -1;
+    m.race.year = def.year ? int(*def.year) : 0;
+    m.race.kg_per_ps = ps > 1 && weight_kg > 0 ? weight_kg / ps : 0;
 }
 
 // A car part table: its records name the car they belong to at +8.
@@ -762,6 +775,7 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
     float ps = 0;
     if (auto e = db.engine(engine_id)) ps = e->curve_peak_ps() * float(e->torque_scale_pct) / 100.0f;
     choose_arcade_class(def, float(weight), ps, m);
+    choose_race_class(def, float(weight), ps, m);
     m.driver_side = def.driver_side;
     m.paint_wheels = def.paint_wheels;
     m.wheel = def.wheel_front.empty() ? def.wheel : def.wheel_front;
@@ -1177,6 +1191,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
         // Arcade class by weight / power, the game's garage-car table (weight_class.h).
         // Power: the curve's peak with the hidden output factor.
         choose_arcade_class(def, float(weight), peak_kw * 1.35962f * float(output_pct) / 100.0f, m);
+        choose_race_class(def, float(weight), peak_kw * 1.35962f * float(output_pct) / 100.0f, m);
     }
     m.paint_wheels = def.paint_wheels;
     m.wheel = def.wheel_front.empty() ? def.wheel : def.wheel_front;

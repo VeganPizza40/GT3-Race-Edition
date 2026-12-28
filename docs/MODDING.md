@@ -25,7 +25,7 @@ What a .zip may hold:
 
 - One mod or several. A mod is a folder with a `mod.ini`. A .zip without any
   `mod.ini` is one mod when its top level, or its only top folder, has
-  `files/`, `cars/`, `makers/`, `events/`, `textures/` or `replacements/`.
+  `files/`, `cars/`, `makers/`, `events/`, `textures/`, `shaders/` or `replacements/`.
 - A copy of PCSX2's `textures` folder, without any `mod.ini`: each
   `textures/<serial>/` holding a `replacements/` folder installs as the mod
   `mods/<serial>/` (see "PCSX2 texture packs"), and so does a `<serial>/`
@@ -231,6 +231,86 @@ PCSX2's alpha (128 = opaque) is converted. A picture of part of a texture (PCSX2
 
 From the command line: `gt3tool tex-pcsx2 <iso> <PCSX2 textures/<serial> folder> <mod dir>`.
 
+## Shader mods
+
+A shader mod draws its own passes over the finished 3D picture: a colour grade, a
+sharpen, a glow, a vignette. Each pass is a fragment shader in GLSL, compiled when
+the game loads it, so the same file works on every platform (Vulkan, Metal and
+OpenGL ES). Nothing else is needed: no injector and no tools.
+
+```
+mods/
+  vivid_look/
+    mod.ini
+    shaders/
+      vivid.glsl
+```
+
+```ini
+[mod]
+name = Vivid look
+version = 1.0
+
+[shader]
+passes = vivid.glsl          ; in shaders/, drawn in this order
+
+[shader.parameters]
+saturation = 1.25            ; any number; the passes read it by name
+vignette = 0.25
+```
+
+Without a `passes` line, every `shaders/*.glsl` is drawn, in file-name order. A pass
+reads the picture the pass before it drew, so several passes make one effect (a blur
+across, then down). With several shader mods on, their passes run one after another,
+the mods from the lowest `priority` up.
+
+A pass is the body of a fragment shader: write `main()` and the functions it uses,
+without a `#version` line or any `in`, `out` or `uniform` declaration. The game puts
+these before it:
+
+| Name | What it is |
+|---|---|
+| `gt_uv` | `vec2`: where the pixel is in the picture, 0..1, (0, 0) at the top left |
+| `gt_out` | `vec4`: the colour the pass writes (its alpha is not used) |
+| `gt_input(uv)` | the picture the pass before drew (for the first pass: the game's), filtered, `uv` 0..1 |
+| `gt_scene(uv)` | the game's own picture, before any pass |
+| `gt_input_texel(ivec2)`, `gt_scene_texel(ivec2)` | one pixel of those, unfiltered (clamped to the edges) |
+| `gt_resolution` | `vec2`: the picture's size in pixels |
+| `gt_texel_size` | `vec2`: 1 / `gt_resolution` |
+| `gt_time` | `float`: seconds since the passes were loaded |
+| `gt_frame` | `int`: frames since then |
+| `gt_frame_seconds` | `float`: how long the last frame took |
+| each parameter | `float`: its value from `[shader.parameters]` (up to 16 a mod) |
+
+```glsl
+// vivid.glsl
+void main() {
+    vec3 c = gt_input(gt_uv).rgb;
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(luma), c, saturation);
+    vec2 d = (gt_uv - 0.5) * vec2(gt_resolution.x / gt_resolution.y, 1.0);
+    c *= 1.0 - vignette * smoothstep(0.35, 1.0, length(d));
+    gt_out = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+```
+
+The full examples (`vivid_look` with one pass, `soft_glow` with two) are in
+`examples/mods/`.
+
+- The passes go over each 3D view: the race, its mirror, the replays and the 3D
+  menus. The HUD, the menus' 2D pages and the car pictures drawn over them are
+  not touched. Photos and exported videos show the passes; so do screenshots.
+- A parameter's name is letters, digits and `_`, not starting with a digit,
+  `gl_` or `gt_`. In the pass it stands for the value, so don't declare a
+  variable of the same name.
+- A pass that does not compile is left out and the others are drawn. The Mods
+  screen shows its first error (the log has all of them), with the file's own
+  line numbers.
+- The passes are compiled in the background as the game opens; turning a shader mod on or off on the Mods screen compiles them again.
+- Each pass costs a draw over the whole picture, plus what its own code does: a
+  simple grade is a fraction of a millisecond on a computer, more on a phone. A
+  blur that reads many pixels for each one costs more.
+
 ## Exporting models
 
 The **Car viewer** and **Course viewer** (Developer options) save the model shown as binary
@@ -389,7 +469,9 @@ maker = TESLA                  ; a maker or tuner of the disc (NISSAN, NISMO, Sp
 tag = GT4                      ; optional: the car lists show "<name> (GT4)" (default "(mod)")
 year = 2026
 price = 57490                  ; credits
-category = production          ; production | race | rally
+category = production          ; production | concept | race | rally
+class = road_s                 ; optional: its race class and theme in Race Edition (their ids: src/game/race_classes.ini);
+theme = jdm_sports             ;   without them, found from its category, donor and power to weight. class = none: in no class
 donor = legacy_gtb_96          ; required: a car on the disc (gt3tool car <iso> <label>)
 model = sb0074                 ; optional: another body shell; default = the donor's
 fit_body = yes                 ; stretch the borrowed shell to the dimensions below

@@ -101,6 +101,8 @@ if(APPLE)
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION Licenses RENAME "Barlow font.txt")
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION Licenses RENAME "PromptFont.txt")
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION Licenses RENAME "Michroma font.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/glslang/LICENSE.txt DESTINATION Licenses RENAME "glslang.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/spirv-cross/LICENSE DESTINATION Licenses RENAME "SPIRV-Cross.txt")
   # The app under the game's name, sealed with an ad-hoc signature (no Apple account needed). The
   # linker signs only the executable; without sealing the bundle's resources the
   # signature is invalid and macOS calls a downloaded copy "damaged" instead of
@@ -131,6 +133,8 @@ elseif(WIN32)
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION Licenses RENAME "Barlow font.txt")
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION Licenses RENAME "PromptFont.txt")
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION Licenses RENAME "Michroma font.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/glslang/LICENSE.txt DESTINATION Licenses RENAME "glslang.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/spirv-cross/LICENSE DESTINATION Licenses RENAME "SPIRV-Cross.txt")
   install(CODE "file(RENAME \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/gt3r.exe\"
     \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/GT3 Race Edition.exe\")")
 else()

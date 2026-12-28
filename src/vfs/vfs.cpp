@@ -5,10 +5,12 @@
 #include "base/log.h"
 #include "disc/disc.h"
 #include "platform/ios_files.h"
+#include "render/mod_shader_source.h"
 
 #include <SDL3/SDL_filesystem.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <set>
@@ -59,6 +61,49 @@ void collect_files(const std::string& root, const std::string& rel, std::vector<
     }
 }
 
+// mod.ini's [shader] passes (file names in shaders/, in the order drawn, separated by commas) and [shader.parameters]
+// (name = number). True when it lists the passes: then only those are drawn.
+bool read_mod_shaders(const IniDocument& ini, const std::string& root, ModInfo& mod) {
+    if (const IniDocument::Section* params = ini.find("shader.parameters")) {
+        for (const auto& [key, value] : params->entries) {
+            const std::string name(trim(key));
+            const std::string text(trim(value));
+            char* end = nullptr;
+            const float v = std::strtof(text.c_str(), &end);
+            if (!render::mod_shader_param_name_ok(name) || end == text.c_str() || !std::isfinite(v)) {
+                LOG_WARN("Mod %s: shader parameter '%s = %s' left out (a name of letters, digits and _, and a number)",
+                         mod.id.c_str(), name.c_str(), text.c_str());
+                continue;
+            }
+            if (mod.shader_params.size() == size_t(render::kModShaderMaxParams)) {
+                LOG_WARN("Mod %s: more than %d shader parameters; '%s' left out", mod.id.c_str(), render::kModShaderMaxParams,
+                         name.c_str());
+                continue;
+            }
+            mod.shader_params.emplace_back(name, v);
+        }
+    }
+    std::optional<std::string> list = ini.get("shader", "passes");
+    if (!list) return false;
+    for (const char* comment : {" ;", "\t;", " #", "\t#"}) // (a comment after the list)
+        if (const size_t at = list->find(comment); at != std::string::npos) list->erase(at);
+    for (std::string_view item : split(*list, ',')) {
+        const std::string name(trim(item));
+        if (name.empty()) continue;
+        if (name.find("..") != std::string::npos || name.find(':') != std::string::npos || name[0] == '/' || name[0] == '\\') {
+            LOG_WARN("Mod %s: shader pass '%s' left out (a file in shaders/)", mod.id.c_str(), name.c_str());
+            continue;
+        }
+        const std::string path = root + "/shaders/" + name;
+        if (!host_path_exists(path)) {
+            LOG_WARN("Mod %s: shader pass %s not found", mod.id.c_str(), path.c_str());
+            continue;
+        }
+        mod.shaders.push_back(path);
+    }
+    return true;
+}
+
 } // namespace
 
 bool mod_for_disc(const std::vector<std::string>& discs, std::string_view key, std::string_view serial) {
@@ -90,6 +135,7 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
         mod.made = !made_root_.empty() && id == made_id_;
         mod.name = mod.id;
         mod.pcsx2_folder = root + "/replacements";
+        bool shader_list = false;
         if (auto ini = IniDocument::load(root + "/mod.ini")) {
             mod.name = ini->get("mod", "name").value_or(mod.id);
             mod.version = ini->get("mod", "version").value_or("");
@@ -105,6 +151,7 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
                 mod.pcsx2_folder = rel == "." ? *folder : *folder + "/" + rel;
             }
             mod.priority = std::atoi(ini->get("mod", "priority").value_or("0").c_str());
+            shader_list = read_mod_shaders(*ini, root, mod);
             const std::string discs = ini->get("mod", "discs").value_or("");
             for (std::string_view d : split(discs, ','))
                 if (!trim(d).empty()) mod.discs.emplace_back(trim(d));
@@ -134,6 +181,9 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
         std::sort(mod.liveries.begin(), mod.liveries.end());
         for (const std::string& name : list_host_dir(root + "/wheels"))
             if (name.size() > 4 && to_lower(name.substr(name.size() - 4)) == ".ini") mod.wheels.push_back(root + "/wheels/" + name);
+        if (mod.shaders.empty() && !shader_list) // (every shaders/*.glsl by name)
+            for (const std::string& name : list_host_dir(root + "/shaders"))
+                if (name.size() > 5 && to_lower(name.substr(name.size() - 5)) == ".glsl") mod.shaders.push_back(root + "/shaders/" + name);
         mod.textures = texture_pack::pictures_in(root + "/textures");
         mod.pcsx2_pictures = texture_pack::pcsx2_pictures_in(mod.pcsx2_folder);
         LOG_INFO("Mod '%s' (%s): %zu files, %zu cars, %zu events, %zu wheels, %zu textures, priority %d, %s",
@@ -153,6 +203,14 @@ std::vector<ModInfo> Vfs::player_mods() const {
     std::vector<ModInfo> out;
     for (const ModInfo& m : mods_)
         if (!m.made) out.push_back(m);
+    return out;
+}
+
+std::vector<render::ModShaderPass> Vfs::shader_passes() const {
+    std::vector<render::ModShaderPass> out;
+    for (const ModInfo& m : mods_) // (sorted by priority, then id)
+        if (m.active())
+            for (const std::string& path : m.shaders) out.push_back({m.name, path, m.shader_params});
     return out;
 }
 

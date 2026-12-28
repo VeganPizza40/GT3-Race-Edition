@@ -7,8 +7,10 @@
 
 #include "base/bytes.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace gt3r::game {
@@ -37,6 +39,8 @@ public:
     // A car's entry by its label (a mod car's "mod:<label>" too); null: no class.
     const CarClassEntry* car(std::string_view label) const;
     size_t car_count() const { return cars_.size(); }
+    // Adds cars the file does not list (a listed car's own line wins).
+    void add_cars(const std::vector<std::pair<std::string, CarClassEntry>>& cars);
 
 private:
     std::vector<RaceClass> classes_;
@@ -59,6 +63,21 @@ std::string group_name(std::string_view key);
 const RaceClasses& race_classes();
 void set_race_classes_file(std::string user_file);
 void reload_race_classes();
+
+// What a mod car says of itself, for its class.
+struct AddedCar {
+    std::string class_id, theme_id; // [car] class, theme ("": found from the rest; class "none": in no class)
+    std::string donor;              // the disc car it is made from ("" for an exported car)
+    int category = 0;               // 0 road, 1 race, 2 rally, -1 its donor's kind
+    bool concept_car = false;
+    int year = 0;
+    float kg_per_ps = 0;            // 0: unknown
+};
+// An added car's class and theme: its own when it names a known one, else the donor's while its power to weight is near
+// that class's, else the class of its kind whose cars' power to weight is nearest. nullopt: none. No balance: as built.
+std::optional<CarClassEntry> class_for_added_car(const RaceClasses& classes, const AddedCar& car);
+// The mod cars of the database loaded last, in place of those before (CarDatabase::load); race_classes() has them.
+void set_added_cars(std::vector<std::pair<std::string, AddedCar>> cars);
 // The built-in file's text.
 std::string_view builtin_race_classes();
 

@@ -19,6 +19,7 @@
 #include "disc/region.h"
 #include "formats/db/gt_db.h"
 #include "game/data/mod_event_def.h"
+#include "game/race_classes.h"
 
 #include <array>
 #include <deque>
@@ -318,6 +319,7 @@ struct ModCar {
     std::string mod;    // providing mod id (empty when loaded directly)
     std::string file;   // host path of the definition file
     std::string donor;  // disc car whose records fill everything not defined (empty: an exported car)
+    game::AddedCar race; // for its race class (game/race_classes.h)
     bool exported = false; // exported from a disc (game/data/car_export.h): its own records, model files and sounds
     std::string sound_dir; // host folder of its own engine sound banks (engine/<id>, normal0/<id>...); empty = the disc's
     bool electric = false;

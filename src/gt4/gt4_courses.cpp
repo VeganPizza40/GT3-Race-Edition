@@ -36,7 +36,6 @@ const std::vector<CourseEntry>& course_list() {
         {"newyork", "newyork_gt4", "New York"},
         {"seoul", "seoul_gt4", "Seoul Central"},
         {"paris_tarmac", "paris_tarmac_gt4", "Opera Paris"},
-        {"montecarlo", "montecarlo_gt4", "Cote d'Azur"},
         {"capri", "capri_gt4", "Costa di Amalfi"},
         {"assisi", "assisi_gt4", "Citta di Aria"},
         // Other layouts of the courses above: the same scenery, GT4's own road and driving lines for each.
@@ -217,7 +216,9 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
         if (!donor) throw FormatError("the GT3 disc has no Trial Mountain course file");
         const Bytes donor_bytes = gt3->read(*donor);
         ImportOptions opt;
-        opt.course_id = 0x5BA40001 + u32(e - course_list().data());
+        // By its place in the list, the 12th left free: GT4's Cote d'Azur, taken out since GT3 has its own (the others' ids stay).
+        const u32 place = u32(e - course_list().data());
+        opt.course_id = 0x5BA40001 + place + (place >= 11 ? 1 : 0);
         opt.line_edits = edits;
         if (!edits.empty()) LOG_INFO("GT4 course %s: with the line edits in line_edits/%s.json", label.c_str(), label.c_str());
         ImportStats st;

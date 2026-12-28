@@ -28,6 +28,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -77,7 +78,13 @@ int ai_bench(Disc& disc, const Args& a) {
     const int cars = opt.count("cars") ? std::stoi(opt["cars"]) : 8;
     const int laps = opt.count("laps") ? std::stoi(opt["laps"]) : 3;
     const std::string event = opt.count("event") ? opt["event"] : "ANST0001";
-    if (opt.count("ai")) setenv("GT3R_AI", opt["ai"].c_str(), 1);
+    if (opt.count("ai")) {
+#ifdef _WIN32
+        _putenv_s("GT3R_AI", opt["ai"].c_str());
+#else
+        setenv("GT3R_AI", opt["ai"].c_str(), 1);
+#endif
+    }
 
     Volume& vol = disc.volume();
     Vfs vfs(&vol);

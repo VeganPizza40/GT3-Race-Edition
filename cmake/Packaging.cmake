@@ -62,7 +62,9 @@ elseif(TARGET gt3r AND APPLE)
     MACOSX_BUNDLE_ICON_FILE gt3r.icns
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
 elseif(TARGET gt3r AND WIN32)
-  target_sources(gt3r PRIVATE ${GT3R_PACKAGING_DIR}/gt3r.rc)
+  # The icon, and the name and version Explorer shows (gt3r.rc.in).
+  configure_file(${GT3R_PACKAGING_DIR}/gt3r.rc.in ${CMAKE_BINARY_DIR}/generated/gt3r.rc @ONLY)
+  target_sources(gt3r PRIVATE ${CMAKE_BINARY_DIR}/generated/gt3r.rc)
 elseif(TARGET gt3r)
   # Linux and other desktops: the window's own icon (set_window_icon in src/app/app.cpp), compiled in. An extracted
   # archive registers no .desktop file, so without it the window and taskbar show a generic icon.
@@ -121,11 +123,16 @@ elseif(WIN32)
     install(FILES ${GT3R_OPENXR_LOADER} DESTINATION .)
     install(FILES ${CMAKE_SOURCE_DIR}/third_party/openxr/LICENSE DESTINATION . RENAME LICENSE-OpenXR.txt)
   endif()
-  install(FILES ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/LICENSE
-          ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.md DESTINATION .)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION . RENAME Barlow-OFL.txt)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION . RENAME PromptFont-OFL.txt)
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION . RENAME Michroma-OFL.txt)
+  # As the Mac's package: a read-me, the licenses in their own folder, the game under its own name.
+  install(FILES ${GT3R_PACKAGING_DIR}/README-windows.txt DESTINATION . RENAME "Read me first.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.md DESTINATION Licenses RENAME "Third-party notices.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION Licenses RENAME "GT3 Race Edition and GT3 Revisited.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/src/gt4r/LICENSE DESTINATION Licenses RENAME "GT4 Revisited.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/barlow/OFL.txt DESTINATION Licenses RENAME "Barlow font.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/promptfont/OFL.txt DESTINATION Licenses RENAME "PromptFont.txt")
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/fonts/michroma/OFL.txt DESTINATION Licenses RENAME "Michroma font.txt")
+  install(CODE "file(RENAME \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/gt3r.exe\"
+    \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/GT3 Race Edition.exe\")")
 else()
   include(GNUInstallDirs)
   install(TARGETS gt3r ${_tools} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

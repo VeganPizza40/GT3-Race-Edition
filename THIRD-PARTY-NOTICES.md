@@ -13,6 +13,8 @@ notices follow.
 | miniz (vendored by libchdr) | 3.1.1 | MIT, parts Unlicense | Deflate-compressed CHD hunks |
 | zstd (vendored by libchdr) | 1.5.7 | BSD-3-Clause | Zstandard-compressed CHD hunks |
 | dr_flac (vendored by libchdr) | — | Public domain or MIT-0 | FLAC-compressed CHD hunks |
+| [zlib](https://zlib.net) (Windows package) | 1.3.1 | zlib | compressed data |
+| [MinGW-w64](https://www.mingw-w64.org) runtime (Windows package) | 14.0.0 | ZPL 2.1, MIT, BSD-3-Clause | the compiler's own libraries |
 | [SDL](https://libsdl.org) | 3.4.22 | zlib | window, controllers, sound and graphics |
 | HIDAPI (vendored by SDL) | — | BSD-3-Clause (chosen of three) | controllers and wheels |
 | yuv2rgb (vendored by SDL) | — | BSD-3-Clause | movie frames |
@@ -25,8 +27,10 @@ notices follow.
 
 libchdr and SDL are fetched at build time from the pinned tags (SDL with the small fixes in `cmake/patches`) and are
 not committed to this repository; the texts below are those of the pinned versions. The fonts' licenses are in
-`third_party/fonts` (in the packages, the `Licenses` folder). zlib (zlib license) is the system's on macOS. Windows
-packages also ship ANGLE, and PC VR packages the OpenXR loader, with their own license files.
+`third_party/fonts` (in the packages, the `Licenses` folder). On macOS zlib is the system's. The
+MinGW-w64 runtime's licenses are in the Windows package's `Licenses` folder; it also holds GCC's own runtime
+libraries, used under the GCC Runtime Library Exception. Packages built with ANGLE or the OpenXR loader (ours are
+not) carry their license files.
 
 ## libchdr
 
@@ -135,6 +139,31 @@ Anyone is free to copy, modify, publish, use, compile, sell, or distribute the o
 
 libchdr embeds dr_flac (public domain or MIT-0). The copy in
 `third_party/dr_libs` is credited in `docs/GT3_REVISITED.md`.
+
+## zlib
+
+```text
+ (C) 1995-2022 Jean-loup Gailly and Mark Adler
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Jean-loup Gailly        Mark Adler
+  jloup@gzip.org          madler@alumni.caltech.edu
+```
 
 ## SDL
 

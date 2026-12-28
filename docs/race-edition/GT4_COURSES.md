@@ -176,7 +176,7 @@ and Suzuka West have no stop line on GT4's disc: no stops there. Each layout's t
 
 Every GT4 course GT3 does not have is now listed. Left out: the courses GT3 has its own of (Trial Mountain, Deep
 Forest, Grand Valley Speedway, Laguna Seca, Midfield, Apricot Hill, Special Stage Route 5, Tokyo R246, Seattle, Swiss
-Alps, Tahiti Maze, the Test Course; Cote d'Azur was already in), the Sarthe 24-hour layouts (`sarthe24`,
+Alps, Tahiti Maze, the Test Course and Cote d'Azur, `montecarlo`, which was in until 2026-12-28), the Sarthe 24-hour layouts (`sarthe24`,
 `sarthe_old24`: the same road and lines as Sarthe I and II), the Las Vegas drag strip (no lap), and the license,
 gymkhana, slalom and photo-spot courses.
 

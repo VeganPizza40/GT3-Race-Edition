@@ -36,6 +36,13 @@ private:
     std::mutex mutex_;
 };
 
+// What may stand between a host path's folders (a Windows path can hold both).
+#ifdef _WIN32
+inline constexpr const char* kPathSeparators = "/\\";
+#else
+inline constexpr const char* kPathSeparators = "/";
+#endif
+
 // Whole-file helpers for small host files (configs, mod files).
 std::optional<Bytes> read_host_file(const std::string& path);
 bool write_host_file(const std::string& path, ByteSpan data);

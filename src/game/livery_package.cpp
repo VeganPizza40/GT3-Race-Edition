@@ -52,7 +52,7 @@ std::string livery_ini(const race::CustomPaint& p, const std::string& from) {
 
 std::optional<Bytes> build_livery_package(const race::CustomPaint& p, const Vfs& vfs, std::string* error,
                                           const data::CarDatabase* db) {
-    const size_t slash = p.file.rfind('/');
+    const size_t slash = p.file.find_last_of(kPathSeparators);
     if (!p.pictures || slash == std::string::npos) {
         fail(error, "not a livery");
         return std::nullopt;

@@ -13,7 +13,7 @@ HAND['interlagos']=([(-5.04, 2.26), (-10.6, 10.93), (-20.42, 2.62), (-26.13, 10.
 FRESH='assisi_gt4 r_assisi_gt4 capri_gt4 r_capri_gt4 grandcanyon_gt4 r_grandcanyon_gt4 paris_rally_gt4 r_paris_rally_gt4 nursnow_gt4 r_nursnow_gt4 icerace_gt4 r_icerace_gt4 yosemite_dirt_gt4 r_yosemite_dirt_gt4 yosemite_dirt_short_gt4 r_yosemite_dirt_short_gt4 smtnorth r_smtnorth'.split()
 KEEP={'smtnorth':2,'r_smtnorth':2}
 OPT={}
-PITCH={'montecarlo_gt4':26} # painted at the course's own spacing: so many places
+PITCH={} # courses painted at their own spacing: so many places
 if __name__!='__main__' or True:
     try: OPT=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'opt.json')))
     except Exception: pass

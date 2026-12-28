@@ -89,6 +89,8 @@ cmake --build build-mingw --target gt3r gt3tool gt3r_tests gt3r-relay
   (e.g. Homebrew's).
 - The static `gt3r.exe` needs only system DLLs (UCRT, built into Windows 10
   and 11).
+- `tools/release/make-windows-release.sh` does all of this and packs `dist/GT3-Race-Edition-<version>-windows.zip`
+  (`make-mac-release.sh` is the Mac's).
 
 Running the Windows build on a Mac with CrossOver's Wine (a separate bottle):
 

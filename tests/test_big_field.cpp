@@ -17,6 +17,7 @@
 #include "vfs/vfs.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <memory>
 
@@ -54,9 +55,10 @@ struct BigField {
 };
 
 // The event's race (on `course`; "": its own) with `opponents` CPU cars (its entries in turn), the player behind them; `made`:
-// FieldConfig::made_grid. `grid`: FieldConfig::grid_slots. `remote`: other players' cars on the places behind (online).
+// FieldConfig::made_grid. `grid`: FieldConfig::grid_slots. `label`: the course's name in the race. `remote`: other players' cars on the places behind (online).
 BigField make_field(const std::string& event, int opponents, bool made, std::string course = "",
-                    ex::Conductor kind = ex::Conductor::SinglePlayer, std::vector<int> grid = {}, int remote = 0, bool split = false) {
+                    ex::Conductor kind = ex::Conductor::SinglePlayer, std::vector<int> grid = {}, int remote = 0, bool split = false,
+                    const std::string& label = "") {
     BigField out;
     data::CarDatabase& db = *database();
     const data::Event* ev = db.event(event);
@@ -80,7 +82,7 @@ BigField make_field(const std::string& event, int opponents, bool made, std::str
     race::ExactFieldOptions o;
     o.data = program();
     o.course_file = std::make_shared<const Bytes>(file);
-    o.course = course;
+    o.course = label.empty() ? course : label;
     o.kind = kind;
     o.laps = kind == ex::Conductor::FreePractice ? 0 : ev->laps;
     o.player.car = {"r34_gtr_v_99"};
@@ -104,16 +106,51 @@ void run(BigField& f, int steps) {
 
 } // namespace
 
-// A race of the course's own size races exactly as before with the switch on (no grid place is made).
-TEST(big_field_small_race_unchanged) {
+// A race of six on a course without places of its own (a mod's) races exactly as before with the switch on: no grid place is
+// made. On GT3's courses our own races start on their places (race/full_grid.h) at every size, the first six of which are the
+// course's own nearly everywhere; GT3's races, the switch off, on the course's grid table.
+TEST(big_field_small_race) {
     if (!database() || !program()) SKIP("needs GT3R_DISC");
-    BigField a = make_field("Gsunday_e_0001", 5, false), b = make_field("Gsunday_e_0001", 5, true);
-    CHECK(a.race && b.race);
-    if (!a.race || !b.race) return;
-    CHECK(a.race->size() == 6 && b.race->size() == 6);
-    CHECK(ex::race_hash(*a.race) == ex::race_hash(*b.race));
-    run(a, 1800), run(b, 1800);
-    CHECK(ex::race_hash(*a.race) == ex::race_hash(*b.race));
+    {
+        BigField a = make_field("Gsunday_e_0001", 5, false, "", ex::Conductor::SinglePlayer, {}, 0, false, "no_places");
+        BigField b = make_field("Gsunday_e_0001", 5, true, "", ex::Conductor::SinglePlayer, {}, 0, false, "no_places");
+        CHECK(a.race && b.race);
+        if (!a.race || !b.race) return;
+        CHECK(a.race->size() == 6 && b.race->size() == 6);
+        CHECK(ex::race_hash(*a.race) == ex::race_hash(*b.race));
+        run(a, 1800), run(b, 1800);
+        CHECK(ex::race_hash(*a.race) == ex::race_hash(*b.race));
+    }
+    // The farthest car from its place in a race of six (the opponents on slots 0 .. 4, the player on the last).
+    auto farthest = [](const BigField& f, auto&& place) {
+        float most = 0;
+        for (size_t slot = 0; slot < 6; ++slot) {
+            const ex::Vec3& at = f.race->cars()[slot == 5 ? 0 : slot + 1].pos; // (y: the road file's -z)
+            const auto [x, z] = place(slot);
+            most = std::max(most, std::hypot(at.x.host() - x, at.y.host() + z));
+        }
+        return most;
+    };
+    int courses = 0;
+    for (const Volume::Entry& e : test::test_disc()->volume().entries()) {
+        if (e.path.rfind("courses/US/", 0) != 0) continue;
+        const std::string course = e.path.substr(11);
+        const race::FullGrid* places = race::full_grid(course);
+        // (Smokey Mountain's table has places for GT3's one against one only)
+        if (!places || course == "smtnorth" || course == "r_smtnorth") continue;
+        BigField gt3 = make_field("Gsunday_e_0001", 5, false, course), ours = make_field("Gsunday_e_0001", 5, true, course);
+        CHECK(gt3.race && ours.race && gt3.race->size() == 6 && ours.race->size() == 6);
+        if (!gt3.race || !ours.race || gt3.race->size() != 6 || ours.race->size() != 6) return;
+        const auto grid = gt3.race->course().query->grid();
+        auto table = [&](size_t k) { return std::pair(std::bit_cast<float>(grid[k].x.bits), std::bit_cast<float>(grid[k].z.bits)); };
+        auto own = [&](size_t k) { return std::pair((*places)[k].x, (*places)[k].z); };
+        // (a place is the car's nose: its middle some 2 m behind)
+        CHECK(farthest(gt3, table) < 3.0f && farthest(ours, own) < 3.0f);
+        // The Test Course's six are ours: the two kinds of race stand apart there, and nowhere else.
+        CHECK((farthest(ours, table) > 10.0f) == (course == "testcourse"));
+        ++courses;
+    }
+    CHECK(courses >= 30);
 }
 
 // 32 cars: every one on the grid apart from the others, on the road, facing on along the lap; after a minute of racing every

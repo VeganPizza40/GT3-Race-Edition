@@ -233,9 +233,17 @@ TEST(pace_ai_replay_reuses_plans) {
     // practice one car at a time (GT3R_PACE_THREADS=1) gives the plans practice on several threads did
     {
         ex::clear_practice_cache();
+#ifdef _WIN32
+        _putenv_s("GT3R_PACE_THREADS", "1");
+#else
         setenv("GT3R_PACE_THREADS", "1", 1);
+#endif
         auto f1 = race::RaceField::create(*track, db, cfg, &err);
+#ifdef _WIN32
+        _putenv_s("GT3R_PACE_THREADS", "");
+#else
         unsetenv("GT3R_PACE_THREADS");
+#endif
         CHECK(f1 != nullptr);
         if (!f1) return;
         const ex::PaceShared* p1 = race::exact_race_of(*f1)->pace();

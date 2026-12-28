@@ -377,7 +377,6 @@ int course_passes(u64 road_hash) {
     case 0x02b8b415e6c67c61ull: // yosemite_gt4
     case 0x767af3d4ca586c74ull: // apricot
     case 0xf9fb27f1826fd6c7ull: // montecarlo
-    case 0x95b7faaf8795755bull: // montecarlo_gt4
     case 0x9a3dab43fde1b6b2ull: // r_hongkong_gt4
     case 0x1bd2b175407a6b77ull: // r_kashiwa_gt4
     case 0x3ca927832104979eull: // seattle

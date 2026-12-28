@@ -82,19 +82,13 @@ Most tracks have the full cycle. Some, such as Hong Kong and Seattle, keep their
 
 ![An Alfa Romeo 155 DTM car at Infineon](pictures/infineon-alfa.jpg)
 
-Add your own Gran Turismo 4 disc image and the game brings in **59 more track layouts and 96 more cars**, ready to race
-alongside everything from GT3.
+Add your own Gran Turismo 4 disc image for **58 more track layouts and 96 more cars**, in the same classes and with the same
+new AI on tarmac. It only adds what GT3 doesn't have, so there are no duplicate tracks. GT4 is optional, and the game works
+fully without it.
 
-- **Famous circuits:** the Nürburgring Nordschleife, Circuit de la Sarthe, Suzuka, Fuji Speedway, Twin Ring Motegi, Infineon
-  and Tsukuba
-- **City streets:** New York, Hong Kong, Seoul, Paris and the Côte d'Azur
-- **Dirt and snow:** Grand Canyon, Cathedral Rocks, Ice Arena and Chamonix
-- **Race cars:** Le Mans winners such as the Audi R8 and Sauber Mercedes C9, Japanese GT cars, DTM cars, Group B rally cars and
-  the Formula Gran Turismo
-- **Road cars:** from the Dodge Charger and Jaguar E-Type to the McLaren SLR and Ford GT, many in several of their GT4 colors
-
-They work like the rest of the game: the GT4 cars are sorted into the same classes, and the new AI races on every GT4 tarmac
-track. GT4 is optional, and the game works fully without it.
+- **Tracks:** the Nürburgring Nordschleife, Circuit de la Sarthe, Suzuka, Fuji, New York, Hong Kong, Grand Canyon and more
+- **Cars:** Le Mans winners such as the Audi R8, DTM and Japanese GT cars, Group B rally cars, the Formula Gran Turismo, and
+  road cars from the Dodge Charger to the McLaren SLR
 
 ## Potential for Modded Content
 
@@ -133,7 +127,7 @@ Online racing isn't ready yet. The menu shows it as coming soon.
 ## What you need
 
 - One of these:
-  - **Windows:** a 64-bit PC with Windows 10 or 11
+  - **Windows:** a 64-bit PC with Windows 10 or 11 and a graphics card that supports Vulkan (most from the last ten years do)
   - **Mac:** an Apple chip (M1 or later) and macOS 12 or later
 - A disc image (`.iso` or `.chd`) of your own copy of Gran Turismo 3 A-Spec
 - Optional: a disc image of your own copy of Gran Turismo 4, and about 1.5 GB of free space for its cars and tracks

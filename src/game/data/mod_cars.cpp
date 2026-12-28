@@ -16,6 +16,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace gt3r::data {
 
@@ -88,10 +89,11 @@ std::vector<std::string> words(std::string_view s) {
 // makers/), else to the file's own folder; absolute paths as they are.
 std::string mod_path(const std::string& def_file, const std::string& p) {
     if (p.empty() || p[0] == '/') return p;
-    std::string dir = def_file.substr(0, def_file.find_last_of('/') + 1);
-    for (const char* sub : {"/cars/", "/makers/"}) {
-        size_t n = std::strlen(sub);
-        if (dir.size() >= n && dir.compare(dir.size() - n, n, sub) == 0) {
+    std::string dir = def_file.substr(0, def_file.find_last_of(kPathSeparators) + 1);
+    for (const std::string_view sub : {"cars", "makers"}) {
+        const size_t n = sub.size() + 2; // (with the separator on either side)
+        if (dir.size() >= n && std::string_view(kPathSeparators).find(dir[dir.size() - n]) != std::string_view::npos &&
+            dir.compare(dir.size() - n + 1, sub.size(), sub) == 0) {
             dir.resize(dir.size() - n + 1);
             break;
         }
@@ -1226,7 +1228,7 @@ void load_mod_maker_file(CarDatabase& db, const std::string& file, const std::st
     }
     auto get = [&](const char* k) { return value_text(ini->get("maker", k).value_or("")); };
     ModMaker m;
-    std::string base = file.substr(file.find_last_of('/') + 1);
+    std::string base = file.substr(file.find_last_of(kPathSeparators) + 1);
     m.id = to_lower(base.substr(0, base.size() - 4));
     m.name = get("name");
     m.region = to_lower(get("region"));

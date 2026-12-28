@@ -135,7 +135,8 @@ TEST(discord_launch_entry) {
           "[Desktop Entry]\nName=Game 1234\nExec=\"/opt/gt3r/gt3r\"\nType=Application\nNoDisplay=true\n"
           "Categories=Discord;Games;\nMimeType=x-scheme-handler/discord-1234;\n");
 #if defined(_WIN32) || defined(__linux__)
-    CHECK(!dc::register_launch("12; rm")); // an id of digits only (refused before anything is written)
+    if (DiscordPresence::supported()) // (not in Race Edition's public packages)
+        CHECK(!dc::register_launch("12; rm")); // an id of digits only (refused before anything is written)
 #endif
 }
 

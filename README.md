@@ -5,7 +5,7 @@ multiclass racing and full day and night cycles, using the cars and tracks from 
 
 ![GT500 cars nose to tail at Suzuka at dawn](pictures/suzuka-dawn.jpg)
 
-[Download](../../releases/latest) · [Installing](#installing) · [Questions](#questions) · [Credits](#credits)
+[Download](../../releases) · [Installing](#installing) · [Questions](#questions) · [Credits](#credits)
 
 **You need your own disc image of Gran Turismo 3.** Nothing from the game is included. *Gran Turismo 4* is optional and
 adds more cars and tracks.
@@ -137,7 +137,7 @@ tested.
 
 ## Installing
 
-Download the zip for your computer from the [latest release](../../releases/latest).
+Download the zip for your computer from the [releases page](../../releases).
 
 **Windows**
 

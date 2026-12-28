@@ -96,25 +96,20 @@ alongside everything from GT3.
 They work like the rest of the game: the GT4 cars are sorted into the same classes, and the new AI races on every GT4 tarmac
 track. GT4 is optional, and the game works fully without it.
 
-## Room for modded tracks
+## Potential for Modded Content
 
 ![Touring cars at a modded Adelaide street circuit, seen from the trackside](pictures/adelaide-touring.jpg)
 
-The game can load tracks that were never in Gran Turismo. The picture shows touring cars on a test version of the Adelaide
-street circuit. **It's here to show what's possible: the track isn't included and isn't being released.**
-
-The rebuilt AI makes new tracks far easier to race on:
-
-- **The original AI** follows a line and speeds stored in the track, so a new track needs them tuned by hand, corner by corner.
-- **The rebuilt AI** only needs a basic line to start from. It finds the edges of the road, works out its own racing line, then
-  practices to learn how fast each car can go.
-
-At Adelaide, the same touring car lapped 14% quicker with the rebuilt AI. The original hit the walls about three times a lap;
-the rebuilt one didn't touch them.
-
-If you'd like to make one, see [Modding](docs/MODDING.md). Only share tracks you have permission to share.
-
 *Adelaide test track converted from the GTR2 version by RacerM and KHAN1670, originally by Redcart and Flaux.*
+
+The game can load tracks that were never in Gran Turismo, like this test version of the Adelaide street circuit. It's only
+here to show what's possible, and isn't included or being released.
+
+- The rebuilt AI learns new tracks far more easily. The original needs its line and speeds tuned by hand, while the new one
+  starts from a basic line, works out its own and practices. At Adelaide, it lapped 14% quicker in the same car and never
+  touched a wall.
+
+If you'd like to make a track, see [Modding](docs/MODDING.md). Only share tracks you have permission to share.
 
 ## Also included
 

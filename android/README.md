@@ -44,6 +44,11 @@ See [docs/INPUT.md](../docs/INPUT.md#touch-controls-phones-and-tablets).
 rumble to the device's own motor while the controls in use have none (touch,
 or a controller without rumble).
 
+For a physical keyboard, leave **Controller** on **Auto** and **Keyboard** on.
+You can remap keys under **Settings → Controls → Player 1 menu buttons** even
+if **Keyboard only** isn't listed. The modern race layout has separate
+[driving keys](../docs/INPUT.md#race-controls).
+
 Phones and tablets start with dynamic resolution on and 2× MSAA
 (**Settings → Display**).
 

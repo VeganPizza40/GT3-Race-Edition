@@ -610,7 +610,7 @@ scene::Model load(ByteSpan d, const GlbOptions& opt, const std::string& name, st
             p.flags |= scene::kBrakeUnlit;
             std::fill(p.material.lamp_emission, p.material.lamp_emission + 3, 0.0f);
         }
-                p.material.shininess = role == Role::Paint ? 24.0f * opt.paint_shininess_multiplier
+        p.material.shininess = role == Role::Paint ? 24.0f * opt.paint_shininess_multiplier
                              : role == Role::Glass || role == Role::Metal ? 48
                              : 8 + 40 * (1 - rough);
         if (mat["extensions"].has("KHR_materials_unlit")) p.flags |= scene::kUnlit; // (vertex colours only)

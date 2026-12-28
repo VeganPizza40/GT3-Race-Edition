@@ -132,7 +132,7 @@ Online racing isn't ready yet. The menu shows it as coming soon.
 
 | | |
 |---|---|
-| ![A full field at Laguna Seca from the trackside](pictures/laguna-trackside.jpg) | ![Road cars racing through Hong Kong at night](pictures/hongkong-road.jpg) |
+| ![A full field at Laguna Seca from the trackside](pictures/laguna-trackside.jpg) | ![Road cars crossing the harbor bridge at Hong Kong at night](pictures/hongkong-road.jpg) |
 | ![Rally cars on snow at Ice Arena](pictures/ice-rally.jpg) | ![A pack of road cars at Tokyo R246](pictures/r246-road.jpg) |
 
 Most of the pictures on this page use cars or tracks from Gran Turismo 4.

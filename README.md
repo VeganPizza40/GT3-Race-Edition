@@ -132,7 +132,9 @@ Online racing isn't ready yet. The menu shows it as coming soon.
 
 ## What you need
 
-- A Mac with an Apple chip (M1 or later) and macOS 12 or later
+- One of these:
+  - **Windows:** a 64-bit PC with Windows 10 or 11
+  - **Mac:** an Apple chip (M1 or later) and macOS 12 or later
 - A disc image (`.iso` or `.chd`) of your own copy of Gran Turismo 3 A-Spec
 - Optional: a disc image of your own copy of Gran Turismo 4, and about 1.5 GB of free space for its cars and tracks
 
@@ -141,13 +143,25 @@ tested.
 
 ## Installing
 
-1. Download the Mac zip from the [latest release](../../releases/latest) and open it.
-2. Drag **GT3 Race Edition** into your Applications folder and open it.
-3. The first time, macOS says it can't check the app, because the app isn't registered with Apple. Choose **Done**, not
+Download the zip for your computer from the [latest release](../../releases/latest).
+
+**Windows**
+
+1. Unzip it into a folder of its own.
+2. Open **GT3 Race Edition**. If Windows says it protected your PC, choose **More info**, then **Run anyway**. That's because
+   the app isn't signed.
+
+**Mac**
+
+1. Open the zip, drag **GT3 Race Edition** into your Applications folder and open it.
+2. The first time, macOS says it can't check the app, because the app isn't registered with Apple. Choose **Done**, not
    Move to Trash.
-4. Open **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway** next to GT3 Race Edition. You
+3. Open **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway** next to GT3 Race Edition. You
    only have to do this once.
-5. Press **Choose disc image** and pick your Gran Turismo 3 image.
+
+**Then, on either one**
+
+Press **Choose disc image** and pick your Gran Turismo 3 image.
 
 The game then asks once if you have Gran Turismo 4. You can add it there, or later in **Settings > Disc & saves**. Leave the
 disc images where they are, because the game reads them every time it runs.
@@ -161,22 +175,20 @@ them here.
 
 **Does it work without Gran Turismo 4?** Yes. You just won't see the GT4 cars and tracks.
 
-**Is there a Windows version?** Not yet.
-
-**Does it work on Intel Macs?** No, only on Macs with an Apple chip.
+**Which computers does it run on?** 64-bit Windows PCs and Macs with an Apple chip. It doesn't run on Intel Macs.
 
 **Which controllers work?** Most controllers and many wheels work when you plug them in, and so does the keyboard. You can
 change everything in **Settings > Controls**.
 
-**Where are my saves?** In `~/Library/Application Support/GT3RaceEdition`.
+**Where are my saves?** On Windows, in `%APPDATA%\GT3RaceEdition`. On a Mac, in `~/Library/Application Support/GT3RaceEdition`.
 
 **I found a problem. Where do I report it?** Open an [issue](../../issues) here and say which car and track you were using.
 Please don't report it to GT3 Revisited, which is a separate project.
 
 ## Building it yourself
 
-You need CMake 3.21 or later and a C++20 compiler, such as the one in Xcode's Command Line Tools. SDL is downloaded and
-built if you don't have it.
+You need CMake 3.21 or later and a C++20 compiler, such as Visual Studio 2022 on Windows or Xcode's Command
+Line Tools on a Mac. SDL is downloaded and built if you don't have it.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -185,7 +197,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-This makes `build/gt3r.app`. For adding your own cars and tracks, see [Modding](docs/MODDING.md).
+On a Mac this makes `build/gt3r.app`. On Windows, add `--config Release` to the second command.
+
+For adding your own cars and tracks, see [Modding](docs/MODDING.md).
 
 ## Credits
 

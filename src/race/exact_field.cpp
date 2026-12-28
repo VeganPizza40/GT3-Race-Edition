@@ -792,8 +792,9 @@ public:
         for (int i = 0; i < race_->size(); ++i)
             if (const int n = race_->tire_stops(i); n != tire_stops_[size_t(i)]) {
                 tire_stops_[size_t(i)] = n;
-                const auto& st = rs_.entries[size_t(i)].stop_tires;
-                const bool planned = n >= 1 && n <= 3 && st[size_t(n - 1)][0];
+                // (a replay has no start setup of its own: the record's entries)
+                const std::vector<ex::StartEntry>& entries = play_ ? play_->entries : rs_.entries;
+                const bool planned = n >= 1 && n <= 3 && size_t(i) < entries.size() && entries[size_t(i)].stop_tires[size_t(n - 1)][0];
                 LOG_INFO("Race (exact): car %d stop %d: %s", i, n, planned ? "the plan's tyres" : "fresh tyres of the set it is on");
             }
         if (play_ && playback_.done() && !play_end_ && !jumped_) { // the replay's last frame: the recorded race again?

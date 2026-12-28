@@ -102,9 +102,11 @@ struct Scenario {
     std::vector<std::string> opponents = {}, skills = {};
     bool no_rubber_band = false;
     int player_slot = -1;
+    int wear_x = 0, laps = 0; // tire wear, this many times faster (0 off: the event's); laps other than the event's
 };
 
 struct Result {
+    int stops = 0; // the live run's pit stops for tires
     int steps = 0, differing = 0, first = -1, frames = 0, changes = 0;
     size_t bytes = 0;
     bool matched = false;
@@ -136,7 +138,15 @@ Result round_trip(const Scenario& sc) {
     o.course = ev->course;
     o.kind = sc.kind;
     o.config = sc.config;
-    o.laps = battle ? 2 : ev->laps;
+    o.laps = battle ? 2 : sc.laps > 0 ? sc.laps : ev->laps;
+    if (sc.wear_x > 0) {
+        cfg.tire_wear = 1, o.wear_x = sc.wear_x;
+        for (const std::string& l : sc.opponents) { // each with a tire plan (its stops are counted)
+            race::ExactCarSource src{l};
+            for (auto& t : src.tire_tune) t.wear = 1.01f;
+            cfg.opponent_sources.push_back(src);
+        }
+    }
     o.player.car = {car};
     o.player.pedal_style = 0;
     if (battle) o.second.car = {car};
@@ -195,6 +205,7 @@ Result round_trip(const Scenario& sc) {
         hashes.push_back(ex::race_hash(a));
         if (k % 300 == 299 || k + 1 == sc.steps) images.push_back(snap(a));
     }
+    for (int i = 0; i < a.size(); ++i) out.stops += a.tire_stops(i);
     // Through a replay file.
     race::Replay r;
     r.course = ev->course, r.car = car, r.event = sc.event;
@@ -300,6 +311,18 @@ TEST(exact_replay_round_trip) {
         const Result r = round_trip(s);
         CHECK(r.steps == s.steps && r.frames == s.steps && r.differing == 0 && r.matched);
     }
+}
+
+// Cars stop for tires in the race: its replay plays through the stops (it crashed at the first one, 1.0.0).
+TEST(exact_replay_pit_stops) {
+    if (!database() || !program()) SKIP("needs GT3R_DISC");
+    Scenario s{"pit stops", "Gsunday_e_0001", "r34_gtr_v_99"};
+    s.opponents = {"raybrig_nsx_00", "castrol_supra_00", "calsonic_gtr_00"};
+    s.no_rubber_band = true;
+    s.config = 3, s.steps = 16000, s.laps = 12, s.wear_x = 20;
+    const Result r = round_trip(s);
+    CHECK(r.stops > 0);
+    CHECK(r.steps == s.steps && r.differing == 0 && r.matched);
 }
 
 namespace {

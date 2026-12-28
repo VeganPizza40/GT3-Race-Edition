@@ -134,7 +134,7 @@ Anyone is free to copy, modify, publish, use, compile, sell, or distribute the o
 ## dr_flac
 
 libchdr embeds dr_flac (public domain or MIT-0). The copy in
-`third_party/dr_libs` is credited in `README.md`.
+`third_party/dr_libs` is credited in `docs/GT3_REVISITED.md`.
 
 ## SDL
 

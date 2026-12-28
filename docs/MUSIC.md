@@ -21,7 +21,7 @@ converted or uploaded.
 **Windows, macOS, Linux.** **Music folder** opens a folder dialog: pick a
 folder you already have (your Music folder, say). **Open music folder** shows
 the game's own `music/` folder, in the [user data
-folder](../README.md#user-data-folder), in the file manager. **Use the game's
+folder](GT3_REVISITED.md#user-data-folder), in the file manager. **Use the game's
 music folder** goes back to it after you chose another one.
 
 **Android.** Either:
@@ -115,7 +115,7 @@ starts), and the next one in your list while it plays, and remembers both.
   follow a steady beat rather than the song.
 - The game keeps `music_playlist.txt` (your lists) and `music_songs.txt` (the
   songs found and how loud each is) in the user data folder; `[music]` and
-  `[options]` in `config.ini` hold the settings ([README](../README.md#settings)).
+  `[options]` in `config.ini` hold the settings ([README](GT3_REVISITED.md#settings)).
 
 ## Troubleshooting
 

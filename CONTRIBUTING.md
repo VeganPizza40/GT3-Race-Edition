@@ -42,7 +42,7 @@ cmake --build build -j
 ```
 
 Per-platform notes (macOS, Windows, Linux packages, the MinGW cross build,
-Android and release packaging) are in [README](README.md#building),
+Android and release packaging) are in [README](docs/GT3_REVISITED.md#building),
 [docs/dev/PLATFORMS.md](docs/dev/PLATFORMS.md) and
 [android/README.md](android/README.md).
 

@@ -276,7 +276,7 @@ std::string recipe_path(const ModCourse& c, const std::string& value) {
 }
 
 std::string mod_course_key(const ModCourse& c, const std::string& disc_path) {
-    std::string key = "converter " + std::to_string(kConverterVersion) + "\n"; // (not where it lies: a moved data folder keeps it)
+    std::string key = "converter " + std::to_string(kConverterVersion) + " given line\n"; // (not where it lies: a moved data folder keeps it)
     std::vector<std::string> files = {c.file, c.file + ".ad"};
     if (c.file.empty()) {
         files = {c.ini};

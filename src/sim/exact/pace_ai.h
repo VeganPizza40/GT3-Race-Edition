@@ -43,7 +43,8 @@ class CourseQuery;
 // From the course's main line (game line 6, or its fallback), moved off any wall it runs within `clear` metres of (walls:
 // the course's wall polylines, course frame: physics x = course x, physics y = -course z); empty without a line. With the
 // road (`road` set): the racing line, the least curving line within the road's drivable width either side of the main line
-// (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls); `passes` > 1: its tight corners solved
+// (tarmac and kerbs, `edge` metres in from their edge for the car's centre, and `clear` from the walls); `passes` 0: the main line kept as
+// the course gives it (off the walls, smoothed; rooms beside it kGivenRoom at most), > 1: its tight corners solved
 // again from the line found, which opens them out. `nudges`: a course's own corrections, added last.
 //
 // A nudge moves the line sideways (metres, > 0 to the left) by a smooth curve: a cubic B-spline whose knots lie `step` metres

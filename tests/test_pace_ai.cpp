@@ -13,7 +13,10 @@
 #include "sim/exact/race_record.h"
 #include "vfs/vfs.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
+#include <string>
 
 using namespace gt3r;
 namespace ex = gt3r::sim::exact;
@@ -126,6 +129,43 @@ TEST(pace_ai_nudge_moves_line) {
     }
     CHECK(most > 0.9 && most < 1.05); // (two thirds of the knot's weight, to the left: inside)
     CHECK(far < 1e-3);
+}
+
+// A course file that says so (slot 47, pace_line=given; the converted GT4 Revisited mods) is driven on its own line, with no
+// more room beside it than a track is wide; the same file without it on the line solved over its road.
+TEST(pace_ai_given_line) {
+    using F = decltype(ex::AiPoint::x);
+    Disc* disc = test::test_disc();
+    if (!disc) SKIP("needs GT3R_DISC");
+    std::optional<Bytes> core = disc->volume().read_program();
+    const ex::ProgramData data = ex::ProgramData::load(CoreImage::decode(*core));
+    Bytes file = disc->volume().read(*disc->volume().find("courses/US/laguna"));
+    CHECK(!ex::RaceCourse::load(file, data)->pace_given);
+    while (file.size() % 64) file.push_back(0);
+    const u32 at = u32(file.size());
+    const std::string own = "GT3Rpace_line=given\n";
+    file.insert(file.end(), own.begin(), own.end());
+    file.resize(file.size() + 64 - file.size() % 64);
+    for (int b = 0; b < 4; ++b) file[47 * 4 + size_t(b)] = u8(at >> (8 * b));
+    const std::shared_ptr<const ex::RaceCourse> c = ex::RaceCourse::load(file, data);
+    CHECK(c->pace_given);
+    const ex::PacePath line = ex::pace_path(c->ai, c->road.walls, F(2.3f)); // (the main line, off the walls)
+    const ex::PacePath given = ex::pace_path(c->ai, c->road.walls, F(2.3f), c->query.get(), F(1.1f), 0);
+    const ex::PacePath solved = ex::pace_path(c->ai, c->road.walls, F(2.3f), c->query.get(), F(1.1f), 1);
+    CHECK(line.ok() && given.ok() && solved.ok());
+    const auto far = [&](const ex::PacePath& p) {
+        double most = 0;
+        for (const ex::PacePoint& q : p.p) {
+            double best = 1e9;
+            for (const ex::PacePoint& l : line.p) best = std::min(best, std::hypot(double(q.x.host()) - l.x.host(), double(q.y.host()) - l.y.host()));
+            most = std::max(most, best);
+        }
+        return most;
+    };
+    CHECK(far(given) < 1.5 && far(given) < far(solved));
+    float room = 0;
+    for (const ex::PacePoint& q : given.p) room = std::max({room, q.room_l.host(), q.room_r.host()});
+    CHECK(room > 0 && room <= 5.0f);
 }
 
 TEST(pace_ai_record_keeps_pace) {

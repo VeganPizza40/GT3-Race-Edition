@@ -1184,7 +1184,8 @@ on dirt tires. A course put together from parts (`[course] base`, `[parts]`)
 is built the same way: a part with a `/` in it is a file of the mod's, the others are courses of the player's GT4 disc. When the
 mod brings its own road and scenery it is made without that disc too, less the parts only the disc has (a sky, say). A pit lane
 that runs under or over the track gets road pieces of its own, so neither level meets the other's walls, and the pit speed limit
-ends before a pit exit's bend that is too tight for it. Car lamp glows are held to the strongest of GT4's own. `[conditions]` and `[weather]` do nothing here.
+ends before a pit exit's bend that is too tight for it. CPU cars drive the course's own racing line (line 6) as the mod
+gives it, so a paved run-off is not cut across. Car lamp glows are held to the strongest of GT4's own. `[conditions]` and `[weather]` do nothing here.
 
 The scenery (slot 1) can be a binary glTF (`.glb`) instead of a GTM1 model, for a course built
 outside the game. It is drawn pre-lit: each vertex's colour (times the material's base colour and

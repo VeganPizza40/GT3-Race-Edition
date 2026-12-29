@@ -144,6 +144,7 @@ std::shared_ptr<const RaceCourse> RaceCourse::load(ByteSpan file, const ProgramD
             at = end + 1;
             const size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
+            if (line.substr(0, eq) == "pace_line") c->pace_given = line.substr(eq + 1) == "given";
             if (line.substr(0, eq) == "pace_edge") {
                 const double v = std::atof(line.c_str() + eq + 1);
                 if (0.5 <= v && v <= 4.0) c->pace_edge = v;
@@ -637,7 +638,9 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         // Since StartEntry::pace_rev 1: the tight corners' line solved three times over, but for the courses it did not suit.
         const bool rev1 = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev != 0; });
         const bool rev3 = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 3; });
-        int passes = rev1 ? course_passes(course_->road_hash) : 1;
+        // Since 4: a downloaded course that says so keeps its own line (its maker knows the track's limits; the road's data may not).
+        const bool given = course_->pace_given && std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 4; });
+        int passes = given ? 0 : rev1 ? course_passes(course_->road_hash) : 1;
         if (const char* e = std::getenv("GT3R_PACE_PASSES")) passes = std::atoi(e); // (dev)
         if (std::getenv("GT3R_PACE_LOG")) std::fprintf(stderr, "pace: road 0x%016llx, %d passes\n", (unsigned long long)course_->road_hash, passes);
         const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)

@@ -69,6 +69,9 @@ void resample(std::vector<F>& xs, std::vector<F>& ys) {
 // tarmac run-off with it). It stays drivable at tarmac grip; only the racing line keeps off it. Nothing else reads the bit.
 constexpr u8 kRunOffFlag = 0x40;
 
+// How far to a side of a course's own line, driven as given (pace_path, no passes), cars race side by side (m).
+const F kGivenRoom = F(5.0f);
+
 // Whether a triangle counts as the racing line's road: tarmac, kerb or paved (materials 0, 1, 7, 8, 9), not the pit lane
 // and not marked run-off.
 bool line_road(u8 mat, u8 flags) {
@@ -344,7 +347,8 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
     // with their spacing): `passes` > 1 solves again from the line found, the corners tighter than 150 m only.
     const F tight = F(150.0f);
     if (road)
-        for (int r = 0; r < std::max(passes, 1); ++r) racing_line(xs, ys, *road, edge, clear, wall_gaps, r == 0 ? kZero : tight);
+        for (int r = 0; r < passes; ++r) racing_line(xs, ys, *road, edge, clear, wall_gaps, r == 0 ? kZero : tight);
+    if (road && passes == 0) smooth(14); // (a given line's jitter: at Spa, 715 steering reversals in three laps down to 402)
     smooth(2);
     const size_t m = xs.size();
     if (m < 32) return out;
@@ -472,6 +476,9 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
                 const size_t q = size_t((s64(i) + k + s64(m)) % s64(m));
                 a = ee::min(a, rl[q]), b = ee::min(b, rr[q]);
             }
+            // (the course's own line: its paved run-off may be tarmac to the road's data, so no further from the line than a
+            // track is wide)
+            if (passes == 0) a = ee::min(a, kGivenRoom), b = ee::min(b, kGivenRoom);
             out.p[i].room_l = a, out.p[i].room_r = b;
         }
     }

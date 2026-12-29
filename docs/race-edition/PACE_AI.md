@@ -63,6 +63,13 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     cars, three laps each; the search's mean, not its luckiest line). Alone, 11 cars: -1.3 % a lap, all quicker; Mobil NSX
     92.05 -> 90.2 s, Formula Gran Turismo 73.7 -> 72.6. Fields of 16 and 32 (Formula, GT500, Le Mans, road): mean lap 0.5 to
     2 % quicker, walls 0.05-0.37 a car-lap (0.06-0.28 before). GT3R_PACE_NUDGE (dev) tries others on any course.
+- **Rules 4** (2026-12-29): *a downloaded course's own line.* A course file that says `pace_line=given` (slot 47, key=value lines after
+    "GT3R") is driven on its main line as its maker drew it: smoothed (14 passes) and kept off walls, not solved again
+    (`pace_path`, 0 passes), and cars race side by side within 5 m of it. The converter writes it into every GT4 Revisited mod
+    course: their paved run-off reads as the track's tarmac, and our line cut across it (Yas Marina: up to 22 m from the mod's).
+    32 cars, median and furthest distance from the given line: Yas Marina 3.9 / 14.7 -> 0.65 / 5.2 m, Spa 0.8 / 18.6 -> 0.45 / 5.5,
+    Interlagos 1.8 / 8.1 -> 0.7 / 5.3, Bathurst 0.6 / 6.3 -> 0.45 / 6.3. A Corvette alone: Yas Marina 111.1 -> 114.3 s, Spa 135.9 -> 140.5,
+    Bathurst 127.7 -> 127.7, Interlagos 97.3 -> 95.3. The disc's courses and our own mods' (Spa 2013, Interlagos, Adelaide) are as before.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

@@ -12,6 +12,7 @@
 #include "formats/model/gltf_export.h"
 #include "gt4r/formats/course/ai_line.h"
 #include "gt4r/formats/course/course_file.h"
+#include "formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
 
 #include <algorithm>
@@ -2061,6 +2062,12 @@ Bytes import_course_files(ByteSpan data, ByteSpan ab, const std::string& name, B
     }
     std::set<int> slots(std::begin(kDonorSlots), std::end(kDonorSlots));
     slots.insert({28, 31});
+    // A mod's course: the Pace AI drives its own racing line (race.cpp RaceCourse::load). Such files often have paved run-off
+    // that reads as the track's tarmac, and a line of our own cut across it (Yas Marina: 22 m from the mod's).
+    if (name.empty()) {
+        static const std::string own = "GT3Rpace_line=given\n";
+        models[int(gt3r::course::kSlotTuning)] = Bytes(own.begin(), own.end());
+    }
     // The race display's course map: GT4's as it is (GT4 Revisited's docs/formats/race_display.md: GT3's layout and
     // world-to-map transform, with a table of the road's edges after it that GT3 does not read).
     Bytes course_map;

@@ -1342,6 +1342,18 @@ TEST(race_result_panel_pages) {
     CHECK(near_time(total_open - points_open, 2.72 + 10.5));
     CHECK(near_time(run(f, i, 0, -1, 6000) - total_open, 2.72 + 15.0));
 
+    // Race Edition: scrolling the rows starts the page's timer again, on the last page too.
+    f.reset(true);
+    CHECK(run(f, 0, 0, -1, 960) < 0); // 16 s: RACE RESULTS up for 8 s
+    f.keep_open();
+    int held = 960;
+    for (; held < 6000 && f.page() == race::ResultPage::Results; ++held) CHECK(!f.update(held * kStep, rows, true, false));
+    CHECK(near_time(held * kStep, 16.0 + 10.5));
+    f.reset(false);
+    CHECK(run(f, 0, 0, -1, 1200) < 0);
+    f.keep_open();
+    CHECK(near_time(run(f, 1200, 0, -1, 6000), 20.0 + 15.0));
+
     // Confirm turns each page as soon as it is shown, with the fade-out between; POINTS runs no timer while cars are
     // racing, TOTAL POINT always does.
     f.reset(true);

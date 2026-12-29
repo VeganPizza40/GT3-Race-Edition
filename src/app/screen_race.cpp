@@ -214,6 +214,8 @@ void RaceScreen::on_event(App& app, const SDL_Event& e) {
     if (scene_ && preset_.scene_edit && scene_edit_event(e)) return; // (the free camera takes the mouse)
     if (stage_ == Stage::Drive) camera_.handle_event(e);
     if (stage_ == Stage::Select) xr_list_.event(e);
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && !quick_ && !paused_ && e.wheel.y != 0)
+        scroll_results(e.wheel.y > 0 ? -std::max(1, int(std::lround(e.wheel.y))) : std::max(1, int(std::lround(-e.wheel.y))));
     if (quick_ || paused_) menu_pointer_.event(e); // (none while driving)
     else menu_pointer_.clear();
     // Mobile: going to the background pauses the race, like the console.

@@ -624,6 +624,18 @@ void RaceScreen::draw_sport_pause(Ui& ui) {
 
 // --- the results panel ---------------------------------------------------------------------------------------------
 
+bool RaceScreen::result_scrolls() const {
+    if (!sport_menus() || !players_done() || replaying_ || finish_menu_shown_ || !field_ || (two_player_ && !split_race_)) return false;
+    const race::ResultPanelView pv = result_panel_.view(finish_wait_);
+    return pv.t >= pv.delay && pv.alpha >= 1 && field_->opponents() + (split_race_ ? 2 : 1) > kResultFits;
+}
+
+void RaceScreen::scroll_results(int rows) {
+    if (!result_scrolls()) return;
+    result_scroll_ += rows;
+    result_panel_.keep_open(); // (it does not turn the page on someone reading)
+}
+
 void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
     float ex = 0;
@@ -642,15 +654,22 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
     hv.ox = v.x(X - 48); // (the heading over the panel)
     // (below the rear-view mirror, which the HUD keeps at the top)
     heading(ui, hv, total ? "STANDINGS" : points ? "POINTS" : "RACE RESULTS", sport_summary(), a, kRed, Color{255, 225, 210}, 262);
-    const float top = 290, head = 44, rh = 62;
+    const float top = kResultTop, head = kResultHead, rh = kResultRow;
     const int n = int(rows.size());
-    const int fits = int((1000 - top - head - 50) / rh), shown = std::min(n, fits);
+    const int shown = std::min(n, kResultFits);
+    if (pv.page != result_page_) result_page_ = pv.page, result_follow_ = true, result_scroll_ = 0;
     int first = 0;
     const int mine = int(std::find_if(rows.begin(), rows.end(), [](const ResultRow& r) { return r.player; }) - rows.begin());
     if (mine < n && mine >= shown) first = std::min(n - shown, mine - shown / 2);
+    if (result_scroll_ && n > shown) {
+        if (std::exchange(result_follow_, false)) result_top_ = first;
+        result_top_ = std::clamp(result_top_ + result_scroll_, 0, n - shown);
+    }
+    result_scroll_ = 0;
+    if (!result_follow_) first = result_top_ = std::clamp(result_top_, 0, n - shown);
     std::vector<int> at; // (the rows shown; player 2's in place of the nearest end's when it is not among them)
     for (int k = 0; k < shown; ++k) at.push_back(first + k);
-    if (split_race_ && shown > 1) {
+    if (split_race_ && result_follow_ && shown > 1) {
         const int other = int(std::find_if(rows.begin(), rows.end(), [](const ResultRow& r) { return r.car == -2; }) - rows.begin());
         if (other < first) at.front() = other;
         else if (other < n && other >= first + shown) at.back() = other;
@@ -712,7 +731,14 @@ void RaceScreen::draw_sport_results(App& app, Ui& ui) {
         } else if (best > 0) foot = "YOUR BEST LAP  " + text::game_text_to_utf8(race::menu_time_text(best), hud_.fonts().jis());
     }
     ui.text_face(FontFace::Wide, v.s(11), v.x(X + 24), v.y(fy + 32), foot, with_alpha(kDim, a));
-    text_right(ui, FontFace::Wide, v.s(11), v.x(X + Wd - 24), v.y(fy + 32), "{Cross} CONTINUE", with_alpha(kDim, a));
+    std::string keys = "{Cross} CONTINUE";
+    if (n > shown) { // more cars than rows: where the list is, and a bar down its right edge
+        keys = std::to_string(first + 1) + "\xe2\x80\x93" + std::to_string(first + shown) + " OF " + std::to_string(n) + "    {Up}{Down} SCROLL    " + keys;
+        const float bh = float(shown) * rh, th = bh * float(shown) / float(n);
+        ui.fill(v.x(X + Wd - 5), v.y(top + head), v.s(5), v.s(bh), with_alpha(Color{255, 255, 255, 26}, a));
+        ui.fill(v.x(X + Wd - 5), v.y(top + head + (bh - th) * float(first) / float(n - shown)), v.s(5), v.s(th), with_alpha(kCream, a));
+    }
+    text_right(ui, FontFace::Wide, v.s(11), v.x(X + Wd - 24), v.y(fy + 32), keys, with_alpha(kDim, a));
 }
 
 // --- the replay --------------------------------------------------------------------------------------------------

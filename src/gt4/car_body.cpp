@@ -110,13 +110,23 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
         for (size_t i = 0; i < m.meshes.size(); ++i) {
             scene::Mesh& to = m.meshes[i];
             const scene::Mesh& from = pressed.meshes[i];
+            // Each where GT4 draws it, after the shape before it: a lit lens under a clear cover is drawn first (last, the
+            // cover's depth would hide it: the Xanavi GT-R's rings).
+            std::vector<std::string> to_marks;
+            for (const scene::Primitive& p : to.primitives) to_marks.push_back(mark(to, p));
+            size_t place = 0;
             for (const scene::Primitive& p : from.primitives) {
-                if (base_marks.count(mark(from, p))) continue;
+                const std::string k = mark(from, p);
+                if (base_marks.count(k)) {
+                    const auto it = std::find(to_marks.begin() + std::ptrdiff_t(place), to_marks.end(), k);
+                    if (it != to_marks.end()) place = size_t(it - to_marks.begin()) + 1;
+                    continue;
+                }
                 scene::Primitive q = p;
                 q.first_index = u32(to.indices.size());
-                for (u32 k = p.first_index; k < p.first_index + p.index_count; ++k) {
+                for (u32 n = p.first_index; n < p.first_index + p.index_count; ++n) {
                     to.indices.push_back(u32(to.vertices.size()));
-                    to.vertices.push_back(from.vertices[from.indices[k]]);
+                    to.vertices.push_back(from.vertices[from.indices[n]]);
                 }
                 q.material.valid = true;
                 q.material.lamp_emission[0] = 1.2f, q.material.lamp_emission[1] = 0.25f;
@@ -124,13 +134,20 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
                 // its glow alone; GT3's evening and night models have lit lenses), brighter while braking.
                 if (lights) std::fill(q.material.emission, q.material.emission + 3, 0.6f);
                 else q.flags |= scene::kBrakeLit;
-                to.primitives.push_back(q);
+                to.primitives.insert(to.primitives.begin() + std::ptrdiff_t(place), q);
+                to_marks.insert(to_marks.begin() + std::ptrdiff_t(place), k);
+                ++place;
                 ++on_n;
             }
         }
     if (lights)
         for (scene::Mesh& mesh : m.meshes)
             std::erase_if(mesh.primitives, [](const scene::Primitive& p) { return (p.flags & scene::kBrakeUnlit) != 0; });
+    // A shine pass lies on a shape that has left its depth: it leaves none itself. It is drawn without an alpha test
+    // (model.frag), so over the shape's holes its depth would hide the lamps in them (the Xanavi GT-R's rear panel).
+    for (scene::Mesh& mesh : m.meshes)
+        for (scene::Primitive& p : mesh.primitives)
+            if (p.material.valid && p.material.specular_local && (p.flags & scene::kAlphaBlend)) p.flags |= scene::kNoDepthWrite;
     // GT4's y = 0 is the body's underside at its ride height (docs/formats/model.md in GT4 Revisited: "Frame"); GT3's is
     // the ground. And the parts GT4 draws in each wheel's frame (brake discs and calipers: CarFile suspension links) are
     // modelled about the origin: in a still body they sit together under its middle, so they are left out (GT3 draws

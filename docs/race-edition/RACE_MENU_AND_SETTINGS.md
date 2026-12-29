@@ -27,3 +27,11 @@ own pad works in it as well as the menus'. Not in replays or online.
 - Save & use writes every changed camera to `[custom_camera<n>]`, puts the player on the one in view (remembered for the next
   race) and returns to the pause menu. Cancel puts back the view they had, asking first when something changed.
 - Settings -> Cameras keeps its own editor and look.
+
+## Scrolling the points
+
+- **After a race** (`RaceScreen::draw_sport_results`): results, points and standings with more cars than the panel's nine
+  rows scroll with Up / Down or the mouse wheel. The list follows the player's row until it is scrolled, and scrolling
+  starts the page's timer again (`race::ResultPanelFlow::keep_open`).
+- **The championship page** (`render_champ`): every driver, class by class in multiclass, scrolled a page at a time with
+  L1 / R1, or by the wheel or a drag over the list. The player's row stays at the bottom while it is out of sight.

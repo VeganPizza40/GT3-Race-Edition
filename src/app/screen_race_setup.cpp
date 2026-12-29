@@ -1360,6 +1360,7 @@ void RaceScreen::reset_run_state() {
     finish_menu_shown_ = false;
     all_done_at_ = -1;
     result_panel_.reset(championship() && !replaying_);
+    result_top_ = result_scroll_ = 0, result_follow_ = true, result_page_ = race::ResultPage::Results;
     exit_finished_ = false, overlay_delay_ = race::kRecordOverlayDelay;
     p1_won_ = p2_won_ = false;
     finish_record_rank_ = -1;

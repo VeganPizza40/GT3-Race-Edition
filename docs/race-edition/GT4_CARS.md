@@ -46,6 +46,9 @@ Two things differ between GT4's car files and GT3's:
 - **The brake discs and calipers.** GT4 draws them in each wheel's frame, so in a still body they sit together under
   its middle; `gt4-car` leaves them out (GT3 draws the wheels).
 
+- **What a lamp lies under.** The lit brake lens goes where GT4 draws it among the body's shapes (drawn last, the depth
+  of a clear cover hid it: the Audi R8 and A4), and a shine pass (`specular_local`, blended) writes no depth: it is drawn
+  without an alpha test, so over the holes of the shape it lies on its depth hid the lamps in them (the Xanavi GT-R).
 - **The lamps.** GT4 draws a lamp's lens in a switch of its draw program: callback 7 the lamp level (case 1: the lit
   head and marker lenses), callback 0 the brake (case 1: the lit brake lens, case 0 the unlit one; GT4 Revisited:
   docs/formats/model.md "Callbacks"). GT3's mod bodies have no switches, so `gt4-car` builds the body with the brake's

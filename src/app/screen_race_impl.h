@@ -1367,6 +1367,15 @@ private:
     bool quick_sounds_tried_ = false;
     ResultsOverlay results_;
     race::ResultPanelFlow result_panel_; // the panel's pages after the finish (1P races)
+    // Race Edition's panel with more cars than it has rows: Up / Down or the mouse wheel scroll it.
+    int result_top_ = 0;          // its first row shown
+    bool result_follow_ = true;   // kept on the player's row until scrolled
+    int result_scroll_ = 0;       // rows to scroll by, not yet drawn
+    race::ResultPage result_page_ = race::ResultPage::Results; // the page these are for
+    static constexpr float kResultTop = 290, kResultHead = 44, kResultRow = 62; // (design units)
+    static constexpr int kResultFits = int((1000 - kResultTop - kResultHead - 50) / kResultRow);
+    bool result_scrolls() const; // the panel is up, with rows out of sight
+    void scroll_results(int rows);
     TimeTrialOverlay tt_overlay_;
     LicenseResultOverlay license_overlay_;
     std::unique_ptr<render::PrizeView> prize_; // licence medal model

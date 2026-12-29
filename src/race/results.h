@@ -113,6 +113,8 @@ public:
     // `now`: seconds since the player finished (60 Hz steps); `rows`: the panel's rows. True when
     // the race ends.
     bool update(double now, size_t rows, bool all_done, bool confirm);
+    // Ours: the player is reading (scrolls the rows): the page's timer starts again.
+    void keep_open() { timer_ = std::max(timer_, page_ == ResultPage::TotalPoints || !championship_ ? 15.0 : 10.0); }
     ResultPage page() const { return page_; }
     ResultPanelView view(double now) const;
 

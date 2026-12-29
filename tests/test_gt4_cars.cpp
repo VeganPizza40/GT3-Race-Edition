@@ -131,3 +131,25 @@ TEST(gt4_car_paints) {
     }
     std::filesystem::remove_all(dir);
 }
+
+// The Xanavi GT-R's lit brake rings show through the holes of its rear panel: no shine pass leaves a depth.
+TEST(gt4_car_shine_leaves_no_depth) {
+    const char* disc = std::getenv("GT3R_GT4_DISC");
+    if (!disc || !*disc) SKIP("no GT4 disc (GT3R_GT4_DISC)");
+    const auto dir = std::filesystem::temp_directory_path() / "gt3r_test_gt4_shine";
+    std::filesystem::remove_all(dir);
+    CHECK(gt4::make_cars(disc, dir.string(), {"xanavi_nismo_gtr_03"}, [](size_t, size_t, const std::string&, const std::string&) { return true; }));
+    const auto glb = read_host_file((dir / "models/xanavi_nismo_gtr_03_gt4.glb").string());
+    CHECK(glb.has_value());
+    const scene::Model m = glb ? load_glb(*glb, {}, "xanavi") : scene::Model{};
+    int shine = 0, lit = 0;
+    for (const scene::Mesh& mesh : m.meshes)
+        for (const scene::Primitive& p : mesh.primitives) {
+                lit += (p.flags & scene::kBrakeLit) != 0;
+                if (!p.material.valid || !p.material.specular_local || !(p.flags & scene::kAlphaBlend)) continue;
+                ++shine;
+                CHECK((p.flags & scene::kNoDepthWrite) != 0);
+            }
+    CHECK(shine > 0 && lit > 0);
+    std::filesystem::remove_all(dir);
+}

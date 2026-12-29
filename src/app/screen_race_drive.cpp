@@ -731,6 +731,7 @@ void RaceScreen::update_drive(App& app, double dt) {
         const bool confirm = app.menu().pressed(PadButton::Cross) || app.menu().pressed(PadButton::Circle);
         // Races: once the panel is fully shown; time trials, machine tests and free runs: the
         // record overlay's 5 s (0.1 s after the top-speed test's EXIT), then 10 s more.
+        if (const int dv = app.menu().vertical()) scroll_results(dv);
         // 1P races: the panel's pages (race::ResultPanelFlow; a championship round's POINTS and TOTAL POINT).
         bool leave = field_ && (!two_player_ || split_race_)
                          ? result_panel_.update(finish_wait_, size_t(field_->opponents() + (split_race_ ? 2 : 1)), all_done, confirm)

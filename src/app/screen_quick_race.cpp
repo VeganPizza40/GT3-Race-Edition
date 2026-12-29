@@ -407,6 +407,7 @@ private:
             else if (a.kind == K::Hover || a.kind == K::Click) pointer_at(app, a);
             else if (page_ == Page::Events) scroll_list(a);
             else if (page_ == Page::Custom) scroll_grid(a);
+            else if (page_ == Page::Champ) scroll_standings(a);
             if (page_ != page || naming_) return; // (the rest was for a page no longer on screen)
         }
     }
@@ -2736,6 +2737,11 @@ private:
             go_back(app);
             return;
         }
+        if (const int d = int(m.pressed(PadButton::R1)) - int(m.pressed(PadButton::L1))) { // the standings
+            const int was = stand_top_;
+            stand_top_ = std::max(0, stand_top_ + d * stand_page_); // (its end: as it is drawn)
+            if (stand_top_ != was) picker_sound(app, "cursor");
+        }
         const int n = int(champ_items().size());
         if (int v = m.vertical()) {
             champ_sel_ = (champ_sel_ + v + n) % n;
@@ -2920,36 +2926,47 @@ private:
             ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(top + kGridHead - 9), gh, kFaint);
             const float pw = ui_font::width(FontFace::Wide, v.s(11), "POINTS");
             ui.text_face(FontFace::Wide, v.s(11), v.x(cx + cw - 22) - pw, v.y(top + kGridHead - 9), "POINTS", kFaint);
-            const std::vector<int> entrants = champ_entrants();
-            const std::vector<std::string> which = cls.empty() ? std::vector<std::string>{""} : chosen_classes();
-            constexpr float kHead = 30, kRow = 58, kFoot = 38;
-            const float room = bottom - top - kGridHead - kFoot - (cls.empty() ? 0 : kHead * float(which.size()));
-            const int per = std::max(2, int(room / kRow) / int(which.size()));
-            float y = top + kGridHead;
-            int hidden = 0;
-            for (size_t w = 0; w < which.size(); ++w) {
-                std::vector<int> order;
-                for (int e : c.standings(OpponentGrid::kMaxCars + 1, cls, which[w]))
-                    if (std::find(entrants.begin(), entrants.end(), e) != entrants.end()) order.push_back(e);
-                if (order.empty()) continue;
-                if (!cls.empty()) {
-                    const bool mine = std::find(order.begin(), order.end(), 0) != order.end();
-                    ui.fill(v.x(cx), v.y(y), v.s(cw), v.s(kHead), Color{0, 0, 0, 46});
-                    ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(y + 20), upper(short_class_name(which[w])) + (mine ? " \xc2\xb7 YOUR CLASS" : ""), kRedHi);
-                    y += kHead;
+            const std::vector<StandRow> rows = stand_rows(cls);
+            constexpr float kFoot = 38;
+            const float list = top + kGridHead, room = bottom - list - kFoot;
+            auto high = [](const StandRow& w) { return w.entrant < 0 ? kStandHead : kStandRow; };
+            // The rows from `from` on that fit into `space`: one past the last.
+            auto fit_from = [&](int from, float space) {
+                int i = from;
+                for (; i < int(rows.size()) && space >= high(rows[size_t(i)]); ++i) space -= high(rows[size_t(i)]);
+                return i;
+            };
+            const int count = int(rows.size()), me = int(std::find_if(rows.begin(), rows.end(), [](const StandRow& w) { return w.entrant == 0; }) - rows.begin());
+            const bool scrolls = fit_from(0, room) < count;
+            // Scrolled to its end, room is kept for the player's row (below the others while it is out of sight).
+            int last_top = 0;
+            if (scrolls)
+                while (last_top < count - 1 && fit_from(last_top, room - kStandRow) < count) ++last_top;
+            if (std::exchange(stand_for_, champ_at_) != champ_at_) stand_top_ = 0;
+            stand_top_ = std::clamp(stand_top_, 0, last_top);
+            int end = fit_from(stand_top_, room);
+            const bool pinned = me < count && (me < stand_top_ || me >= end);
+            if (pinned) end = fit_from(stand_top_, room - kStandRow);
+            stand_page_ = std::max(1, end - stand_top_ - 1);
+            float y = list;
+            int first_place = 0, last_place = 0; // (the entrants in sight, counted through the classes)
+            for (int i = 0; i < end; ++i)
+                if (rows[size_t(i)].entrant >= 0) ++last_place, first_place += i < stand_top_;
+            for (int i = stand_top_; i < end + (pinned ? 1 : 0); ++i) {
+                const StandRow& row = rows[size_t(i < end ? i : me)];
+                if (i == end) { // the player's own, out of sight above or below
+                    y = bottom - kFoot - kStandRow;
+                    ui.fill(v.x(cx), v.y(y) - v.s(2), v.s(cw), v.s(2), kRedHi);
                 }
-                // The first `per` (the player's row in place of the last when lower down).
-                std::vector<int> shown(order.begin(), order.begin() + std::min<size_t>(order.size(), size_t(per)));
-                const auto me = std::find(order.begin(), order.end(), 0);
-                if (me != order.end() && me - order.begin() >= per) shown.back() = 0;
-                hidden += int(order.size() - shown.size());
-                const int lead = c.points_of(order.front());
-                for (int e : shown) {
-                    if (y + kRow > bottom - kFoot) {
-                        ++hidden;
-                        continue;
-                    }
-                    const int pos = int(std::find(order.begin(), order.end(), e) - order.begin()) + 1;
+                if (row.entrant < 0) {
+                    ui.fill(v.x(cx), v.y(y), v.s(cw), v.s(kStandHead), Color{0, 0, 0, 46});
+                    ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(y + 20), upper(short_class_name(row.cls)) + (row.mine ? " \xc2\xb7 YOUR CLASS" : ""), kRedHi);
+                    y += kStandHead;
+                    continue;
+                }
+                {
+                    constexpr float kRow = kStandRow;
+                    const int e = row.entrant, pos = row.place, lead = row.lead;
                     const bool mine = e == 0;
                     const float X = v.x(cx), Y = v.y(y), W = v.s(cw), H = v.s(kRow);
                     if (mine) quad(r, X, Y, W, H, Color{220, 58, 18, 90}, Color{220, 58, 18, 12}, Color{220, 58, 18, 12}, Color{220, 58, 18, 90});
@@ -2983,9 +3000,17 @@ private:
                     y += kRow;
                 }
             }
-            std::string foot = hidden ? "+ " + std::to_string(hidden) + " MORE \xc2\xb7 " : "";
-            foot += "25-20-16-13-11-10-9-8-7-6-5-4-3-2-1";
-            ui.text_face(FontFace::Wide, v.s(10), v.x(cx + 22), v.y(bottom - 14), foot, kFaint);
+            const std::string scale = "25-20-16-13-11-10-9-8-7-6-5-4-3-2-1";
+            if (!scrolls) ui.text_face(FontFace::Wide, v.s(10), v.x(cx + 22), v.y(bottom - 14), scale, kFaint);
+            else {
+                const int all = int(std::count_if(rows.begin(), rows.end(), [](const StandRow& w) { return w.entrant >= 0; }));
+                ui.text_face(FontFace::Wide, v.s(11), v.x(cx + 22), v.y(bottom - 13),
+                             Ui::expand_prompts(std::to_string(first_place + 1) + "\xe2\x80\x93" + std::to_string(last_place) + " OF " +
+                                                std::to_string(all) + "    {L1}{R1} SCROLL"), kDim);
+                const float th = room * float(end - stand_top_) / float(count);
+                ui.fill(v.x(cx + cw - 5), v.y(list), v.s(5), v.s(room), Color{255, 255, 255, 26});
+                ui.fill(v.x(cx + cw - 5), v.y(list + (room - th) * float(stand_top_) / float(std::max(1, last_top))), v.s(5), v.s(th), kCream);
+            }
         }
 
         // --- Start ---
@@ -3002,6 +3027,46 @@ private:
         }
         ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_),
                      Ui::expand_prompts(std::string("{Cross} Choose    {Triangle} Back") + (c.finished() ? "" : "    {Start} Start round")), Color{214, 210, 206});
+    }
+
+    // The standings' rows: every entrant, class by class in multiclass (each class under its name).
+    struct StandRow {
+        int entrant = -1; // -1: a class's name
+        int place = 0, lead = 0;
+        std::string cls;
+        bool mine = false; // (a class: the player's)
+    };
+    static constexpr float kStandHead = 30, kStandRow = 58; // (design units)
+    int stand_top_ = 0, stand_page_ = 1;                    // the first row shown; the rows a press of L1 / R1 moves by
+    int stand_for_ = -1;                                    // the championship these are for
+    bool stand_drag_ = false;
+    int stand_drag_top_ = 0;
+    std::vector<StandRow> stand_rows(const std::vector<std::string>& cls) const {
+        const game::QuickChampionship& c = champ();
+        const std::vector<int> entrants = champ_entrants();
+        std::vector<StandRow> rows;
+        for (const std::string& k : cls.empty() ? std::vector<std::string>{""} : chosen_classes()) {
+            std::vector<int> order;
+            for (int e : c.standings(OpponentGrid::kMaxCars + 1, cls, k))
+                if (std::find(entrants.begin(), entrants.end(), e) != entrants.end()) order.push_back(e);
+            if (order.empty()) continue;
+            if (!cls.empty()) rows.push_back({-1, 0, 0, k, std::find(order.begin(), order.end(), 0) != order.end()});
+            for (size_t i = 0; i < order.size(); ++i) rows.push_back({order[i], int(i) + 1, c.points_of(order.front()), k, order[i] == 0});
+        }
+        return rows;
+    }
+    // A drag or the wheel over the standings scrolls them (clamped as they are drawn).
+    void scroll_standings(const PointerInput::Action& a) {
+        using K = PointerInput::Action::Kind;
+        const float k = sv_.k > 0 ? sv_.k : 1;
+        if (a.kind == K::DragEnd) {
+            stand_drag_ = false;
+        } else if (a.kind == K::Drag && a.sx / k >= col_c_x() && a.sy / k < lineup_bottom()) {
+            if (!stand_drag_) stand_drag_ = true, stand_drag_top_ = stand_top_;
+            stand_top_ = stand_drag_top_ - int(std::lround((a.y - a.sy) / k / kStandRow));
+        } else if (a.kind == K::Wheel && a.x / k >= col_c_x()) {
+            stand_top_ -= int(std::lround(a.wheel * 3));
+        }
     }
 
     // Behind a Sport page: the home scene (or a dark backdrop of its own), dimmed.

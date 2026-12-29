@@ -44,9 +44,9 @@ try modding. Zip the `example_coupe` folder and choose **Install from .zip** on 
 Mods screen, or copy the whole folder into the `mods` folder of your user data folder
 (the Mods screen shows where it is; **Open folder** opens it):
 
-- Windows: `%APPDATA%\GT3Revisited\GT3Revisited\mods\`
-- macOS: `~/Library/Application Support/GT3Revisited/GT3Revisited/mods/`
-- Linux: `~/.local/share/GT3Revisited/GT3Revisited/mods/`
+- Windows: `%APPDATA%\GT3RaceEdition\GT3RaceEdition\mods\`
+- macOS: `~/Library/Application Support/GT3RaceEdition/GT3RaceEdition/mods/`
+- Linux: `~/.local/share/GT3RaceEdition/GT3RaceEdition/mods/`
 - Android: in the Files app, under **GT3 Revisited** > `mods`
 
 A new mod is enabled (the Mods screen reads the folder again when you come back to

@@ -27,7 +27,7 @@ system that the code implements:
 | Movies | own MPEG-2 decoder, PSS demux, A/V sync ([dev/MOVIES.md](dev/MOVIES.md)) | ✅ done |
 | Game flow | GT Mode economy, licenses, Arcade, 2P split screen, replays, Replay Theater, Analyzer ([dev/GT_MODE.md](dev/GT_MODE.md)) | ✅ done |
 | Saves | native save library; PS2 save import and export | ✅ done |
-| Online | i.LINK Battle over UDP with a relay server ([dev/ONLINE.md](dev/ONLINE.md)) | ✅ done (new) |
+| Online | i.LINK Battle over UDP with a relay server ([dev/ONLINE.md](dev/ONLINE.md)) | ✅ done in GT3 Revisited; not yet offered in Race Edition, whose menu shows it as coming soon |
 
 Every system of the original is reimplemented. What is left is fidelity
 detail and platform coverage, listed under "Open" below.
@@ -122,12 +122,12 @@ Genuinely open items; each links to the detailed notes.
 - **Platforms** ([dev/PLATFORMS.md](dev/PLATFORMS.md)): performance on real
   Android devices, a real Linux desktop session, installing a mod on iOS (the
   rest has been played on an iPhone), signed/notarized macOS builds;
-  `.bin/.cue` and CHD images.
+  `.bin/.cue` images.
 - **European discs** ([COMPATIBILITY.md](COMPATIBILITY.md) "Physics on
   European and Japanese discs"): races run at 60 Hz, not the European
   release's 50 Hz, and its demonstrations are the US recordings.
-- **Modding** ([MODDING.md](MODDING.md) "Planned"): PNG texture replacement
-  packs, record-level data patches, new courses and events, scripting.
+- **Modding** ([MODDING.md](MODDING.md) "Planned"): record-level data patches,
+  scripting.
 
 ## Beyond the original
 

@@ -28,6 +28,24 @@ public:
     // The node list for a camera at (x, y, z); nullptr without data.
     const std::vector<u16>* visible(float x, float y, float z) const;
 
+    // Ours, for GT4's courses: every list draws the scenery far beyond what it names, so that none of it appears as the
+    // camera passes from one view point to the next (La Sarthe has 60 for 13.6 km). `boxes`: the nodes' bounds, by node.
+    // A list keeps its nodes and gets, before them and the farthest first, every node some list names - but not:
+    // - a stand-in, one the view points nearest to it do not name (GT4's coarse far copies of its ground and buildings);
+    // - a node in the box of a stand-in the list names: the original's choice there, or the two would fight for the depth.
+    // A stand-in whose box is a detailed node's own (GT4 Revisited's mods hold the whole course twice, and name the detailed
+    // half within some 85 m only) gives way to it within kDetailed m of the view point.
+    static constexpr float kDetailed = 250.0f;
+    struct Box {
+        float lo[3] = {1, 1, 1}, hi[3] = {-1, -1, -1}; // (lo > hi: a node without geometry)
+        bool valid() const { return lo[0] <= hi[0]; }
+    };
+    struct Extended {
+        double before = 0, after = 0; // nodes a list, on average
+        size_t nodes = 0, stand_ins = 0, paired = 0;
+    };
+    Extended look_further(const std::vector<Box>& boxes);
+
 private:
     struct Point {
         float x = 0, y = 0, z = 0;

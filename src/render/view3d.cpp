@@ -214,6 +214,21 @@ bool culled(const DrawItem& item, const Placed& m, const DrawOptions& opt, const
     return false;
 }
 
+// Whether an item with a min_size leaves a mesh out for its size or the frustum, before the mesh is placed (its matrix
+// is the dear part of a scenery of some 80000 meshes). Only meshes that stand as they are: no transform.
+bool left_out(const DrawItem& item, const GpuModel::MeshInfo& mesh, const DrawOptions& opt, const float planes[6][4], const Vec3& eye) {
+    if (item.min_size <= 0) return false;
+    static const Mat4 kNone{};
+    if (std::memcmp(&mesh.transform, &kNone, sizeof kNone) != 0 || std::memcmp(&item.transform, &kNone, sizeof kNone) != 0) return false;
+    const Vec3 c = mesh.center, d = c - eye;
+    const float r = mesh.radius;
+    if (r * r < dot(d, d) * item.min_size * item.min_size) return true;
+    if (opt.frustum_cull)
+        for (int k = 0; k < 6; ++k)
+            if (planes[k][0] * c.x + planes[k][1] * c.y + planes[k][2] * c.z + planes[k][3] < -r) return true;
+    return false;
+}
+
 // Calls f(i) for the item's meshes (indices into its model's meshes()) in draw order: the meshes
 // of DrawItem::nodes in the list's order, or every mesh in model order.
 template <class F>
@@ -1219,6 +1234,7 @@ bool View3D::upload_clipped(SDL_GPUCommandBuffer* cmd, const Mat4& view, const M
         for_each_mesh(item, [&](size_t mi) {
             const GpuModel::MeshInfo& mesh = meshes[mi];
             if (lod >= 0 && mesh.lod != lod) return;
+            if (left_out(item, mesh, opt, planes, eye)) return;
             const Placed m = place(item, mesh, eye);
             if (culled(item, m, opt, planes, view) || inside_guard_band(view_proj, m.center, m.radius, near_w, far_w))
                 return;
@@ -1900,6 +1916,10 @@ void View3D::encode(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Ma
         for_each_mesh(item, [&](size_t mi) {
             const GpuModel::MeshInfo& mesh = model->meshes()[mi];
             if (lod >= 0 && mesh.lod != lod) return;
+            if (left_out(item, mesh, opt, planes, eye)) {
+                ++stats_.meshes_culled;
+                return;
+            }
             const Placed m = place(item, mesh, eye);
             if (culled(item, m, opt, planes, view)) {
                 ++stats_.meshes_culled;

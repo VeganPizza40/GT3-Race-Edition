@@ -12,6 +12,7 @@
 // The cars take the list in turn; the first is the player's, which the AI drives too. trace= writes every car's state each
 // step (car, step, lap distance, x, y, speed km/h, steering, throttle, brake, lateral g / mu, wheels off the road).
 
+#include "gt4/gt4_courses.h"
 #include "game/race_classes.h"
 #include "tool.h"
 
@@ -88,7 +89,7 @@ int ai_bench(Disc& disc, const Args& a) {
 
     Volume& vol = disc.volume();
     Vfs vfs(&vol);
-    if (opt.count("mods")) vfs.scan_mods(opt["mods"], nullptr); // (mod cars and courses: a mods folder)
+    if (opt.count("mods")) vfs.scan_mods(opt["mods"], nullptr), gt4::attach(vfs, "", opt["mods"] + "/../gt4_cache"); // (mod cars and courses: a mods folder)
     data::CarDatabase db;
     if (!db.load(vfs)) {
         std::fprintf(stderr, "no car database\n");

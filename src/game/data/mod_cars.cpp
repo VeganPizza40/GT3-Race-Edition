@@ -116,6 +116,17 @@ bool valid_label(const std::string& l) {
     return true;
 }
 
+// Whether a [raw.<TABLE>] section is GT4 Revisited's: a table only GT4 has, a name in capitals as its guide writes them
+// (ours are written small), or one of its row suffixes (".all", ".<n>").
+bool gt4_raw_section(std::string_view section) {
+    std::string_view t = section.substr(4);
+    if (t.find('.') != std::string_view::npos) return true;
+    static const std::set<std::string_view> own = {"generic_car", "brakecontroller", "racingmodify", "natune", "turbinekit", "portpolish",
+        "enginebalance", "propellershaft", "fronttire", "reartire", "nos", "supercharger", "wing", "tiresize", "tirecompound", "tireforcevol"};
+    if (own.count(to_lower(t))) return true;
+    return t == to_upper_ascii(std::string(t));
+}
+
 std::optional<TableId> table_by_name(std::string_view n) {
     std::string s = to_lower(n);
     if (s == "body") return TableId::RacingModify;
@@ -244,6 +255,14 @@ std::vector<std::pair<float, float>> electric_curve(float torque_nm, float power
     return c;
 }
 
+// The mod's own engine sound banks for the car's sound number (files/sound/engine/<id>).
+bool ModCarDef::has_own_sound() const {
+    if (!sound_id || file.empty()) return false;
+    char id[40];
+    std::snprintf(id, sizeof id, "files/sound/engine/%05d", int(*sound_id));
+    return host_path_exists(mod_path(file, id));
+}
+
 std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error, std::vector<std::string>* warnings) {
     auto fail = [&](const std::string& m) -> std::optional<ModCarDef> {
         if (error) *error = m;
@@ -258,6 +277,12 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
         std::string sn = to_lower(sec.name);
         std::optional<TableId> raw;
         if (sn.rfind("raw.", 0) == 0) {
+            // A GT4 Revisited mod's bytes of GT4's own tables: they mean nothing here.
+            if (gt4_raw_section(sec.name)) {
+                d.gt4 = true;
+                warn("[" + sec.name + "]: Gran Turismo 4's own table, left out");
+                continue;
+            }
             raw = table_by_name(sn.substr(4));
             if (!raw) return fail("[" + sec.name + "]: unknown table");
         }
@@ -304,7 +329,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                     if (auto n = num()) d.price = u32(std::max(0.0, *n));
                 } else if (key == "category") {
                     std::string c = to_lower(v);
-                    d.category = u8(c == "race" ? 1 : c == "rally" ? 2 : 0);
+                    d.category = u8(c == "race" || c == "racing" ? 1 : // (racing: GT4 Revisited's word)
+                                     c == "rally" ? 2 : 0);
                     d.concept_car = c == "concept";
                 } else if (key == "fit_body") d.fit_body = to_lower(v) != "no" && v != "0" && to_lower(v) != "off";
                 else if (key == "driver_side") {
@@ -480,6 +506,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
             if (!known) warn("[" + sec.name + "] unknown key '" + key_raw + "'");
         }
     }
+    if (d.gt4) d.pokes.clear(); // (a GT4 mod: none of its bytes are GT3's)
     if (!valid_label(d.label)) return fail("[car] label must be 1-40 characters of a-z, 0-9 and _");
     if (d.name.empty()) return fail("[car] name is required");
     if (d.donor.empty() && d.records.empty())
@@ -521,7 +548,7 @@ void choose_race_class(const ModCarDef& def, float weight_kg, float ps, ModCar& 
     m.race.class_id = def.race_class, m.race.theme_id = def.theme;
     m.race.name = def.name;
     m.race.jgtc = game::mentions_jgtc(def.name) || game::mentions_jgtc(def.label) || game::mentions_jgtc(def.tag);
-    m.race.donor = def.donor;
+    m.race.donor = def.donor_named.empty() ? def.donor : def.donor_named; // (one found for it says nothing of its class)
     m.race.concept_car = def.concept_car;
     m.race.category = def.category ? int(*def.category) : -1;
     m.race.year = def.year ? int(*def.year) : 0;
@@ -796,7 +823,52 @@ bool add_exported_car(CarDatabase& db, const ModCarDef& def, std::string* error,
 
 } // namespace
 
+namespace {
+
+// The disc car a mod car is made from when this disc lacks the one it names (a car of GT4's, or of another region's disc):
+// the nearest in kind, drive, weight, power to weight and wheelbase. Null when the file says too little to tell.
+const Car* nearest_donor(const CarDatabase& db, const ModCarDef& def) {
+    float kw = def.power_kw.value_or(0);
+    for (const auto& [rpm, nm] : def.curve) kw = std::max(kw, rpm * nm / 9549.3f);
+    if (!def.weight_kg || kw <= 0) return nullptr;
+    const float weight = float(*def.weight_kg), kg_ps = weight / (kw * 1.35962f);
+    const auto off = [](float a, float b) { return a > 0 && b > 0 ? std::abs(std::log(a / b)) : 0.0f; };
+    const Car* best = nullptr;
+    float least = 1e9f;
+    for (const Car& c : db.cars()) {
+        if (db.mod_car(c.label) || c.bytes.size() <= 0xF1) continue;
+        const std::optional<Engine> en = db.engine(c.parts[6]);
+        const std::optional<Drivetrain> dt = db.drivetrain(c.parts[13]);
+        const CarDatabase::Summary s = db.summarize(c);
+        if (!en || !dt || !s.weight_kg || en->curve_peak_ps() <= 0) continue;
+        float d = off(weight, s.weight_kg) + off(kg_ps, float(s.weight_kg) / en->curve_peak_ps());
+        if (def.wheelbase_mm) d += 2 * off(*def.wheelbase_mm, s.wheelbase_mm);
+        if (def.drive && *def.drive != dt->drive_type) // (driven at the same end counts for most)
+            d += (*def.drive == u8(DriveType::FF)) != (dt->drive_type == u8(DriveType::FF)) ||
+                         (*def.drive == u8(DriveType::AWD)) != (dt->drive_type == u8(DriveType::AWD)) ? 0.9f : 0.3f;
+        if (c.bytes[0xF1] != def.category.value_or(0)) d += 0.8f;
+        if (d < least) least = d, best = &c;
+    }
+    return best;
+}
+
+} // namespace
+
 bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, const text::JisTable* jis) {
+    if (def.records.empty() && !def.electric && !db.car(def.donor)) {
+        const bool body = !def.model_file.empty() || !def.model_menu.empty() || !def.model_race.empty() || !def.model_time[1].empty();
+        if (const Car* near = body ? nearest_donor(db, def) : nullptr) {
+            LOG_INFO("Mod car '%s': its donor '%s' is not on this disc; made from the nearest car, '%s'", def.label.c_str(),
+                     def.donor.c_str(), near->label.c_str());
+            ModCarDef d = def;
+            d.donor = near->label, d.donor_named = def.donor;
+            d.pokes.clear();   // (offsets into the rows of the car it names)
+            d.model.clear();   // (a shell of that disc; its own body is drawn)
+            d.sound_id.reset(); // (that disc's engine sounds, unless the mod brings its own: kept below)
+            if (def.sound_id && def.has_own_sound()) d.sound_id = def.sound_id;
+            return add_mod_car(db, d, error, jis);
+        }
+    }
     auto fail = [&](const std::string& m) {
         if (error) *error = m;
         return false;
@@ -805,7 +877,7 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
     if (db.car(def.label) && !db.mod_car(def.label)) return fail("label '" + def.label + "' is already a disc car");
     if (!def.records.empty()) return add_exported_car(db, def, error, jis);
     const Car* donor = db.car(def.donor);
-    if (!donor) return fail("donor '" + def.donor + "' is not a car on this disc");
+    if (!donor) return fail("donor '" + def.donor + "' is not a car on this disc, and the file lacks the body, weight or power to find a like one by");
     if (db.mod_car(def.donor)) return fail("donor '" + def.donor + "' is a mod car; use a disc car");
     const u64 donor_code = db::id_hash(def.donor), car_code = db::id_hash(def.label);
 

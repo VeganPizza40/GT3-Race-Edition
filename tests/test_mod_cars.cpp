@@ -1724,3 +1724,35 @@ TEST(modcar_wheel_per_axle) {
         CHECK(bm.wheel == "bought" && !bm.own_rear_wheel());
     }
 }
+
+// --- GT4 Revisited's mod cars ---------------------------------------------------------
+
+TEST(modcar_gt4_revisited) {
+    std::string err;
+    // GT4's own tables and its word for a race car: read, its raw bytes left out; an unknown table is still an error.
+    const std::string text = "[car]\nlabel = g4\nname = G\ndonor = not_on_this_disc\ncategory = racing\n[body]\nweight_kg = 1240\n"
+                             "[powertrain]\ntype = engine\nmax_rpm = 8000\ncurve = 2000:400 6000:560 7500:500\n[drivetrain]\ndrive = MR\n"
+                             "[model]\nfile = models/g4.glb\n";
+    auto def = data::parse_mod_car(text + "[raw.RACINGMODIFY]\n0x10 = 1\n[raw.GEAR.all]\n0x10 = 2\n", &err);
+    CHECK(def && def->gt4 && def->pokes.empty() && def->category && *def->category == 1);
+    CHECK(!data::parse_mod_car(text + "[raw.nonsense]\n0x10 = 1\n", &err));
+    Disc* disc = test_disc();
+    if (!disc) SKIP("GT3R_DISC not set");
+    data::CarDatabase db;
+    CHECK(db.load(disc->volume()));
+    // Its donor is not on this disc: made from the nearest one, a race car like it; its class is not taken from that car.
+    def = data::parse_mod_car(text, &err);
+    CHECK(def.has_value());
+    const bool added = def && data::add_mod_car(db, *def, &err);
+    if (!added) std::printf("%s\n", err.c_str());
+    CHECK(added);
+    db.rebuild();
+    const data::ModCar* m = db.mod_car("g4");
+    CHECK(m && db.car(m->donor) && m->race.donor == "not_on_this_disc");
+    if (m && db.car(m->donor)) CHECK(db.car(m->donor)->bytes[0xF1] == 1);
+    // With no body of its own there is nothing to draw it with: refused, as before.
+    std::string bare = text.substr(0, text.find("[model]"));
+    bare.replace(bare.find("label = g4"), 10, "label = g5");
+    def = data::parse_mod_car(bare, &err);
+    CHECK(def && !data::add_mod_car(db, *def, &err) && err.find("not_on_this_disc") != std::string::npos);
+}

@@ -42,6 +42,9 @@ struct ModCarDef {
     std::string sound_bank; // [sound] bank: a folder of engine sound banks (engine/<id>, normal0/<id>...), mod-relative
     std::string mod; // providing mod id (filled by the loader)
     std::string file; // host path (filled by the loader)
+    std::string donor_named; // the donor the file names, when this disc lacks it and `donor` is the nearest car (add_mod_car)
+    bool gt4 = false;        // written for GT4 Revisited (its own tables named): no raw bytes taken
+    bool has_own_sound() const;
     std::optional<u16> year;
     std::optional<u32> price;
     std::optional<u8> category; // 0 production, 1 race, 2 rally

@@ -201,3 +201,80 @@ TEST(gt4_line_edits_pass_follow) {
     CHECK(std::abs(std::hypot(cl.pass1[0].x, cl.pass1[0].y) - 52) < 1e-6); // point 0 too
     CHECK(cl.pass2.size() == 8);                                           // the other line untouched
 }
+
+// --- a mod's course (GT4 Revisited) ---
+
+// A ring of radius 100 m as such a mod traces it: a point every 4 m, the headings mirrored.
+static std::vector<gt4::LinePoint> dense_ring(double r = 100) {
+    std::vector<gt4::LinePoint> L;
+    const int n = 300;
+    for (int i = 0; i < n; ++i) {
+        const double a = 2 * M_PI * i / n;
+        gt4::LinePoint p;
+        p.kind = 1, p.x = 2 * r * std::cos(a), p.y = 2 * r * std::sin(a), p.r = -2 * r, p.h = -a, p.brake = i == 40 ? 65 : 0;
+        L.push_back(p);
+    }
+    return L;
+}
+
+TEST(gt4_mod_lines_made_into_pieces) {
+    gt4::CourseLines cl{dense_ring(), dense_ring(98), dense_ring(102)};
+    gt4::piece_dense_lines(cl);
+    CHECK(cl.main.size() < 60 && cl.main.size() > 8);
+    CHECK(cl.pass1.size() == cl.main.size() && cl.pass2.size() == cl.main.size()); // (still point for point)
+    int braked = 0;
+    for (size_t i = 0; i < cl.main.size(); ++i) {
+        const gt4::LinePoint& p = cl.main[i];
+        braked += p.brake == 65;
+        CHECK(std::fabs((std::hypot(p.x, p.y)) - (200)) < 0.2);
+        if (i + 1 < cl.main.size()) CHECK(std::fabs((std::fabs(p.r)) - (200)) < 4);
+        // the travel direction (-sin h, cos h) runs the way the points do
+        const gt4::LinePoint& q = cl.main[(i + 1) % cl.main.size()];
+        CHECK((q.x - p.x) * -std::sin(p.h) + (q.y - p.y) * std::cos(p.h) > 0);
+    }
+    CHECK(braked == 1);
+    // GT4's own lines (long pieces) stay as they are.
+    gt4::CourseLines own{{}, {}, {}};
+    for (int i = 0; i < 40; ++i) own.main.push_back(dense_ring()[size_t(i * 7)]);
+    const double h = own.main[3].h;
+    gt4::piece_dense_lines(own);
+    CHECK(own.main.size() == 40 && own.main[3].h == h);
+}
+
+TEST(gt4_mod_single_line_walls_made_solid) {
+    // A straight road along x, 10 m wide, and a wall of one line beside it: there and back over the same points.
+    std::vector<std::pair<double, double>> road;
+    for (int x = 0; x <= 60; x += 2) road.push_back({x, 0});
+    const auto tarmac = [](double, double z) { return std::fabs(z) < 5; };
+    std::vector<gt4::RoadInput::Wall> W;
+    const double xs[] = {0, 20, 40, 20};
+    for (u32 k = 0; k < 4; ++k) W.push_back({{xs[k], 0, 6}, k == 0 ? 4u : k == 3 ? 0x10000u - 4 : 0u});
+    size_t made = 0;
+    const auto out = gt4::solid_walls(W, road, tarmac, &made);
+    CHECK(made == 1 && out.size() == 6 && out[0].tag == 6 && out[5].tag == 0x10000u - 6);
+    double near = 1e9, far = 0;
+    for (const auto& w : out) near = std::min(near, w.p.z), far = std::max(far, w.p.z);
+    CHECK(std::fabs((near) - (6)) < 1e-6); // its face where the line was, its back away from the road
+    CHECK(std::fabs((far) - (10)) < 1e-6);
+}
+
+TEST(gt4_mod_crossing_gates_trimmed) {
+    // Gates round a bend of radius 20 m, 30 m to each side: they all reach past the bend's centre.
+    std::vector<gt4::RoadInput::Gate> G;
+    std::vector<std::pair<double, double>> line;
+    for (int i = 0; i < 8; ++i) {
+        const double a = 0.2 * i, c = std::cos(a), s = std::sin(a), off = 0.5 * i;
+        line.push_back({20 * c + off, 20 * s});
+        G.push_back({{-10 * c + off, 0, -10 * s}, {50 * c + off, 0, 50 * s}, double(i)});
+    }
+    CHECK(gt4::trim_gates(G, line) > 0);
+    for (size_t i = 0; i + 1 < G.size(); ++i) {
+        const auto side = [&](const gt4::RoadInput::Gate& g, double x, double z) {
+            return (g.right.x - g.left.x) * (z - g.left.z) - (g.right.z - g.left.z) * (x - g.left.x);
+        };
+        const bool cross = side(G[i], G[i + 1].left.x, G[i + 1].left.z) * side(G[i], G[i + 1].right.x, G[i + 1].right.z) < 0 &&
+                           side(G[i + 1], G[i].left.x, G[i].left.z) * side(G[i + 1], G[i].right.x, G[i].right.z) < 0;
+        CHECK(!cross);
+    }
+    CHECK(gt4::trim_gates(G, line) == 0);
+}

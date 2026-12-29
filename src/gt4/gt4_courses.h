@@ -49,7 +49,18 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
 // converter from this disc, else made now and cached. "" when it cannot be (logged). For attach's files and tests.
 std::string course_file(Vfs& vfs, const std::string& label, const std::string& disc_path, const std::string& cache_dir);
 
-// Makes the listed courses, then the cars (gt4_cars.h), that are not cached yet on a thread of its own, one after another, so that the menus need
+// A GT4 Revisited mod's course: courses/<label>.ini with GT4's own files at files/crs/<label> and <label>.ad (one with a
+// GT3 course file too races with that). The game races it as it does the disc's: attach() gives its course file, made from
+// those two (no GT4 disc needed) and kept in <cache_dir>/mod_files.
+struct ModCourse {
+    std::string label;
+    std::string file; // the host path of files/crs/<label>
+};
+std::vector<ModCourse> mod_courses(const Vfs& vfs);
+bool mod_course_made(const ModCourse& c, const std::string& cache_dir);
+std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& cache_dir); // "" when it cannot be made (logged)
+
+// Makes the mods' GT4 courses, the listed courses, then the cars (gt4_cars.h), that are not cached yet on a thread of its own, one after another, so that the menus need
 // not wait for them (a course asked for meanwhile waits only for the one being made; course_file's lock). Destroying
 // it stops after the course being made. It keeps `vfs` alive meanwhile; the disc's reads are locked (File::read_at).
 class Prebuild {
@@ -66,10 +77,11 @@ public:
     // Courses (after the last of them) or cars (after them) were made that the game has not taken in yet: attach again,
     // and take in cars_folder(cache_dir).
     bool ready() const { return ready_; }
+    bool running() const { return running_; } // (busy, or making the mods' courses)
     void take() { ready_ = false; }
 
 private:
-    std::atomic<bool> stop_{false}, busy_{false}, ready_{false};
+    std::atomic<bool> stop_{false}, busy_{false}, ready_{false}, running_{false};
     std::atomic<size_t> done_{0};
     size_t total_ = 0;
     std::thread thread_;

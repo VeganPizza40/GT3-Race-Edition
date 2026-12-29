@@ -16,6 +16,7 @@
 
 #include "base/bytes.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,10 @@ struct ImportStats {
 
 // The course file for GT4 course `name` (crs/<name> and crs/<name>.ad on `gt4`), with `donor` a GT3 disc course
 // file. Throws FormatError when the GT4 course or its drivers' file is missing or unreadable.
+// The same from the two files themselves (a GT4 Revisited mod's course: files/crs/<label> and <label>.ad). `name`: the
+// disc's course name, whose own settings apply; a mod's course gives "" (none).
+Bytes import_course_files(ByteSpan crs, ByteSpan ad, const std::string& name, ByteSpan donor, const ImportOptions& opt = {},
+                          ImportStats* stats = nullptr);
 Bytes import_course(Volume& gt4, const std::string& name, ByteSpan donor, const ImportOptions& opt = {},
                     ImportStats* stats = nullptr);
 
@@ -70,6 +75,7 @@ struct RoadInput {
         u32 tag;
     };
     std::vector<Wall> walls;
+    bool walls_solid = false; // walls made fit for GT3 already (solid_walls): none left out
     struct Gate {
         V3 left, right;
         double v;
@@ -109,6 +115,17 @@ struct CourseLines {
     std::vector<LinePoint> main, pass1, pass2;
 };
 CourseLines course_lines(Volume& gt4, const std::string& name, const std::string& line_edits = {});
+
+// A mod's course made fit for GT3 (each told of where it is written; the disc's courses need none of them):
+// lines of hundreds of short points made into pieces (`alone`: that line only);
+void piece_dense_lines(CourseLines& cl, std::vector<LinePoint>* alone = nullptr, double off = 0.12, double longest = 120.0);
+// the pit road's points reaching from the racing line and back to it;
+void reach_pit_ends(const std::vector<LinePoint>& lane, const std::vector<LinePoint>& main, std::vector<LinePoint>& stops, double far = 900);
+// gates that cross each other trimmed (the number);
+size_t trim_gates(std::vector<RoadInput::Gate>& gates, const std::vector<std::pair<double, double>>& line);
+// walls of a single line given a solid back.
+std::vector<RoadInput::Wall> solid_walls(const std::vector<RoadInput::Wall>& W, const std::vector<std::pair<double, double>>& road,
+                                         const std::function<bool(double, double)>& tarmac, size_t* made = nullptr, double deep = 4.0);
 
 // A line editor's changes (tools: the Hong Kong line page), in GT4's line frame, by the main line's point index:
 //   {"points": {"52": {"x": -192.7, "y": 702.6, "speed": -10, "brake": 20}, ...}}

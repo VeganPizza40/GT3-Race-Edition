@@ -453,6 +453,12 @@ tyre sizes). Everything it leaves out is borrowed at load time from a
 compounds, brakes, driving aids and, for now, the body shell. So a car mod never
 contains anything taken from the game.
 
+A donor the player's disc lacks (another region's car, or a GT4 car named by a GT4 Revisited mod) is replaced by the nearest
+one it has, in kind, drive, weight, power to weight and wheelbase, when the car has a body of its own and gives its weight
+and power. Its handling is then near, not the same, and it keeps no raw bytes or disc engine sound of the car it named. The
+log says which car was used. GT4 Revisited's car files load otherwise as they are: `category = racing` is a race car, and
+`[raw.<TABLE>]` sections of GT4's own tables are left out.
+
 The loader (`src/game/data/mod_cars.*`) clones the donor's database records. That
 includes the upgrade parts the shops sell: tyres, suspension kits, weight
 reduction, brakes, LSD and, for engine cars, the engine parts. The clones get the
@@ -1167,6 +1173,15 @@ is left out, and the reason is in the mod's errors. A label the disc already has
 replacement for a disc course in `files/` alone), and so is one starting `L_` (the license
 sections' labels, which the course lists leave out). Online battle does not offer these courses: the
 other players may not have them.
+
+**GT4 Revisited's courses.** A mod made for GT4 Revisited with a whole course in it (`courses/<label>.ini`, and GT4's own
+files at `files/crs/<label>` and `files/crs/<label>.ad`) works as it is, and needs no GT4 disc. The game makes a GT3 course
+file from it in the background, a few seconds each, keeps it in its data folder (`gt4/mod_files`), and the course joins on
+the home menu. On the way it mends what such files often have and GT3 cannot use: driving lines of hundreds of short
+points, distance gates that cross in tight corners, walls of a single line, a pit road that stops at the last box. The grid
+is laid out for 32 cars. `[menu]` logo, map and photo are used when `[course]` names no pictures, and `surface = snow` races
+on dirt tires. Courses that are recipes (`[course] base`, `[parts]`) need parts of the GT4 disc and are refused, with the reason in
+the mod's errors; `[conditions]` and `[weather]` do nothing here.
 
 The scenery (slot 1) can be a binary glTF (`.glb`) instead of a GTM1 model, for a course built
 outside the game. It is drawn pre-lit: each vertex's colour (times the material's base colour and

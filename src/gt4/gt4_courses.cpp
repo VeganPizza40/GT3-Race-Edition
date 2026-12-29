@@ -116,6 +116,14 @@ const CourseEntry* entry(const std::string& label) {
     return nullptr;
 }
 
+// The donor: a GT3 disc course (skies, smoke, lighting, driver sets), Trial Mountain.
+Bytes donor_course(Vfs& vfs) {
+    Volume* gt3 = vfs.base();
+    for (const char* dir : {"courses/US/", "courses/", "courses/UK/", "courses/EU/", "courses/JP/"})
+        if (const Volume::Entry* donor = gt3 ? gt3->find(std::string(dir) + "trialmt") : nullptr) return gt3->read(*donor);
+    throw FormatError("the GT3 disc has no Trial Mountain course file");
+}
+
 std::string text_of(const std::optional<Bytes>& b) { return b ? std::string(b->begin(), b->end()) : std::string(); }
 
 } // namespace
@@ -208,13 +216,7 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
         const auto t0 = std::chrono::steady_clock::now();
         gt4r::Disc& d = open_disc(disc_path);
         if (const std::string bad = game_check(d); !bad.empty()) throw FormatError(bad);
-        // The donor: a GT3 disc course (skies, smoke, lighting, driver sets), Trial Mountain.
-        Volume* gt3 = vfs.base();
-        const Volume::Entry* donor = nullptr;
-        for (const char* dir : {"courses/US/", "courses/", "courses/UK/", "courses/EU/", "courses/JP/"})
-            if (gt3 && (donor = gt3->find(std::string(dir) + "trialmt"))) break;
-        if (!donor) throw FormatError("the GT3 disc has no Trial Mountain course file");
-        const Bytes donor_bytes = gt3->read(*donor);
+        const Bytes donor_bytes = donor_course(vfs);
         ImportOptions opt;
         // By its place in the list, the 12th left free: GT4's Cote d'Azur, taken out since GT3 has its own (the others' ids stay).
         const u32 place = u32(e - course_list().data());
@@ -234,6 +236,72 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
         return out;
     } catch (const std::exception& ex) {
         LOG_ERROR("GT4 course %s: %s", label.c_str(), ex.what());
+        return "";
+    }
+}
+
+// --- GT4 Revisited mods' courses ---
+
+std::vector<ModCourse> mod_courses(const Vfs& vfs) {
+    std::vector<ModCourse> out;
+    for (const ModInfo& m : vfs.mods()) {
+        if (m.made) continue;
+        const auto has = [&](const std::string& f) { return std::find(m.files.begin(), m.files.end(), f) != m.files.end(); };
+        for (const std::string& ini : m.courses) {
+            std::string id = ini.substr(ini.find_last_of("/\\") + 1);
+            if (id.size() < 5) continue;
+            id.resize(id.size() - 4);
+            if (has("courses/US/" + id) || has("courses/" + id) || !has("crs/" + id) || !has("crs/" + id + ".ad")) continue;
+            if (std::none_of(out.begin(), out.end(), [&](const ModCourse& c) { return c.label == id; }))
+                out.push_back({id, m.root + "/files/crs/" + id});
+        }
+    }
+    return out;
+}
+
+namespace {
+
+std::string mod_course_key(const ModCourse& c) {
+    std::string key = "converter " + std::to_string(kConverterVersion) + "\n"; // (not where it lies: a moved data folder keeps it)
+    for (const std::string& f : {c.file, c.file + ".ad"}) {
+        SDL_PathInfo i{};
+        SDL_GetPathInfo(f.c_str(), &i);
+        key += std::to_string(i.size) + " " + std::to_string(i.modify_time) + "\n";
+    }
+    return key;
+}
+
+} // namespace
+
+bool mod_course_made(const ModCourse& c, const std::string& cache_dir) {
+    const std::string out = cache_dir + "/mod_files/" + c.label;
+    return host_path_exists(out) && text_of(read_host_file(out + ".key")) == mod_course_key(c);
+}
+
+std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& cache_dir) {
+    const std::string out = cache_dir + "/mod_files/" + c.label;
+    std::lock_guard lock(g_mutex);
+    if (mod_course_made(c, cache_dir)) return out;
+    try {
+        const std::string key = mod_course_key(c);
+        const std::optional<Bytes> crs = read_host_file(c.file), ad = read_host_file(c.file + ".ad");
+        if (!crs || !ad) throw FormatError("cannot read its files");
+        u32 h = 2166136261u; // (a course number of its own, by its label)
+        for (const char ch : c.label) h = (h ^ u8(ch)) * 16777619u;
+        ImportOptions opt;
+        opt.course_id = 0x5BB00000 | (h & 0xFFFFF);
+        ImportStats st;
+        const Bytes file = import_course_files(*crs, *ad, "", donor_course(vfs), opt, &st);
+        SDL_CreateDirectory(cache_dir.c_str());
+        SDL_CreateDirectory((cache_dir + "/mod_files").c_str());
+        const std::string tmp = out + ".part";
+        if (!write_host_file(tmp, file) || !SDL_RenamePath(tmp.c_str(), out.c_str()) ||
+            !write_host_file(out + ".key", ByteSpan(reinterpret_cast<const u8*>(key.data()), key.size())))
+            throw FormatError("cannot write " + out);
+        LOG_INFO("GT4 mod course %s made: %zu bytes, lap %.1f m", c.label.c_str(), file.size(), double(st.lap));
+        return out;
+    } catch (const std::exception& ex) {
+        LOG_ERROR("GT4 mod course %s: %s", c.label.c_str(), ex.what());
         return "";
     }
 }
@@ -301,8 +369,25 @@ bool course_movie(const std::string& label, const std::string& disc_path,
 }
 
 Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string cache_dir) : total_(course_list().size() + car_count()) {
-    if (!vfs || disc_path.empty() || !host_path_exists(disc_path)) return;
-    thread_ = std::thread([this, vfs = std::move(vfs), disc_path = std::move(disc_path), cache_dir = std::move(cache_dir)] {
+    if (!vfs) return;
+    std::vector<ModCourse> mods; // (listed here: the thread reads no more of the Vfs than its disc)
+    for (const ModCourse& c : mod_courses(*vfs))
+        if (!mod_course_made(c, cache_dir)) mods.push_back(c);
+    const bool disc = !disc_path.empty() && host_path_exists(disc_path);
+    if (!disc && mods.empty()) return;
+    running_ = true;
+    thread_ = std::thread([this, disc, mods = std::move(mods), vfs = std::move(vfs), disc_path = std::move(disc_path), cache_dir = std::move(cache_dir)] {
+        struct Done {
+            std::atomic<bool>& running;
+            ~Done() { running = false; }
+        } at_end{running_};
+        bool mods_made = false;
+        for (const ModCourse& c : mods) {
+            if (stop_) return;
+            mods_made |= !mod_course_file(*vfs, c, cache_dir).empty();
+        }
+        if (mods_made) ready_ = true;
+        if (!disc) return;
         const bool cars = !cars_made(cache_dir, disc_path);
         busy_ = cars || std::any_of(course_list().begin(), course_list().end(), [&](const CourseEntry& e) {
             return !course_made(e.label, disc_path, cache_dir);
@@ -357,6 +442,10 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
             g.files["courses/US/" + label] = [&vfs, label, disc_path, cache_dir] { return course_file(vfs, label, disc_path, cache_dir); };
         }
         LOG_INFO("GT4 courses: %zu from %s", g.courses.size(), disc_path.c_str());
+    }
+    for (const ModCourse& c : mod_courses(vfs)) {
+        if (made_only && !mod_course_made(c, cache_dir)) continue;
+        g.files["courses/US/" + c.label] = [&vfs, c, cache_dir] { return mod_course_file(vfs, c, cache_dir); };
     }
     vfs.set_generated(std::move(g));
 }

@@ -380,7 +380,8 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
     id.resize(id.size() - 4);
     const u64 key = db::id_hash(id);
     if (record(TableId::Course, key)) return fail("there is already a course '" + id + "'");
-    const std::string surface = ini->get("course", "surface").value_or("tarmac");
+    std::string surface = ini->get("course", "surface").value_or("tarmac");
+    if (surface == "snow") surface = "dirt"; // (GT4 Revisited's word: GT3 races both on dirt tires)
     if (surface != "tarmac" && surface != "dirt") return fail("surface is tarmac or dirt, not '" + surface + "'");
     if (table(TableId::Course).records.empty()) return fail("this disc has no course table");
     if (id.starts_with("L_")) return fail("a label starting L_ is a license section's, which the course lists leave out");
@@ -389,7 +390,13 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
     std::string path;
     for (const char* dir : {"courses/US/", "courses/", "courses/UK/", "courses/EU/", "courses/JP/"})
         if ((data = read(path = dir + id))) break;
-    if (!data) return fail("no course file: put it at files/courses/US/" + id);
+    if (!data) {
+        const std::string mod_root = file.substr(0, file.find_last_of('/', file.find_last_of('/') - 1) + 1);
+        if (host_path_exists(mod_root + "files/crs/" + id) && host_path_exists(mod_root + "files/crs/" + id + ".ad"))
+            return fail("a Gran Turismo 4 course: it joins on the home menu once the game has converted it");
+        if (ini->get("course", "base")) return fail("a GT4 Revisited course made from parts of the GT4 disc, which this game cannot build");
+        return fail("no course file: put it at files/courses/US/" + id);
+    }
     u32 length_m = 0;
     try {
         length_m = u32(track::Track::from_course_file(*data, id)->length() + 0.5f);
@@ -420,7 +427,8 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
     // Pictures: relative to the mod folder (the parent of courses/).
     const std::string root = file.substr(0, file.find_last_of('/', file.find_last_of('/') - 1) + 1);
     auto picture = [&](const char* field) {
-        const std::string p = ini->get("course", field).value_or("");
+        std::string p = ini->get("course", field).value_or("");
+        if (p.empty()) p = ini->get("menu", std::string_view(field) == "picture" ? "photo" : field).value_or(""); // (GT4 Revisited's)
         return p.empty() || p[0] == '/' || p.find("://") != std::string::npos ? p : root + p;
     };
     mod_courses_.push_back({id, name, picture("icon"), picture("logo"), picture("map"), picture("picture"), length_m});

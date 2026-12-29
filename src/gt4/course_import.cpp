@@ -431,6 +431,51 @@ std::vector<Gate> checkpoint_records(const RoadInput& in) {
     return R;
 }
 
+} // namespace
+
+// A mod's gates may reach across each other inside a tight corner: a car there is in no span between two of them, so the
+// game has no lap distance for it and its driver no place on the line. Each end that reaches past another gate near it is
+// drawn back to just short of where they cross, towards the main line (`line`, world x, z). The number trimmed.
+size_t trim_gates(std::vector<RoadInput::Gate>& gates, const std::vector<std::pair<double, double>>& line) {
+    const size_t n = gates.size();
+    if (n < 4) return 0;
+    std::vector<double> at(n, 0.5); // where along each the main line passes
+    for (size_t i = 0; i < n; ++i) {
+        const V3 &a = gates[i].left, &b = gates[i].right;
+        double best = 2;
+        for (size_t k = 0; k < line.size(); ++k) {
+            const auto &p = line[k], &q = line[(k + 1) % line.size()];
+            const double t = seg_cross(a.x, a.z, b.x, b.z, p.first, p.second, q.first, q.second);
+            if (t >= 0 && std::fabs(t - 0.5) < std::fabs(best - 0.5)) best = t;
+        }
+        if (best <= 1) at[i] = best;
+    }
+    std::vector<double> lo(n, 0), hi(n, 1);
+    for (size_t i = 0; i < n; ++i)
+        for (size_t k = 1; k <= std::min<size_t>(12, n / 2); ++k) {
+            const size_t j = (i + k) % n;
+            const V3 &a = gates[i].left, &b = gates[i].right, &c = gates[j].left, &d = gates[j].right;
+            const double t = seg_cross(a.x, a.z, b.x, b.z, c.x, c.z, d.x, d.z), u = seg_cross(c.x, c.z, d.x, d.z, a.x, a.z, b.x, b.z);
+            if (t < 0 || u < 0) continue;
+            for (const auto& [g, w] : {std::pair<size_t, double>{i, t}, {j, u}}) {
+                const double in = w + (at[g] - w) * 0.05;
+                if (w < at[g]) lo[g] = std::max(lo[g], in);
+                else hi[g] = std::min(hi[g], in);
+            }
+        }
+    size_t trimmed = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (lo[i] <= 0 && hi[i] >= 1) continue;
+        const V3 a = gates[i].left, b = gates[i].right;
+        const auto on = [&](double t) { return V3{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t}; };
+        gates[i].left = on(lo[i]), gates[i].right = on(hi[i]);
+        ++trimmed;
+    }
+    return trimmed;
+}
+
+namespace {
+
 // --- Walls ---------------------------------------------------------------------------------------------------------
 
 // Wall loops GT3's collision cannot use: narrow ones (under 3 m wide on average) and small ones (under 4 m across),
@@ -469,6 +514,107 @@ std::vector<RoadInput::Wall> drop_islands(const std::vector<RoadInput::Wall>& W,
     if (st) st->wall_loops_dropped = dropped;
     return keep;
 }
+
+} // namespace
+
+// A mod's walls may be single lines, each a loop that runs there and back over the same points (a course file made from
+// another game's barriers). GT3's wall segments stop a car from one side only and push out the points beyond them, so such
+// a loop holds nothing. Each is made a solid one: its line as the face towards the nearest driving line (`road`, world
+// x, z) and away from the tarmac (`tarmac`), closed `deep` metres behind it; pieces that meet are joined first. One with
+// tarmac or a driving line close on both sides gets less depth, or is left out. Loops with a width of their own stay as they are.
+std::vector<RoadInput::Wall> solid_walls(const std::vector<RoadInput::Wall>& W, const std::vector<std::pair<double, double>>& road,
+                                         const std::function<bool(double, double)>& tarmac, size_t* made, double deep) {
+    std::vector<RoadInput::Wall> out;
+    std::vector<std::vector<V3>> faces;
+    const auto nearest = [&](double x, double z) {
+        double best = 1e300;
+        for (const auto& [a, b] : road) best = std::min(best, (a - x) * (a - x) + (b - z) * (b - z));
+        return std::sqrt(best);
+    };
+    for (size_t i = 0; i < W.size();) {
+        const size_t n = std::min(std::max<size_t>(1, W[i].tag & 0xFFFF), W.size() - i);
+        const auto same = [&](size_t a, size_t b) { return std::hypot(W[i + a].p.x - W[i + b].p.x, W[i + a].p.z - W[i + b].p.z) < 0.01; };
+        bool line = n >= 2 && n % 2 == 0;
+        for (size_t k = 1; line && k < n / 2; ++k) line = same(k, n - k);
+        if (line) {
+            std::vector<V3> f;
+            for (size_t k = 0; k <= n / 2; ++k) f.push_back(W[i + k].p);
+            faces.push_back(std::move(f));
+        } else {
+            out.insert(out.end(), W.begin() + long(i), W.begin() + long(i + n));
+        }
+        i += n;
+    }
+    // Normals to the left of the travel along a face; the face turned so the road is on its right.
+    const auto normals = [](const std::vector<V3>& f) {
+        std::vector<std::pair<double, double>> N;
+        for (size_t k = 0; k < f.size(); ++k) {
+            const V3 &a = f[k ? k - 1 : 0], &b = f[std::min(k + 1, f.size() - 1)];
+            const double dx = b.x - a.x, dz = b.z - a.z, L = std::max(1e-9, std::hypot(dx, dz));
+            N.push_back({-dz / L, dx / L});
+        }
+        return N;
+    };
+    for (std::vector<V3>& f : faces) {
+        const auto N = normals(f);
+        double left = 0, right = 0;
+        int paved_left = 0, paved_right = 0;
+        for (size_t k = 0; k < f.size(); ++k) {
+            for (const double d : {1.0, 2.0, 3.0, 4.0}) {
+                paved_left += tarmac(f[k].x + d * N[k].first, f[k].z + d * N[k].second);
+                paved_right += tarmac(f[k].x - d * N[k].first, f[k].z - d * N[k].second);
+            }
+            left += nearest(f[k].x + 2 * N[k].first, f[k].z + 2 * N[k].second);
+            right += nearest(f[k].x - 2 * N[k].first, f[k].z - 2 * N[k].second);
+        }
+        if (paved_left != paved_right ? paved_left > paved_right : left < right) std::reverse(f.begin(), f.end());
+    }
+    for (bool joined = true; joined;) {
+        joined = false;
+        for (size_t a = 0; a < faces.size() && !joined; ++a)
+            for (size_t b = 0; b < faces.size() && !joined; ++b) {
+                if (a == b || faces[a].size() + faces[b].size() > 400) continue;
+                const V3 &e = faces[a].back(), &st = faces[b].front();
+                if (std::hypot(e.x - st.x, e.z - st.z) > 0.3) continue;
+                faces[a].insert(faces[a].end(), faces[b].begin() + 1, faces[b].end());
+                faces.erase(faces.begin() + long(b));
+                joined = true;
+            }
+    }
+    size_t count = 0;
+    for (const std::vector<V3>& f : faces) {
+        const auto N = normals(f);
+        std::vector<V3> loop = f;
+        double reach = 0;
+        for (size_t k = 1; k < f.size(); ++k) reach += std::hypot(f[k].x - f[k - 1].x, f[k].z - f[k - 1].z);
+        if (reach < 1.0) continue;
+        double d = deep;
+        for (size_t k = 0; k < f.size(); ++k) { // (kept 3 m off a driving line behind it)
+            double room = deep;
+            const auto free = [&](double at) {
+                const double x = f[k].x + at * N[k].first, z = f[k].z + at * N[k].second;
+                return nearest(x, z) >= 3.0 && !tarmac(x, z);
+            };
+            while (room > 1.0 && !(free(room) && free(room / 2))) room -= 0.5;
+            d = std::min(d, room);
+        }
+        if (d <= 1.0) continue;
+        for (size_t k = f.size(); k-- > 0;) loop.push_back({f[k].x + d * N[k].first, f[k].y, f[k].z + d * N[k].second});
+        double area = 0;
+        for (size_t k = 0; k < loop.size(); ++k) {
+            const V3 &p = loop[k], &q = loop[(k + 1) % loop.size()];
+            area += p.x * q.z - q.x * p.z;
+        }
+        if (area < 0) std::reverse(loop.begin(), loop.end()); // (an island's way round)
+        const u32 n = u32(loop.size());
+        for (u32 k = 0; k < n; ++k) out.push_back({loop[k], k == 0 ? n : k + 1 == n ? (0x10000u - n) & 0xFFFFu : 0u});
+        ++count;
+    }
+    if (made) *made = count;
+    return out;
+}
+
+namespace {
 
 // --- The lookup grids ----------------------------------------------------------------------------------------------
 
@@ -687,7 +833,7 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
     }
 
     // walls, and the lookup grids' extent
-    const std::vector<RoadInput::Wall> W = drop_islands(in0.walls, st);
+    const std::vector<RoadInput::Wall> W = in0.walls_solid ? in0.walls : drop_islands(in0.walls, st);
     if (st) st->walls = W.size();
     double lox = 1e300, loz = 1e300, hix = -1e300, hiz = -1e300;
     for (const V3& v : V) lox = std::min(lox, v.x), loz = std::min(loz, v.z), hix = std::max(hix, v.x), hiz = std::max(hiz, v.z);
@@ -1079,6 +1225,117 @@ double refit_piece(std::vector<LinePoint>& L, size_t i) {
     return p.h + d;
 }
 
+} // namespace
+
+// A mod's lines may be traced as hundreds of points a few metres apart, some with the headings mirrored (GT4's own have
+// about 70 pieces of up to 200 m, and GT3's drivers aim along and brake for those). Such lines are made into pieces
+// again: headings from the points themselves, then the longest arcs that stay within `off` of every point between. The
+// passing lines keep the main line's points when they match them one to one (write_ai reads them side by side).
+void piece_dense_lines(CourseLines& cl, std::vector<LinePoint>* alone, double off, double longest) {
+    const auto dense = [](const std::vector<LinePoint>& L) {
+        if (L.size() < 200) return false;
+        std::vector<double> gap;
+        for (size_t i = 0; i + 1 < L.size(); ++i) gap.push_back(std::hypot(L[i + 1].x - L[i].x, L[i + 1].y - L[i].y));
+        std::nth_element(gap.begin(), gap.begin() + long(gap.size() / 2), gap.end());
+        return gap[gap.size() / 2] < 10.0;
+    };
+    const auto reduce = [&](const std::vector<std::vector<LinePoint>*>& lines) {
+        const size_t n = lines[0]->size();
+        for (std::vector<LinePoint>* L : lines) {
+            std::vector<double> h(n);
+            for (size_t i = 0; i < n; ++i) {
+                const LinePoint &a = (*L)[(i + n - 1) % n], &b = (*L)[(i + 1) % n];
+                h[i] = std::atan2(-(b.x - a.x), b.y - a.y);
+            }
+            for (size_t i = 0; i < n; ++i) (*L)[i].h = h[i];
+        }
+        // Whether one piece from i fits every line up to i + k; the piece's first point set to it.
+        const auto fits = [&](size_t i, size_t k) {
+            for (std::vector<LinePoint>* L : lines) {
+                std::vector<LinePoint> two{(*L)[i], (*L)[(i + k) % n]};
+                const double end = refit_piece(two, 0), len = std::hypot(two[1].x - two[0].x, two[1].y - two[0].y);
+                if (len > longest || std::fabs(std::remainder(end - two[1].h, 2 * kPi)) > 0.02 + 1.0 / std::max(len, 10.0) * 0.2) return false;
+                const LinePoint& p = two[0];
+                const double cx = p.x - std::cos(p.h) * p.r, cy = p.y - std::sin(p.h) * p.r;
+                for (size_t j = 1; j < k; ++j) {
+                    const LinePoint& q = (*L)[(i + j) % n];
+                    const double d = p.kind ? std::fabs(std::hypot(q.x - cx, q.y - cy) - std::fabs(p.r))
+                                            : std::fabs((q.x - p.x) * std::cos(p.h) + (q.y - p.y) * std::sin(p.h));
+                    if (d > off) return false;
+                }
+            }
+            return true;
+        };
+        std::vector<size_t> keep;
+        for (size_t i = 0; i < n;) {
+            keep.push_back(i);
+            size_t k = 1;
+            while (i + k < n && fits(i, k + 1)) ++k;
+            i += k;
+        }
+        for (std::vector<LinePoint>* L : lines) {
+            std::vector<LinePoint> out;
+            for (size_t m = 0; m < keep.size(); ++m) {
+                LinePoint q = (*L)[keep[m]];
+                const size_t end = m + 1 < keep.size() ? keep[m + 1] : n;
+                for (size_t j = keep[m]; j < end; ++j) // (the piece's sharpest marks)
+                    q.speed = std::min(q.speed, (*L)[j].speed), q.brake = std::max(q.brake, (*L)[j].brake);
+                out.push_back(q);
+            }
+            for (size_t i = 0; i < out.size(); ++i) refit_piece(out, i);
+            *L = std::move(out);
+        }
+    };
+    if (alone) {
+        if (dense(*alone)) reduce({alone});
+        return;
+    }
+    if (!dense(cl.main)) return;
+    std::vector<std::vector<LinePoint>*> side;
+    for (std::vector<LinePoint>* P : {&cl.pass1, &cl.pass2})
+        if (P->size() == cl.main.size()) side.push_back(P);
+    std::vector<std::vector<LinePoint>*> all{&cl.main};
+    all.insert(all.end(), side.begin(), side.end());
+    const size_t was = cl.main.size();
+    for (std::vector<LinePoint>* P : {&cl.pass1, &cl.pass2})
+        if (P->size() != was && dense(*P)) reduce({P});
+    reduce(all);
+    LOG_INFO("GT4 import: main line of %zu points made into %zu pieces", was, cl.main.size());
+}
+
+// The pit road's points (three on the way in, a point a box, four on the way out) begin where a car leaves the racing line
+// and end where it is back on it: GT3's drivers take the pit lane's line between the two only. A mod's may stop short at
+// the boxes, and the cars let go there cut across to the racing line, over whatever lies between. The first and last are
+// moved out along the pit lane's line to where it meets the main one (at most `far` metres).
+void reach_pit_ends(const std::vector<LinePoint>& lane, const std::vector<LinePoint>& main, std::vector<LinePoint>& stops, double far) {
+    const size_t n = lane.size();
+    if (n < 200 || main.size() < 200 || stops.size() < 8) return; // (a finely traced lane only: GT4's own have the ends right)
+    const auto off_main = [&](const LinePoint& p) {
+        double best = 1e300;
+        for (const LinePoint& q : main) best = std::min(best, std::hypot(p.x - q.x, p.y - q.y));
+        return best;
+    };
+    const auto move = [&](LinePoint& end, size_t step) {
+        size_t at = 0;
+        double best = 1e300;
+        for (size_t k = 0; k < n; ++k)
+            if (const double d = std::hypot(lane[k].x - end.x, lane[k].y - end.y); d < best) best = d, at = k;
+        double gone = 0;
+        for (size_t k = at; gone < far; k = (k + step) % n) {
+            if (off_main(lane[k]) < 2.5) { // (points of two lines some 5 m apart along: beside each other)
+                end.x = lane[k].x, end.y = lane[k].y, end.h = lane[k].h;
+                return;
+            }
+            const LinePoint& q = lane[(k + step) % n];
+            gone += std::hypot(q.x - lane[k].x, q.y - lane[k].y);
+        }
+    };
+    move(stops.front(), n - 1);
+    move(stops.back(), 1);
+}
+
+namespace {
+
 // `h` on the same turn as `near` (headings a whole turn apart are one).
 double same_turn(double h, double near) { return near + std::remainder(h - near, 2 * kPi); }
 
@@ -1189,11 +1446,8 @@ void apply_line_edits(const std::string& json_text, CourseLines& cl) {
     }
 }
 
-CourseLines course_lines(Volume& vol, const std::string& name, const std::string& line_edits) {
+static CourseLines lines_of(const gt4r::course::AiData& ai, const std::string& name, const std::string& line_edits) {
     namespace gc = gt4r::course;
-    const Volume::Entry* ad = vol.find("crs/" + name + ".ad");
-    if (!ad) throw FormatError("GT4 disc: no course crs/" + name);
-    const gc::AiData ai = gc::AiData::parse(vol.read(*ad));
     auto line = [&](int n) {
         std::vector<LinePoint> L;
         for (const gc::AiLinePoint& p : ai.lines[size_t(n)])
@@ -1205,6 +1459,7 @@ CourseLines course_lines(Volume& vol, const std::string& name, const std::string
     };
     CourseLines cl{line(6), line(1), line(2)};
     if (cl.main.size() < 3) throw FormatError("GT4 course " + name + ": no main driving line");
+    piece_dense_lines(cl);
     fit_lines_to_gt3(name, cl.main);
     if (cl.pass1.empty()) cl.pass1 = cl.main;
     else fit_lines_to_gt3(name, cl.pass1);
@@ -1216,17 +1471,25 @@ CourseLines course_lines(Volume& vol, const std::string& name, const std::string
     return cl;
 }
 
+CourseLines course_lines(Volume& vol, const std::string& name, const std::string& line_edits) {
+    const Volume::Entry* ad = vol.find("crs/" + name + ".ad");
+    if (!ad) throw FormatError("GT4 disc: no course crs/" + name);
+    return lines_of(gt4r::course::AiData::parse(vol.read(*ad)), name, line_edits);
+}
+
 // --- The whole course ----------------------------------------------------------------------------------------------
 
 Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
-    namespace gc = gt4r::course;
     const Volume::Entry* crs = vol.find("crs/" + name);
     const Volume::Entry* ad = vol.find("crs/" + name + ".ad");
     if (!crs || !ad) throw FormatError("GT4 disc: no course crs/" + name);
-    const Bytes data = vol.read(*crs);
+    return import_course_files(vol.read(*crs), vol.read(*ad), name, donor, opt, st);
+}
+
+Bytes import_course_files(ByteSpan data, ByteSpan ab, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
+    namespace gc = gt4r::course;
     const gc::CourseFile file = gc::CourseFile::parse(data);
     const gc::Runway rw = gc::Runway::parse(file.section(data, gc::kSlotRunway));
-    const Bytes ab = vol.read(*ad);
     const gc::AiData ai = gc::AiData::parse(ab);
 
     RoadInput in;
@@ -1249,7 +1512,12 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return L;
     };
     in.pit_lane = line(3), in.stop_line = line(4);
-    CourseLines cl = course_lines(vol, name, opt.line_edits);
+    if (name.empty()) {
+        reach_pit_ends(in.pit_lane, line(6), in.stop_line);
+        CourseLines none;
+        piece_dense_lines(none, &in.pit_lane);
+    }
+    CourseLines cl = lines_of(ai, name, opt.line_edits);
     std::vector<LinePoint> L6 = std::move(cl.main), L1 = std::move(cl.pass1), L2 = std::move(cl.pass2);
     // GT3's file line 0 passes on the right, 1 on the left: which of GT4's is which, by the side most of their points lie
     // on (a mean let a few far points decide: Fuji 2005's line 2, left at 46 of its points, read as right; the two
@@ -1273,6 +1541,40 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
         return sum;
     };
     const bool one_right = side(L1) > side(L2);
+    if (name.empty()) { // a mod's course (the disc's own are left as they are)
+        std::vector<std::pair<double, double>> road = trace(L6, 2.0);
+        if (in.pit_lane.size() >= 2) {
+            const auto pit = trace(in.pit_lane, 2.0);
+            road.insert(road.end(), pit.begin(), pit.end());
+        }
+        if (const size_t t = trim_gates(in.gates, trace(L6, 2.0))) LOG_INFO("GT4 import: %zu checkpoints trimmed where they crossed", t);
+        // Whether a world (x, z) lies on tarmac: its triangles by 8 m cells.
+        const auto cell = [](double v) { return int(std::floor(v / 8)); };
+        std::map<std::pair<int, int>, std::vector<size_t>> cells;
+        for (size_t t = 0; t < in.T.size(); ++t) {
+            if (in.T[t].surface & 31) continue;
+            const V3 &a = in.V[in.T[t].a], &b = in.V[in.T[t].b], &c = in.V[in.T[t].c];
+            for (int x = cell(std::min({a.x, b.x, c.x})); x <= cell(std::max({a.x, b.x, c.x})); ++x)
+                for (int z = cell(std::min({a.z, b.z, c.z})); z <= cell(std::max({a.z, b.z, c.z})); ++z) cells[{x, z}].push_back(t);
+        }
+        const auto tarmac = [&](double x, double z) {
+            const auto it = cells.find({cell(x), cell(z)});
+            if (it == cells.end()) return false;
+            for (const size_t t : it->second) {
+                const V3 &a = in.V[in.T[t].a], &b = in.V[in.T[t].b], &c = in.V[in.T[t].c];
+                const double d1 = (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x), d2 = (c.x - b.x) * (z - b.z) - (c.z - b.z) * (x - b.x),
+                             d3 = (a.x - c.x) * (z - c.z) - (a.z - c.z) * (x - c.x);
+                if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) return true;
+            }
+            return false;
+        };
+        size_t made = 0;
+        std::vector<RoadInput::Wall> W = solid_walls(in.walls, road, tarmac, &made);
+        if (made) {
+            LOG_INFO("GT4 import: %zu walls made solid from single lines", made);
+            in.walls = std::move(W), in.walls_solid = true;
+        }
+    }
     if (name == "hongkong" || name == "r_hongkong") in.grid_rows = 9, in.grid_cars = 24, in.grid_wide = 2; // (RoadInput::grid_rows)
     RoadOutput road = build_road(in, L6, one_right ? L1 : L2, one_right ? L2 : L1, opt.course_id, opt.stamp, st);
 

@@ -498,6 +498,12 @@ void App::apply_mod_shaders() {
 void App::rescan_mods() {
     if (!vfs_) return;
     vfs_->scan_mods(mods_dir(), &config_);
+    gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true); // (the mods' GT4 courses made so far)
+    if (!gt4_prebuild_ || !gt4_prebuild_->running()) {
+        const std::vector<gt4::ModCourse> all = gt4::mod_courses(*vfs_);
+        if (std::any_of(all.begin(), all.end(), [&](const gt4::ModCourse& c) { return !gt4::mod_course_made(c, data_dir_ + "gt4"); }))
+            gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
+    }
     apply_mod_shaders();
     texture_pack::set_pack(vfs_->textures()); // for what loads from now on
     race::set_custom_paints(race::load_custom_paints(*vfs_));
@@ -516,7 +522,7 @@ void App::set_gt4_disc(const std::string& path) {
     vfs_->set_made_mod(gt4::kCarsModId, path.empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
     rescan_mods(); // the course lists are made again with the mods
     ++content_revision_;
-    gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, path, data_dir_ + "gt4");
+    if (!gt4_prebuild_) gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, path, data_dir_ + "gt4");
 }
 
 // The GT4 courses and cars made in the background join the game on the home menu: no race or list is open there.

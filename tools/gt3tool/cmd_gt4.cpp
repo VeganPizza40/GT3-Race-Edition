@@ -30,17 +30,25 @@ std::string vec(const gt4r::course::Vec3& p) { return "[" + num(p.x) + "," + num
 
 int gt4_dump(Disc&, const Args& a) {
     const std::string& iso = a[0];
-    const std::string& course = a[1];
     const std::string& out = a[2];
-    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(iso);
-    std::printf("GT4 disc: %s %s (%s)\n", disc->info().serial.c_str(), disc->info().version.c_str(), disc->info().description.c_str());
-    Volume& vol = disc->volume();
-    const Volume::Entry* crs = vol.find("crs/" + course);
+    // (a disc of "-": `course` is a mod's course file, <file>.ad beside it)
+    std::string course = a[1];
+    std::optional<Bytes> crs, drivers;
+    if (iso == "-") {
+        crs = read_host_file(course), drivers = read_host_file(course + ".ad");
+        course = course.substr(course.find_last_of('/') + 1);
+    } else {
+        std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(iso);
+        std::printf("GT4 disc: %s %s (%s)\n", disc->info().serial.c_str(), disc->info().version.c_str(), disc->info().description.c_str());
+        Volume& vol = disc->volume();
+        if (const Volume::Entry* e = vol.find("crs/" + course)) crs = vol.read(*e);
+        if (const Volume::Entry* e = vol.find("crs/" + course + ".ad")) drivers = vol.read(*e);
+    }
     if (!crs) {
-        std::printf("no crs/%s on the disc\n", course.c_str());
+        std::printf("no course %s\n", course.c_str());
         return 1;
     }
-    const Bytes data = vol.read(*crs);
+    const Bytes& data = *crs;
     namespace gc = gt4r::course;
     const gc::CourseFile file = gc::CourseFile::parse(data);
 
@@ -96,9 +104,8 @@ int gt4_dump(Disc&, const Args& a) {
 
     // The computer drivers: crs/<course>.ad.
     j += "\"lines\":{";
-    if (const Volume::Entry* ad = vol.find("crs/" + course + ".ad")) {
-        const Bytes ab = vol.read(*ad);
-        const gc::AiData ai = gc::AiData::parse(ab);
+    if (drivers) {
+        const gc::AiData ai = gc::AiData::parse(*drivers);
         bool first = true;
         for (int n = 0; n < gc::AiData::kLines; ++n) {
             if (ai.lines[size_t(n)].empty()) continue;
@@ -133,7 +140,9 @@ int gt4_dump(Disc&, const Args& a) {
 
 // gt4-course: the GT3 course file made from a GT4 course (gt4/course_import.h), its donor a course of the GT3 disc.
 int gt4_course(Disc& gt3, const Args& a) {
-    std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(a[0]);
+    // (a GT4 disc of "-": the course is a file, with its drivers' file <file>.ad beside it, as a GT4 Revisited mod has it)
+    const bool loose = a[0] == "-";
+    std::unique_ptr<gt4r::Disc> disc = loose ? nullptr : gt4r::Disc::open(a[0]);
     const std::string donor_path = a.size() > 3 ? a[3] : "courses/US/trialmt";
     const Bytes donor = gt3.volume().read(need(gt3.volume(), donor_path));
     gt3r::gt4::ImportOptions opt;
@@ -143,7 +152,14 @@ int gt4_course(Disc& gt3, const Args& a) {
         else if (a[i].rfind("id=", 0) == 0) opt.course_id = u32(std::stoul(a[i].substr(3), nullptr, 0));
     }
     gt3r::gt4::ImportStats st;
-    const Bytes f = gt3r::gt4::import_course(disc->volume(), a[1], donor, opt, &st);
+    Bytes f;
+    if (loose) {
+        const std::optional<Bytes> crs = read_host_file(a[1]), ad = read_host_file(a[1] + ".ad");
+        if (!crs || !ad) return std::printf("no %s and %s.ad\n", a[1].c_str(), a[1].c_str()), 1;
+        f = gt3r::gt4::import_course_files(*crs, *ad, "", donor, opt, &st);
+    } else {
+        f = gt3r::gt4::import_course(disc->volume(), a[1], donor, opt, &st);
+    }
     if (!save(a[2], f)) return 1;
     std::printf("%s: %zu bytes; lap %.1f m, %zu triangles (%zu holes filled), %zu segments, %zu wall points (%zu loops dropped), "
                 "%zu checkpoints (%zu crossed by the main line), %zu line points (%zu off the road), %zu stop-line points, scenery %zu meshes in %zu bytes, %zu color animation sets, %zu animated models\n",

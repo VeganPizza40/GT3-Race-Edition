@@ -1179,7 +1179,7 @@ files at `files/crs/<label>` and `files/crs/<label>.ad`) works as it is, and nee
 file from it in the background, a few seconds each, keeps it in its data folder (`gt4/mod_files`), and the course joins on
 the home menu. On the way it mends what such files often have and GT3 cannot use: driving lines of hundreds of short
 points, distance gates that cross in tight corners, walls of a single line, a pit road that stops at the last box. The grid
-is laid out for 32 cars. `[menu]` logo, map and photo are used when `[course]` names no pictures, and `surface = snow` races
+is laid out for 32 cars. `[menu]` logo, map and photo are used when `[course]` names no pictures (a course with no photo at all shows GT3's logo on white in the menus), and `surface = snow` races
 on dirt tires. A course put together from parts (`[course] base`, `[parts]`)
 is built the same way: a part with a `/` in it is a file of the mod's, the others are courses of the player's GT4 disc. When the
 mod brings its own road and scenery it is made without that disc too, less the parts only the disc has (a sky, say). A pit lane

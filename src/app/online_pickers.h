@@ -128,6 +128,9 @@ public:
     bool course_logo(App& app, const std::string& course, const SDL_FRect& dst, float alpha = 1);
     // The course's still (640 x 448) filling `dst`, cropped to its aspect when `cover`.
     bool course_still(App& app, const std::string& course, const SDL_FRect& dst, bool cover, float alpha = 1);
+    // The course has no picture of its own (a mod's): course_still shows GT3's logo on white. The logo itself: draws it.
+    bool logo_course(App& app, const std::string& course);
+    bool gt3_logo(App& app, const SDL_FRect& dst, float alpha = 1);
     // The arcade class page's logo of class 1..5 (game::arcade_class_tag), 0 = the home garage.
     bool class_logo(App& app, int cls, const SDL_FRect& dst, float alpha = 1);
     // The arcade car page's showroom reflection map (its "car" element image), or null.

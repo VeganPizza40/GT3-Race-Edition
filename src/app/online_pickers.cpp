@@ -209,6 +209,7 @@ struct PickerArt::Art {
     video::CoursePreviews previews;
     bool previews_ok = false;
     std::map<std::string, std::string> mod_stills; // a mod course's picture (a PNG's path)
+    Ref gt3_logo; // the title screen's
     std::map<std::string, std::string> mod_car_icons; // a mod car's strip picture (a PNG's path; [dealer] icon)
 };
 
@@ -293,6 +294,10 @@ void PickerArt::load(App& app) {
             if (!c.icon.empty()) a.mod_car_icons[c.label] = c.icon;
     for (const auto& [name, r] : others)
         if (a.course_icons.count(name) || a.mod_stills.count(name)) a.course_maps[name] = r;
+    // The title screen's GT3 logo (its 400 x 250 element), for the courses without a picture of their own.
+    page("arcade", "ar/push_start", [&](const menu::Element& e, const Ref& r) {
+        if (a.gt3_logo.scene < 0 && std::fabs(e.w - 400) < 1 && std::fabs(e.h - 250) < 1) a.gt3_logo = r;
+    });
     // Arcade class page: "<class>_logo" (250 x 130) per class and the home garage.
     page("arcade", "ar/select_class", [&](const menu::Element& e, const Ref& r) {
         if (ends(e.name, "_logo")) a.class_logos[e.name.substr(0, e.name.size() - 5)] = r;
@@ -488,6 +493,35 @@ bool PickerArt::region_flag(App& app, int region, const SDL_FRect& dst, float al
     return r.scene >= 0 && draw_ref(app, &r, dst, alpha);
 }
 
+namespace {
+// The still of a mod's course that has no picture: GT3's logo (`logo`, the title screen's image, read from the player's
+// disc) in the middle of white, 4:3. Its last lines (the A-spec line) are left out, as on the home menu.
+video::RgbaImage logo_still(const menu::MenuImage& logo) {
+    constexpr int W = 1600, H = 1200, kLogoH = 330;
+    video::RgbaImage out{W, H, std::vector<u32>(size_t(W) * H, 0xFFFFFFFFu)};
+    const int lw = int(logo.width), lh = std::min(int(logo.height), int(logo.height) * 217 / 250);
+    if (lw < 2 || lh < 2 || logo.rgba.size() < size_t(lw) * size_t(lh)) return out;
+    const int h = kLogoH, w = h * lw / lh, x0 = (W - w) / 2, y0 = (H - h) / 2;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float fx = std::clamp((float(x) + 0.5f) * float(lw) / float(w) - 0.5f, 0.0f, float(lw - 1));
+            const float fy = std::clamp((float(y) + 0.5f) * float(lh) / float(h) - 0.5f, 0.0f, float(lh - 1));
+            const int ix = std::min(int(fx), lw - 2), iy = std::min(int(fy), lh - 2);
+            const float ax = fx - float(ix), ay = fy - float(iy);
+            float on_white[3] = {0, 0, 0};
+            for (int k = 0; k < 4; ++k) {
+                const u32 c = u32(logo.rgba[size_t(iy + k / 2) * size_t(lw) + size_t(ix + k % 2)]);
+                const float share = (k % 2 ? ax : 1 - ax) * (k / 2 ? ay : 1 - ay), al = float(c >> 24) / 255.0f;
+                for (int i = 0; i < 3; ++i) on_white[i] += share * (float(c >> (8 * i) & 0xFF) * al + 255.0f * (1 - al));
+            }
+            u32 o = 0xFF000000u;
+            for (int i = 0; i < 3; ++i) o |= u32(std::clamp(on_white[i] + 0.5f, 0.0f, 255.0f)) << (8 * i);
+            out.rgba[size_t(y0 + y) * W + size_t(x0 + x)] = o;
+        }
+    return out;
+}
+} // namespace
+
 bool PickerArt::course_still(App& app, const std::string& course, const SDL_FRect& dst, bool cover, float alpha) {
     load(app);
     const auto mod = art_->mod_stills.find(course);
@@ -506,6 +540,8 @@ bool PickerArt::course_still(App& app, const std::string& course, const SDL_FRec
                 LOG_WARN("course picture %s: %s", mod->second.c_str(), e.what());
             }
         }
+        if (own.rgba.empty() && logo_course(app, course))
+            own = logo_still(art_->scenes[size_t(art_->gt3_logo.scene)]->images()[size_t(art_->gt3_logo.image)]);
         const video::RgbaImage* img = !own.rgba.empty() ? &own : art_->previews_ok ? art_->previews.image(course) : nullptr;
         if (img) {
             t = SDL_CreateTexture(app.renderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, img->width,
@@ -540,6 +576,22 @@ bool PickerArt::course_still(App& app, const std::string& course, const SDL_FRec
     SDL_SetTextureAlphaModFloat(t, std::clamp(alpha, 0.0f, 1.0f));
     SDL_RenderTexture(app.renderer(), t, &src, &d);
     return true;
+}
+
+bool PickerArt::logo_course(App& app, const std::string& course) {
+    load(app);
+    const auto mod = art_->mod_stills.find(course);
+    // (a GT4 disc course has its video instead)
+    return mod != art_->mod_stills.end() && mod->second.empty() && !gt4::is_course(course) && art_->gt3_logo.scene >= 0 &&
+           !(art_->previews_ok && art_->previews.image(course));
+}
+
+bool PickerArt::gt3_logo(App& app, const SDL_FRect& dst, float alpha) {
+    load(app);
+    if (art_->gt3_logo.scene < 0) return false;
+    Ref r = art_->gt3_logo; // without the A-spec line under it
+    r.uv.h *= 217.0f / 250, r.aspect *= 250.0f / 217;
+    return draw_ref(app, &r, dst, alpha);
 }
 
 bool PickerArt::class_logo(App& app, int cls, const SDL_FRect& dst, float alpha) {
@@ -2331,13 +2383,30 @@ void CoursePicker::render_sport(App& app, Ui& ui, PickerArt& art) {
         const SDL_FRect dst{0, top, ui.width(), ui.height() - top};
         const float t = std::clamp(float(fade_) / 12.0f, 0.0f, 1.0f);
         ui.fill(dst.x, dst.y, dst.w, dst.h, Color{10, 8, 9, 255});
-        if (prev_ >= 0 && t < 1) art.course_still(app, (*courses_)[size_t(prev_)].label, dst, true, 1);
-        art.course_still(app, c.label, dst, true, t);
+        // (a course without a picture: white, GT3's logo clear of the name at the left and the map at the right)
+        const bool plain = art.logo_course(app, c.label);
+        auto still = [&](const std::string& label, float a) {
+            if (!art.logo_course(app, label)) return void(art.course_still(app, label, dst, true, a));
+            ui.fill(dst.x, dst.y, dst.w, dst.h, Color{255, 255, 255, u8(a * 255)});
+            const float lx = tracks ? 1080.0f : 860.0f, lw = tracks ? 640.0f : 380.0f;
+            art.gt3_logo(app, SDL_FRect{v.x(lx + sx * (tracks ? 0.7f : 0.4f)), v.y(250 + sy * 0.4f), v.s(lw), v.s(350)}, a);
+        };
+        if (prev_ >= 0 && t < 1) still((*courses_)[size_t(prev_)].label, 1);
+        still(c.label, t);
         movie_.draw(app, c.label, dst, std::clamp(float(fade_ - 20) / 15.0f, 0.0f, 1.0f), fade_ >= 20);
+        if (plain) { // dark under the text only: the left, and from the count over the strip down
+            const float mid = v.x(560), end = v.x(1000), by = v.y(770 + sy), low = v.y(812 + sy);
+            const Color dark{10, 8, 9, 235}, none{10, 8, 9, 0};
+            ui.fill(0, top, mid, dst.h, dark);
+            quad(r, mid, top, end - mid, dst.h, dark, none, none, dark);
+            quad(r, 0, by, ui.width(), low - by, none, none, dark, dark);
+            ui.fill(0, low, ui.width(), ui.height() - low, dark);
+        } else {
         quad(r, 0, top, ui.width() * 0.6f, dst.h, Color{0, 0, 0, 190}, Color{0, 0, 0, 60}, Color{0, 0, 0, 60}, Color{0, 0, 0, 190});
         quad(r, ui.width() * 0.6f, top, ui.width() * 0.4f, dst.h, Color{0, 0, 0, 60}, Color{0, 0, 0, 120}, Color{0, 0, 0, 120}, Color{0, 0, 0, 60});
         const float by = v.y(560 + sy);
         quad(r, 0, by, ui.width(), ui.height() - by, Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, Color{0, 0, 0, 200}, Color{0, 0, 0, 200});
+        }
     }
     const std::string context = sport_context_.empty() ? hint_ : sport_context_;
     if (layouts) heading(ui, v, "CHOOSE A LAYOUT", context + " \xe2\x80\xba " + track->name, 1);

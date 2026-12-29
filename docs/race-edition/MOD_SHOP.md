@@ -24,3 +24,6 @@ sxdot's GT Mod Manager, and installs, updates and removes them. Approved as a mo
 with mods off. That lasts for the run; the choices on the Installed page are kept.
 
 Tests: `mod_shop_*`, `mod_guard_*`; `GT3R_MOD_SHOP`, `GT3R_MOD_SITE` and `GT3R_MODS_OFF` (`--help`).
+
+"Supported by GT Mod Manager" (`src/app/supported_by.h`) is on the three tabs and the home menu card. Its lettering is
+set in Inter (SIL OFL 1.1) to look like the manager's own header.

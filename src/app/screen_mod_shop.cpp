@@ -6,6 +6,7 @@
 #include "app/online_pickers.h"
 #include "app/screen_registry.h"
 #include "app/sport_widgets.h"
+#include "app/supported_by.h"
 #include "app/text_keyboard.h"
 #include "base/log.h"
 #include "platform/windowless.h"
@@ -62,7 +63,7 @@ public:
         dt_ = float(dt);
         menu_music(app, dt);
         ModShop& shop = mod_shop();
-        if (!asked_) asked_ = true, shop.site().load(), shop.reread(), script_ = SDL_getenv("GT3R_MOD_SHOP") ? SDL_getenv("GT3R_MOD_SHOP") : "";
+        if (!asked_) asked_ = true, at_top_ = shop.site().state() != ModSite::State::Ready, shop.site().load(), shop.reread(), script_ = SDL_getenv("GT3R_MOD_SHOP") ? SDL_getenv("GT3R_MOD_SHOP") : "";
         shop.poll(app);
         if (seen_list_ != shop.site().revision() || seen_shop_ != shop.revision()) read(app);
         if (!script_.empty()) scripted(app);
@@ -95,7 +96,7 @@ public:
             int to = sel() + d;
             if (to >= n && d >= kCols && sel() / kCols < (n - 1) / kCols) to = n - 1; // (down into a shorter last row)
             if (to < 0 || to >= n) picker_sound(app, "disable");
-            else picker_sound(app, "cursor"), sel() = to, follow();
+            else picker_sound(app, "cursor"), at_top_ = false, sel() = to, follow();
         }
         if (m.pressed(PadButton::Cross)) act(app);
     }
@@ -111,6 +112,7 @@ public:
         ModShop& shop = mod_shop();
         const ModSite::State state = shop.site().state();
         heading(ui, v, "MOD SHOP", "Get cars and tracks made by players", 1);
+        supported_.draw(ui, v, 1920 + ex_ - 44, 132, true);
         tabs(ui, v, 254, {"CARS", "TRACKS", "INSTALLED"}, s_tab, hits_, kTab);
         const char* what = s_tab ? "TRACK" : "CAR";
         std::string count = std::to_string(shown_.size()) + " " + what + (shown_.size() == 1 ? "" : "S");
@@ -221,6 +223,7 @@ private:
         const std::string search = to_lower(s_search);
         if (top && search == filtered_) return;
         filtered_ = search;
+        top = top || at_top_; // (the list still coming in, the cursor not moved yet)
         const s64 at = !top && chosen_ok() ? all_id_ : 0;
         std::vector<std::string> words;
         for (std::string_view w : split(search, ' '))
@@ -360,7 +363,7 @@ private:
             case kCard:
                 if (h->arg < int(shown_.size())) {
                     if (h->arg != sel()) picker_sound(app, "cursor");
-                    sel() = h->arg, follow(false);
+                    at_top_ = false, sel() = h->arg, follow(false);
                 }
                 break;
             case kSort: next_sort(app); break;
@@ -529,7 +532,7 @@ private:
             else if (k == "find") {
                 bool there = false;
                 for (size_t i = 0; i < shown_.size(); ++i)
-                    if (all_[size_t(shown_[i])].slug == a) sel() = int(i), there = true, follow();
+                    if (all_[size_t(shown_[i])].slug == a) at_top_ = false, sel() = int(i), there = true, follow();
                 if (!there) LOG_WARN("Mod Shop script: no %s", a.c_str());
             }
         }
@@ -539,8 +542,10 @@ private:
     UiRect grid_{};
     float ex_ = 0, ey_ = 0, dt_ = 0, wheel_ = 0;
     HitList hits_;
+    SupportedBy supported_;
     PointerInput pointer_, key_pointer_;
     TextKeyboard keyboard_;
+    bool at_top_ = false; // the list came in while the page was open: its cursor stays on the first until it is moved
     bool asked_ = false, typing_ = false, via_pad_ = false, yes_ = false;
     std::optional<SiteMod> removing_;
     int seen_list_ = -1, seen_shop_ = -1, rows_ = 3, drag_ = -1;

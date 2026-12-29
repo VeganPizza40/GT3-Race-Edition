@@ -23,6 +23,7 @@
 #include "app/screen_registry.h"
 #include "app/sport_icons.h"
 #include "app/mod_shop.h"
+#include "app/supported_by.h"
 #include "app/sport_look.h"
 #include "app/ui.h"
 #include "app/ui_font.h"
@@ -490,6 +491,7 @@ private:
     std::vector<ChampRow> champs_;
     std::vector<GridItem> settings_, extras_;
     std::string car_name_, car_class_, car_spec_;
+    sport::SupportedBy supported_;
     bool covered_ = false; // drawing the backdrop of another page
     int edit_in_ = -1;     // (tests: GT3R_HOME edit=<frames>)
     data::CarDatabase db_;
@@ -1708,6 +1710,7 @@ private:
                  {{"Cars", "Made by players"}, {"Tracks", "Made by players"}, {"Installed", "On, off, update or remove"}}, "OPEN THE MOD SHOP");
             const float h = 120 + 3 * 31 + 104;
             add_hit(44, kPanelTop, 700, h, kShopHit);
+            supported_.draw(ui, view_, 44, kPanelTop + h + 24, false, alpha);
         }
     }
     // A small class chip (the player's red, others dark); returns its width (window units).

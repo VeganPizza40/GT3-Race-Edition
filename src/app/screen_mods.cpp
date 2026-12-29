@@ -10,6 +10,7 @@
 #include "app/online_pickers.h"
 #include "app/screen_registry.h"
 #include "app/sport_widgets.h"
+#include "app/supported_by.h"
 #include "base/config.h"
 #include "base/file.h"
 #include "base/log.h"
@@ -1048,6 +1049,7 @@ private:
         sel_ = std::clamp(sel_, 0, std::max(0, n - 1));
         const auto on = std::count_if(mods.begin(), mods.end(), [](const ModInfo& m) { return m.active(); });
         heading(ui, v, "MOD SHOP", "Installed \xe2\x80\xba " + (n ? std::to_string(on) + " of " + std::to_string(n) + " on" : std::string("No mods yet")) + (app.mods_off() ? " (mods are off until the next start)" : ""), 1);
+        supported_.draw(ui, v, 1920 + ex - 44, 132, true);
         tabs_.clear();
         tabs(ui, v, 254, {"CARS", "TRACKS", "INSTALLED"}, 2, tabs_, 1);
         const float bottom = 1080 + ey - 82, pw = 724, lw = 1920 + ex - 88 - 28 - pw, buttons = bottom - 76;
@@ -1228,6 +1230,7 @@ private:
     float dt_ = 0, cur_y_ = 0;
     sport::View sv_;
     sport::Shard cur_;
+    sport::SupportedBy supported_;
     HitList tabs_;       // the shop's tabs (its other two)
     PointerInput hover_; // (where the mouse is; clicks go through gesture_)
     PickerArt art_;

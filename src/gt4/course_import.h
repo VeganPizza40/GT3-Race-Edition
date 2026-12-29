@@ -16,7 +16,10 @@
 
 #include "base/bytes.h"
 
+#include "base/config.h"
 #include <functional>
+#include <optional>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -73,6 +76,7 @@ struct RoadInput {
     struct Wall {
         V3 p;
         u32 tag;
+        bool under = false; // an underpass's own (find_underpass)
     };
     std::vector<Wall> walls;
     bool walls_solid = false; // walls made fit for GT3 already (solid_walls): none left out
@@ -96,7 +100,24 @@ struct RoadInput {
     // points the entries, the boxes from the 4th last back, the exits; docs/behaviour/ai.md §13). Empty where GT4 has no
     // pits (Citta di Aria); GT3's pit lane needs both.
     std::vector<LinePoint> pit_lane, stop_line;
+    // Where the pit lane runs under or over the track (find_underpass): its middle's points in order, each with the piece of road of
+    // its own it belongs to (0 ..). GT3 tells levels apart by road segment only: a car meets the walls and ground of its segment and
+    // the segments next to it, at any height. Pieces 1 .. last - 1 touch no segment but the pieces beside them.
+    struct Under {
+        V3 p;
+        int piece;
+    };
+    std::vector<Under> underpass;
 };
+// The stretches of `lane` (world x, z; a lap) with a wall across it, or other road, more than 1.5 m above or below, and 30 m before
+// and after, in pieces of about 15 m. Empty where there is none.
+// Thin loops (a wall drawn as a strip under 1 m wide) made single lines there and back, which solid_walls makes solid: one
+// of the strip's sides. Only loops all of whose points are `chosen`.
+std::vector<RoadInput::Wall> thin_walls_to_lines(const std::vector<RoadInput::Wall>& W, const std::function<bool(const V3&)>& chosen);
+// GT3 holds the pit speed up to the stop line's third point from the end, through any bend. Where the lane bends after the last box
+// too tightly for `speed` (m/s), that point is moved back before the bend, from where the drivers take it by its arc. True when moved.
+bool ease_pit_exit(const std::vector<LinePoint>& pit_lane, std::vector<LinePoint>& stop_line, double speed = 80 / 3.6);
+std::vector<RoadInput::Under> find_underpass(const RoadInput& in, const std::vector<std::pair<double, double>>& lane);
 
 // The road section (GTRW) and the drivers' file (lines file 0 right passing, 1 left passing, 2 pit lane, 3 stop line, 5
 // main).
@@ -126,6 +147,17 @@ size_t trim_gates(std::vector<RoadInput::Gate>& gates, const std::vector<std::pa
 // walls of a single line given a solid back.
 std::vector<RoadInput::Wall> solid_walls(const std::vector<RoadInput::Wall>& W, const std::vector<std::pair<double, double>>& road,
                                          const std::function<bool(double, double)>& tarmac, size_t* made = nullptr, double deep = 4.0);
+
+// A GT4 course put together from a mod's recipe ([course] base, [parts]), as GT4 Revisited builds it: the base's sections, each
+// named part's replaced by those of its source. A value with a '/' is a file of the mod's, else a course of the GT4 disc.
+// `read(value)` gives a source's course file and its drivers' file (nullopt: there is none). A base the player has no disc for is left
+// out when the mod brings the road and the scenery itself (`missing_base` set). Throws FormatError naming what is wrong.
+struct CourseFiles {
+    Bytes crs, ad;
+};
+CourseFiles build_recipe(const IniDocument& ini, const std::function<std::optional<CourseFiles>(const std::string&)>& read,
+                         bool* missing_base = nullptr);
+inline bool recipe_value_is_file(std::string_view v) { return v.find('/') != std::string_view::npos; }
 
 // A line editor's changes (tools: the Hong Kong line page), in GT4's line frame, by the main line's point index:
 //   {"points": {"52": {"x": -192.7, "y": 702.6, "speed": -10, "brake": 20}, ...}}

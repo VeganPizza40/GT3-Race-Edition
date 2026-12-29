@@ -54,11 +54,13 @@ std::string course_file(Vfs& vfs, const std::string& label, const std::string& d
 // those two (no GT4 disc needed) and kept in <cache_dir>/mod_files.
 struct ModCourse {
     std::string label;
-    std::string file; // the host path of files/crs/<label>
+    std::string file; // the host path of files/crs/<label>; "": put together from its recipe, `ini` ([course] base, [parts])
+    std::string ini, root; // its definition and its mod's folder
 };
 std::vector<ModCourse> mod_courses(const Vfs& vfs);
-bool mod_course_made(const ModCourse& c, const std::string& cache_dir);
-std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& cache_dir); // "" when it cannot be made (logged)
+// `disc_path`: the GT4 disc ("": none), for the parts a recipe takes from it.
+bool mod_course_made(const ModCourse& c, const std::string& disc_path, const std::string& cache_dir);
+std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& disc_path, const std::string& cache_dir); // "" when it cannot be made (logged)
 
 // Makes the mods' GT4 courses, the listed courses, then the cars (gt4_cars.h), that are not cached yet on a thread of its own, one after another, so that the menus need
 // not wait for them (a course asked for meanwhile waits only for the one being made; course_file's lock). Destroying

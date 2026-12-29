@@ -278,3 +278,86 @@ TEST(gt4_mod_crossing_gates_trimmed) {
     }
     CHECK(gt4::trim_gates(G, line) == 0);
 }
+
+namespace {
+// A GT4 course file of 64 slots with the given sections.
+Bytes crs_file(const std::vector<std::pair<int, std::string>>& secs) {
+    Bytes f(64 * 4, 0);
+    for (const auto& [slot, text] : secs) {
+        wr32(f, size_t(slot) * 4, u32(f.size()));
+        for (size_t i = 0; i < 16; ++i) f.push_back(i < text.size() ? u8(text[i]) : 0);
+    }
+    return f;
+}
+std::string slot_text(const gt4::CourseFiles& c, int slot) {
+    const u32 at = rd32(c.crs, size_t(slot) * 4);
+    return at ? std::string(reinterpret_cast<const char*>(c.crs.data()) + at) : "";
+}
+} // namespace
+
+TEST(gt4_mod_course_recipe) {
+    const gt4::CourseFiles own{crs_file({{1, "MDLSown"}, {21, "ownsky"}, {55, "ownroad"}}), Bytes{1}};
+    const gt4::CourseFiles land{crs_file({{1, "MDLSland"}, {32, "landenv"}}), {}};
+    const gt4::CourseFiles base{crs_file({{1, "MDLSbase"}, {21, "basesky"}, {30, "baseboards"}, {55, "baseroad"}}), Bytes{2}};
+    bool disc = true;
+    const auto read = [&](const std::string& v) -> std::optional<gt4::CourseFiles> {
+        if (v == "models/a.course") return own;
+        if (v == "models/a_land.course") return land;
+        if (v == "autumn" && disc) return base;
+        return std::nullopt;
+    };
+    const std::string head = "[course]\nbase = autumn\n[parts]\n";
+    const IniDocument ini = IniDocument::parse(head + "environment = models/a_land.course\nroad = models/a.course\nscenery = models/a.course\nbillboards = models/a_land.course\n");
+    bool missing = true;
+    gt4::CourseFiles c = gt4::build_recipe(ini, read, &missing);
+    CHECK(!missing && slot_text(c, 1) == "MDLSown" && slot_text(c, 55) == "ownroad" && slot_text(c, 32) == "landenv");
+    CHECK(slot_text(c, 21) == "basesky"); // (no sky named: the base's)
+    CHECK(slot_text(c, 30).empty());      // (a part its source does not have goes)
+    CHECK(c.ad == Bytes{1});              // the road's drivers
+    CHECK(rd32(c.crs, 4) == 64 * 4);
+    disc = false; // without the GT4 disc: its own road and scenery are enough
+    c = gt4::build_recipe(ini, read, &missing);
+    CHECK(missing && slot_text(c, 1) == "MDLSown" && slot_text(c, 21).empty());
+    const auto refused = [&](const std::string& text) {
+        try {
+            gt4::build_recipe(IniDocument::parse(text), read);
+        } catch (const FormatError&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(refused(head + "environment = models/a_land.course\n")); // needs the disc's road
+    CHECK(refused(head + "road = models/a.course\nscenery = models/b.course\n"));
+    CHECK(refused(head + "road = models/a.course\nscenery = models/a.course\nnonsense = models/a.course\n"));
+}
+
+TEST(gt4_mod_pit_underpass) {
+    // A lane along x whose middle runs 5 m below a road that crosses it, down and up ramps, and a wall of the upper level across it.
+    gt4::RoadInput in;
+    std::vector<std::pair<double, double>> lane;
+    const auto y = [](double x) { return -5.0 * std::clamp((90 - std::fabs(x - 150)) / 60, 0.0, 1.0); };
+    const auto quad = [&](gt4::V3 a, gt4::V3 b, gt4::V3 c, gt4::V3 d) {
+        const u32 v = u32(in.V.size());
+        for (const gt4::V3& p : {a, b, c, d}) in.V.push_back(p);
+        in.T.push_back({v, v + 1, v + 2, 0, 0}), in.T.push_back({v, v + 2, v + 3, 0, 0});
+    };
+    for (int x = 0; x < 300; x += 2) lane.push_back({double(x), 0}), quad({double(x), y(x), -4}, {double(x), y(x), 4}, {x + 2.0, y(x + 2), 4}, {x + 2.0, y(x + 2), -4});
+    CHECK(gt4::find_underpass(in, lane).empty()); // (one level: none)
+    quad({140, 0, -50}, {140, 0, 50}, {160, 0, 50}, {160, 0, -50});
+    const auto u = gt4::find_underpass(in, lane);
+    CHECK(!u.empty() && u.back().piece >= 4);
+    if (u.empty()) return;
+    CHECK(u.front().p.x > 100 && u.front().p.x < 115 && u.back().p.x > 185 && u.back().p.x < 200);
+    for (const auto& p : u) CHECK(std::fabs(p.p.y - y(p.p.x)) < 0.01); // the lane's own level, not the road's above
+}
+
+TEST(gt4_mod_thin_walls_made_lines) {
+    // A strip 0.3 m wide and 20 m long, its outline starting in the middle of a side.
+    std::vector<gt4::RoadInput::Wall> W;
+    const double p[][2] = {{10, 6}, {20, 6}, {20, 6.3}, {10, 6.3}, {0, 6.3}, {0, 6}};
+    for (u32 k = 0; k < 6; ++k) W.push_back({{p[k][0], 0, p[k][1]}, k == 0 ? 6u : k == 5 ? 0x10000u - 6 : 0u});
+    const auto out = gt4::thin_walls_to_lines(W, [](const gt4::V3&) { return true; });
+    CHECK(out.size() == 4 && (out[0].tag & 0xFFFF) == 4);
+    if (out.size() == 4) CHECK(out[1].p.x == out[3].p.x && std::fabs(out[0].p.x - out[2].p.x) == 20);
+    CHECK(gt4::thin_walls_to_lines(W, [](const gt4::V3&) { return false; }).size() == 6);
+}

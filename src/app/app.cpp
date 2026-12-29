@@ -501,7 +501,7 @@ void App::rescan_mods() {
     gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true); // (the mods' GT4 courses made so far)
     if (!gt4_prebuild_ || !gt4_prebuild_->running()) {
         const std::vector<gt4::ModCourse> all = gt4::mod_courses(*vfs_);
-        if (std::any_of(all.begin(), all.end(), [&](const gt4::ModCourse& c) { return !gt4::mod_course_made(c, data_dir_ + "gt4"); }))
+        if (std::any_of(all.begin(), all.end(), [&](const gt4::ModCourse& c) { return !gt4::mod_course_made(c, gt4_disc(), data_dir_ + "gt4"); }))
             gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
     }
     apply_mod_shaders();

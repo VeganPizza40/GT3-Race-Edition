@@ -2,6 +2,7 @@
 
 #include "gt4/gt4_courses.h"
 
+#include "base/config.h"
 #include "base/file.h"
 #include "base/log.h"
 #include "formats/gs_memory.h"
@@ -251,9 +252,14 @@ std::vector<ModCourse> mod_courses(const Vfs& vfs) {
             std::string id = ini.substr(ini.find_last_of("/\\") + 1);
             if (id.size() < 5) continue;
             id.resize(id.size() - 4);
-            if (has("courses/US/" + id) || has("courses/" + id) || !has("crs/" + id) || !has("crs/" + id + ".ad")) continue;
+            if (has("courses/US/" + id) || has("courses/" + id)) continue;
+            const bool whole = has("crs/" + id) && has("crs/" + id + ".ad");
+            if (!whole) {
+                const std::optional<IniDocument> doc = IniDocument::load(ini);
+                if (!doc || !doc->get("course", "base")) continue;
+            }
             if (std::none_of(out.begin(), out.end(), [&](const ModCourse& c) { return c.label == id; }))
-                out.push_back({id, m.root + "/files/crs/" + id});
+                out.push_back({id, whole ? m.root + "/files/crs/" + id : "", ini, m.root});
         }
     }
     return out;
@@ -261,9 +267,34 @@ std::vector<ModCourse> mod_courses(const Vfs& vfs) {
 
 namespace {
 
-std::string mod_course_key(const ModCourse& c) {
+// A recipe's file values as host paths; "" for one that leaves the mod's folder.
+std::string recipe_path(const ModCourse& c, const std::string& value) {
+    if (value.empty() || value.front() == '/' || value.find('\\') != std::string::npos || value.find(':') != std::string::npos ||
+        ("/" + value + "/").find("/../") != std::string::npos)
+        return "";
+    return c.root + "/" + value;
+}
+
+std::string mod_course_key(const ModCourse& c, const std::string& disc_path) {
     std::string key = "converter " + std::to_string(kConverterVersion) + "\n"; // (not where it lies: a moved data folder keeps it)
-    for (const std::string& f : {c.file, c.file + ".ad"}) {
+    std::vector<std::string> files = {c.file, c.file + ".ad"};
+    if (c.file.empty()) {
+        files = {c.ini};
+        const std::optional<IniDocument> doc = IniDocument::load(c.ini);
+        bool disc = false;
+        const auto add = [&](const std::string& v) {
+            if (!recipe_value_is_file(v)) { disc = true; return; }
+            for (const char* end : {"", ".ad"})
+                if (const std::string p = recipe_path(c, v) + end; std::find(files.begin(), files.end(), p) == files.end()) files.push_back(p);
+        };
+        if (doc) {
+            add(doc->get("course", "base").value_or(""));
+            if (const IniDocument::Section* parts = doc->find("parts"))
+                for (const auto& [k, v] : parts->entries) add(v);
+        }
+        if (disc) key += !disc_path.empty() && host_path_exists(disc_path) ? "with the GT4 disc\n" : "without a GT4 disc\n";
+    }
+    for (const std::string& f : files) {
         SDL_PathInfo i{};
         SDL_GetPathInfo(f.c_str(), &i);
         key += std::to_string(i.size) + " " + std::to_string(i.modify_time) + "\n";
@@ -273,18 +304,39 @@ std::string mod_course_key(const ModCourse& c) {
 
 } // namespace
 
-bool mod_course_made(const ModCourse& c, const std::string& cache_dir) {
+bool mod_course_made(const ModCourse& c, const std::string& disc_path, const std::string& cache_dir) {
     const std::string out = cache_dir + "/mod_files/" + c.label;
-    return host_path_exists(out) && text_of(read_host_file(out + ".key")) == mod_course_key(c);
+    return host_path_exists(out) && text_of(read_host_file(out + ".key")) == mod_course_key(c, disc_path);
 }
 
-std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& cache_dir) {
+std::string mod_course_file(Vfs& vfs, const ModCourse& c, const std::string& disc_path, const std::string& cache_dir) {
     const std::string out = cache_dir + "/mod_files/" + c.label;
     std::lock_guard lock(g_mutex);
-    if (mod_course_made(c, cache_dir)) return out;
+    if (mod_course_made(c, disc_path, cache_dir)) return out;
     try {
-        const std::string key = mod_course_key(c);
-        const std::optional<Bytes> crs = read_host_file(c.file), ad = read_host_file(c.file + ".ad");
+        const std::string key = mod_course_key(c, disc_path);
+        std::optional<Bytes> crs, ad;
+        if (!c.file.empty()) {
+            crs = read_host_file(c.file), ad = read_host_file(c.file + ".ad");
+        } else if (const std::optional<IniDocument> doc = IniDocument::load(c.ini)) {
+            bool missing = false;
+            CourseFiles f = build_recipe(*doc, [&](const std::string& v) -> std::optional<CourseFiles> {
+                if (recipe_value_is_file(v)) {
+                    const std::string p = recipe_path(c, v);
+                    std::optional<Bytes> a = p.empty() ? std::nullopt : read_host_file(p);
+                    if (!a) return std::nullopt;
+                    return CourseFiles{std::move(*a), read_host_file(p + ".ad").value_or(Bytes{})};
+                }
+                if (disc_path.empty() || !host_path_exists(disc_path)) return std::nullopt;
+                gt4r::Disc& d = open_disc(disc_path);
+                if (!game_check(d).empty()) return std::nullopt;
+                const Volume::Entry *a = d.volume().find("crs/" + v), *b = d.volume().find("crs/" + v + ".ad");
+                if (!a) return std::nullopt;
+                return CourseFiles{d.volume().read(*a), b ? d.volume().read(*b) : Bytes{}};
+            }, &missing);
+            if (missing) LOG_INFO("GT4 mod course %s: made without its base course, which needs the GT4 disc", c.label.c_str());
+            crs = std::move(f.crs), ad = std::move(f.ad);
+        }
         if (!crs || !ad) throw FormatError("cannot read its files");
         u32 h = 2166136261u; // (a course number of its own, by its label)
         for (const char ch : c.label) h = (h ^ u8(ch)) * 16777619u;
@@ -372,7 +424,7 @@ Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string 
     if (!vfs) return;
     std::vector<ModCourse> mods; // (listed here: the thread reads no more of the Vfs than its disc)
     for (const ModCourse& c : mod_courses(*vfs))
-        if (!mod_course_made(c, cache_dir)) mods.push_back(c);
+        if (!mod_course_made(c, disc_path, cache_dir)) mods.push_back(c);
     const bool disc = !disc_path.empty() && host_path_exists(disc_path);
     if (!disc && mods.empty()) return;
     running_ = true;
@@ -384,7 +436,7 @@ Prebuild::Prebuild(std::shared_ptr<Vfs> vfs, std::string disc_path, std::string 
         bool mods_made = false;
         for (const ModCourse& c : mods) {
             if (stop_) return;
-            mods_made |= !mod_course_file(*vfs, c, cache_dir).empty();
+            mods_made |= !mod_course_file(*vfs, c, disc_path, cache_dir).empty();
         }
         if (mods_made) ready_ = true;
         if (!disc) return;
@@ -444,8 +496,8 @@ void attach(Vfs& vfs, const std::string& disc_path, const std::string& cache_dir
         LOG_INFO("GT4 courses: %zu from %s", g.courses.size(), disc_path.c_str());
     }
     for (const ModCourse& c : mod_courses(vfs)) {
-        if (made_only && !mod_course_made(c, cache_dir)) continue;
-        g.files["courses/US/" + c.label] = [&vfs, c, cache_dir] { return mod_course_file(vfs, c, cache_dir); };
+        if (made_only && !mod_course_made(c, disc_path, cache_dir)) continue;
+        g.files["courses/US/" + c.label] = [&vfs, c, disc_path, cache_dir] { return mod_course_file(vfs, c, disc_path, cache_dir); };
     }
     vfs.set_generated(std::move(g));
 }

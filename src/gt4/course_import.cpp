@@ -319,7 +319,8 @@ void fill_holes(std::vector<V3>& V, std::vector<RoadInput::Tri>& T, ImportStats*
 // Segments touching (a shared vertex, or vertices within 0.6 m across and 1.5 m in height): previous and next first,
 // then the most touching; at most 20, kept symmetric.
 std::vector<std::vector<u16>> neighbours(const std::vector<V3>& V, const std::vector<RoadInput::Tri>& T, const std::vector<u32>& sid,
-                                         size_t nseg) {
+                                         size_t nseg, size_t ring, const std::vector<char>& apart) {
+    // (the lap's segments are the first `ring`; the rest are an underpass's, and those `apart` touch none of the lap's)
     std::map<u32, std::set<u32>> vseg;
     for (u32 t = 0; t < T.size(); ++t)
         for (u32 v : {T[t].a, T[t].b, T[t].c}) vseg[v].insert(sid[t]);
@@ -353,14 +354,21 @@ std::vector<std::vector<u16>> neighbours(const std::vector<V3>& V, const std::ve
     }
     std::vector<std::vector<u16>> out(nseg);
     for (size_t i = 0; i < nseg; ++i) {
-        u32 p = u32((i + nseg - 1) % nseg), n = u32((i + 1) % nseg);
+        const bool lap = i < ring;
+        u32 p = lap ? u32((i + ring - 1) % ring) : u32(-1), n = lap ? u32((i + 1) % ring) : u32(-1);
         std::vector<std::pair<int, u32>> others;
         for (auto it = touch.lower_bound({u32(i), 0}); it != touch.end() && it->first.first == i; ++it) {
             u32 b = it->first.second;
+            if ((b < ring && apart[i]) || (lap && apart[b])) continue;
             if (b != i && b != p && b != n) others.push_back({-it->second, b});
         }
         std::sort(others.begin(), others.end());
-        out[i] = {u16(p), u16(n)};
+        if (lap) out[i] = {u16(p), u16(n)};
+        else
+            for (const size_t b : {i - 1, i + 1}) // (the pieces of an underpass in a row, whether their vertices meet or not)
+                if (b >= ring && b < nseg && std::none_of(others.begin(), others.end(), [&](const auto& o) { return o.second == b; }) &&
+                    (apart[i] || apart[b]))
+                    out[i].push_back(u16(b));
         for (auto& o : others) out[i].push_back(u16(o.second));
     }
     auto has = [](const std::vector<u16>& l, size_t x) { return std::find(l.begin(), l.end(), u16(x)) != l.end(); };
@@ -371,7 +379,7 @@ std::vector<std::vector<u16>> neighbours(const std::vector<V3>& V, const std::ve
                 out[i].resize(20);
                 for (u16 b : drop) {
                     auto it = std::find(out[b].begin(), out[b].end(), u16(i));
-                    if (it != out[b].end() && it - out[b].begin() >= 2) out[b].erase(it);
+                    if (it != out[b].end() && it - out[b].begin() >= (b < ring ? 2 : 0)) out[b].erase(it);
                 }
             }
         for (size_t i = 0; i < nseg; ++i)
@@ -714,7 +722,7 @@ void fit_lines_to_gt3(const std::string& course, std::vector<LinePoint>& L) {
 // --- The drivers' file -----------------------------------------------------------------------------------------------
 
 Bytes write_ai(const std::map<int, const std::vector<LinePoint>*>& lines, const std::vector<int>& brake,
-               const std::function<int(double, double)>& seg_of, const std::string& stamp, ImportStats* st) {
+               const std::function<int(int, double, double)>& seg_of, const std::string& stamp, ImportStats* st) {
     Bytes body(0x48, 0);
     u32 offs[7] = {};
     size_t miss_all = 0;
@@ -723,7 +731,7 @@ Bytes write_ai(const std::map<int, const std::vector<LinePoint>*>& lines, const 
         push<u32>(body, u32(pts->size()));
         for (size_t pi = 0; pi < pts->size(); ++pi) {
             const LinePoint& p = (*pts)[pi];
-            int seg = seg_of(-p.x, p.y);
+            int seg = seg_of(li, -p.x, p.y);
             if (seg < 0) ++miss_all, seg = 0;
             // (the passing lines take the main line's brake adjustments point by point; the pit lines their own)
             int b = li == 2 || li == 3 ? p.brake : pi < brake.size() ? brake[pi] : 0;
@@ -760,6 +768,165 @@ std::string now_stamp() {
 
 // --- The road section --------------------------------------------------------------------------------------------------
 
+std::vector<RoadInput::Wall> thin_walls_to_lines(const std::vector<RoadInput::Wall>& W, const std::function<bool(const V3&)>& chosen) {
+    std::vector<RoadInput::Wall> out;
+    for (size_t i = 0; i < W.size();) {
+        const size_t n = std::min(std::max<size_t>(1, W[i].tag & 0xFFFF), W.size() - i);
+        double area = 0, per = 0;
+        bool all = n >= 4;
+        for (size_t k = 0; k < n; ++k) {
+            const V3 &a = W[i + k].p, &b = W[i + (k + 1) % n].p;
+            area += a.x * b.z - b.x * a.z, per += std::hypot(b.x - a.x, b.z - a.z);
+        }
+        for (size_t k = 0; k < n && all; ++k) all = chosen(W[i + k].p);
+        if (!all || std::fabs(area) / std::max(per, 1e-9) >= 1.0 || per < 8) {
+            out.insert(out.end(), W.begin() + long(i), W.begin() + long(i + n));
+            i += n;
+            continue;
+        }
+        // The strip's ends: the two short edges its outline turns back at. Its side runs from one to the other.
+        std::vector<size_t> ends;
+        for (size_t k = 0; k < n; ++k) {
+            const V3 &o = W[i + (k + n - 1) % n].p, &a = W[i + k].p, &b = W[i + (k + 1) % n].p, &c = W[i + (k + 2) % n].p;
+            if (std::hypot(b.x - a.x, b.z - a.z) < 1.0 && (a.x - o.x) * (c.x - b.x) + (a.z - o.z) * (c.z - b.z) < 0) ends.push_back(k);
+        }
+        std::vector<V3> side;
+        if (ends.size() == 2)
+            for (size_t k = ends[0] + 1; k <= ends[1]; ++k) side.push_back(W[i + k].p);
+        if (side.size() < 2) { // (not a plain strip: as it was)
+            out.insert(out.end(), W.begin() + long(i), W.begin() + long(i + n));
+            i += n;
+            continue;
+        }
+        const size_t m = side.size(), count = 2 * (m - 1);
+        for (size_t k = 0; k < count; ++k) out.push_back({side[k < m ? k : count - k], k == 0 ? u32(count) : k + 1 == count ? u32(u16(-s16(count))) : 0u});
+        i += n;
+    }
+    return out;
+}
+
+bool ease_pit_exit(const std::vector<LinePoint>& lane, std::vector<LinePoint>& stop, double speed) {
+    const size_t n = lane.size(), m = stop.size();
+    if (n < 4 || m < 4) return false;
+    const auto nearest = [&](const LinePoint& p) {
+        size_t k = 0;
+        double best = 1e300;
+        for (size_t i = 0; i < n; ++i)
+            if (const double d = std::hypot(lane[i].x - p.x, lane[i].y - p.y); d < best) best = d, k = i;
+        return k;
+    };
+    const size_t box = nearest(stop[m - 4]), end = nearest(stop[m - 3]);
+    double way = 0;
+    std::vector<std::pair<double, size_t>> before; // (the way from the last box, and the lane's points on it)
+    for (size_t k = 0, i = box; i != end && k < n; ++k, i = (i + 1) % n) {
+        before.push_back({way, i});
+        if (lane[i].kind && std::fabs(lane[i].r) > 0.1 && speed * speed / std::fabs(lane[i].r) > 8.0) { // (tyres of a road car hold about 9)
+            // 60 m to slow down in, but a car's length and the box's end behind it
+            const double at = std::max(way - 60, std::min(way, 12.0));
+            size_t j = 0;
+            while (j + 1 < before.size() && before[j + 1].first <= at) ++j;
+            const LinePoint &a = lane[before[j].second], &b = lane[(before[j].second + 1) % n];
+            const double len = std::hypot(b.x - a.x, b.y - a.y), u = a.kind || len < 1e-6 ? 0 : std::clamp((at - before[j].first) / len, 0.0, 1.0);
+            stop[m - 3].x = a.x + (b.x - a.x) * u, stop[m - 3].y = a.y + (b.y - a.y) * u, stop[m - 3].h = a.h;
+            return true;
+        }
+        way += std::hypot(lane[(i + 1) % n].x - lane[i].x, lane[(i + 1) % n].y - lane[i].y);
+    }
+    return false;
+}
+
+std::vector<RoadInput::Under> find_underpass(const RoadInput& in, const std::vector<std::pair<double, double>>& lane) {
+    const size_t n = lane.size();
+    if (n < 3) return {};
+    const auto cell = [](double v) { return s64(std::floor(v / 8)); };
+    std::map<std::pair<s64, s64>, std::vector<size_t>> cells;
+    for (size_t t = 0; t < in.T.size(); ++t) {
+        const V3 &a = in.V[in.T[t].a], &b = in.V[in.T[t].b], &c = in.V[in.T[t].c];
+        for (s64 x = cell(std::min({a.x, b.x, c.x})); x <= cell(std::max({a.x, b.x, c.x})); ++x)
+            for (s64 z = cell(std::min({a.z, b.z, c.z})); z <= cell(std::max({a.z, b.z, c.z})); ++z) cells[{x, z}].push_back(t);
+    }
+    // The road's heights under each point of the lane.
+    std::vector<std::vector<double>> h(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto [x, z] = lane[i];
+        const auto it = cells.find({cell(x), cell(z)});
+        if (it == cells.end()) continue;
+        for (const size_t t : it->second) {
+            const V3 &a = in.V[in.T[t].a], &b = in.V[in.T[t].b], &c = in.V[in.T[t].c];
+            const double det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (std::fabs(det) < 1e-9) continue;
+            const double u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / det, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / det;
+            if (u < 0 || v < 0 || u + v > 1) continue;
+            h[i].push_back(u * a.y + v * b.y + (1 - u - v) * c.y);
+        }
+    }
+    const auto spread = [](const std::vector<double>& v) {
+        const auto [lo, hi] = std::minmax_element(v.begin(), v.end());
+        return *hi - *lo;
+    };
+    // The lane's own height: followed from a point with one level, always the nearest to the last.
+    size_t first = n;
+    for (size_t i = 0; i < n && first == n; ++i)
+        if (!h[i].empty() && spread(h[i]) < 0.5) first = i;
+    if (first == n) return {};
+    std::vector<double> y(n);
+    double last = h[first][0];
+    for (size_t k = 0; k < n; ++k) {
+        const size_t i = (first + k) % n;
+        for (double best = 1e300; const double v : h[i])
+            if (std::fabs(v - last) < best) best = std::fabs(v - last), y[i] = v;
+        if (h[i].empty()) y[i] = last;
+        last = y[i];
+    }
+    std::vector<char> on(n, 0);
+    for (size_t i = 0; i < n; ++i)
+        for (const double v : h[i]) on[i] |= std::fabs(v - y[i]) > 1.5;
+    for (size_t w = 0; w < in.walls.size();) {
+        const size_t m = std::min(std::max<size_t>(1, in.walls[w].tag & 0xFFFF), in.walls.size() - w);
+        for (size_t j = 0; j < m; ++j) {
+            const V3 &a = in.walls[w + j].p, &b = in.walls[w + (j + 1) % m].p;
+            for (size_t i = 0; i < n; ++i) {
+                const auto &p = lane[i], &q = lane[(i + 1) % n];
+                if (std::min(a.x, b.x) > std::max(p.first, q.first) || std::max(a.x, b.x) < std::min(p.first, q.first) ||
+                    std::min(a.z, b.z) > std::max(p.second, q.second) || std::max(a.z, b.z) < std::min(p.second, q.second))
+                    continue;
+                const double rx = q.first - p.first, rz = q.second - p.second, sx = b.x - a.x, sz = b.z - a.z, den = rx * sz - rz * sx;
+                if (std::fabs(den) < 1e-12) continue;
+                const double t = ((a.x - p.first) * sz - (a.z - p.second) * sx) / den, u = ((a.x - p.first) * rz - (a.z - p.second) * rx) / den;
+                if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+                if (std::fabs(a.y + (b.y - a.y) * u - y[i]) > 1.5) on[i] = 1;
+            }
+        }
+        w += m;
+    }
+    // 30 m more at both ends.
+    std::vector<char> in_it = on;
+    const auto step = [&](size_t i) { return std::hypot(lane[(i + 1) % n].first - lane[i].first, lane[(i + 1) % n].second - lane[i].second); };
+    for (size_t i = 0; i < n; ++i) {
+        if (!on[i]) continue;
+        double d = 0;
+        for (size_t k = 0; k < n && d < 30; ++k) d += step((i + k) % n), in_it[(i + k + 1) % n] = 1;
+        d = 0;
+        for (size_t k = 1; k <= n && d < 30; ++k) d += step((i + n - k) % n), in_it[(i + n - k) % n] = 1;
+    }
+    size_t out_of = n;
+    for (size_t i = 0; i < n && out_of == n; ++i)
+        if (!in_it[i]) out_of = i;
+    if (out_of == n) return {};
+    std::vector<RoadInput::Under> r;
+    int piece = -1;
+    double run = 0;
+    for (size_t k = 1; k < n; ++k) {
+        const size_t i = (out_of + k) % n;
+        if (!in_it[i]) continue;
+        const bool begins = !in_it[(i + n - 1) % n];
+        if (begins || run >= 15) ++piece, run = 0;
+        run += step(i);
+        r.push_back({{lane[i].first, y[i], lane[i].second}, piece});
+    }
+    return r;
+}
+
 RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, const std::vector<LinePoint>& right_line,
                       const std::vector<LinePoint>& left_line, u32 course_id, const std::string& stamp, ImportStats* st) {
     const Main main = line_lap(L6, in0, st);
@@ -773,16 +940,45 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
     size_t nseg = std::max<size_t>(3, size_t(std::nearbyint(lap / kSegLen)));
     double seg_len = lap / double(nseg);
     std::vector<u32> sid(T.size());
+    // An underpass's road and walls go into segments of their own after the lap's (RoadInput::underpass).
+    const size_t ring = nseg;
+    int pieces = 0;
+    for (const auto& u : in0.underpass) pieces = std::max(pieces, u.piece + 1);
+    nseg += size_t(pieces);
+    std::vector<char> apart(nseg, 0);
+    {
+        // (the first and last piece of each stretch meet the lap's road: a stretch's points follow one another)
+        std::vector<char> mouth(size_t(pieces), 0);
+        for (size_t i = 0; i < in0.underpass.size(); ++i) {
+            const auto& u = in0.underpass[i];
+            const auto far = [&](size_t j) { return std::hypot(in0.underpass[j].p.x - u.p.x, in0.underpass[j].p.z - u.p.z) > 10; };
+            if (i == 0 || i + 1 == in0.underpass.size() || far(i - 1) || far(i + 1)) mouth[size_t(u.piece)] = 1;
+        }
+        for (int k = 0; k < pieces; ++k) apart[ring + size_t(k)] = !mouth[size_t(k)];
+    }
+    const auto under = [&](double x, double y, double z, double reach) { // the piece of underpass a point is in, or -1
+        double best = reach;
+        int piece = -1;
+        for (const auto& u : in0.underpass)
+            if (std::fabs(u.p.y - y) < 1.0)
+                if (const double d = std::hypot(u.p.x - x, u.p.z - z); d < best) best = d, piece = u.piece;
+        return piece;
+    };
     std::vector<Seg> segs(nseg);
     for (u32 t = 0; t < T.size(); ++t) {
         const V3 &a = V[T[t].a], &b = V[T[t].b], &c = V[T[t].c];
         double s = main.lap_s({(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3});
-        sid[t] = u32(std::min<s64>(s64(nseg) - 1, s64(s / seg_len)));
+        sid[t] = u32(std::min<s64>(s64(ring) - 1, s64(s / seg_len)));
+        const u32 on_lap = sid[t];
+        if (const int u = pieces ? under((a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3, 8.0) : -1; u >= 0) {
+            sid[t] = u32(ring + size_t(u));
+            if (segs[sid[t]].tris.empty()) segs[sid[t]].s0 = double(on_lap) * seg_len, segs[sid[t]].s1 = double(on_lap + 1) * seg_len;
+        }
         segs[sid[t]].tris.push_back(t);
     }
     for (size_t i = 0; i < nseg; ++i) {
         Seg& g = segs[i];
-        g.s0 = double(i) * seg_len, g.s1 = double(i + 1) * seg_len;
+        if (i < ring) g.s0 = double(i) * seg_len, g.s1 = double(i + 1) * seg_len;
         std::vector<u32> used;
         for (u32 t : g.tris) used.insert(used.end(), {T[t].a, T[t].b, T[t].c});
         std::sort(used.begin(), used.end());
@@ -793,7 +989,7 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
         for (u32 t : g.tris) g.local.push_back({loc(T[t].a), loc(T[t].b), loc(T[t].c)});
     }
     if (st) st->segments = nseg, st->triangles = T.size(), st->lap = float(lap);
-    auto nb = neighbours(V, T, sid, nseg);
+    auto nb = neighbours(V, T, sid, nseg, ring, apart);
     auto R = checkpoint_records(in0);
     if (st) st->checkpoints = R.size();
 
@@ -860,7 +1056,8 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
     // wall points filed by lap distance like the road's triangles (a wall is in the car's piece or a neighbour)
     for (size_t i = 0; i < W.size(); ++i) {
         double s = main.lap_s(W[i].p);
-        u32 wseg = u32(std::min<s64>(s64(nseg) - 1, s64(s / seg_len)));
+        u32 wseg = u32(std::min<s64>(s64(ring) - 1, s64(s / seg_len)));
+        if (const int u = pieces ? under(W[i].p.x, W[i].p.y, W[i].p.z, W[i].under ? 30.0 : 8.0) : -1; u >= 0) wseg = u32(ring + size_t(u));
         s64 ix = floordiv(W[i].p.x - xs[0], kCell), iz = floordiv(W[i].p.z - zs[0], kCell);
         wall_cells[size_t(iz * nx1 + ix)][wseg].push_back(u32(i));
     }
@@ -1054,7 +1251,14 @@ RoadOutput build_road(const RoadInput& in0, const std::vector<LinePoint>& L6, co
     LOG_INFO("GT4 import: road section %zu bytes, %zu segments, %zu walls, %zu checkpoints", out.size(), nseg, W.size(), R.size());
 
     // the drivers' lines: each point's segment, the road triangle under it nearest in height to the main line
-    auto seg_of = [&](double x, double z) -> int {
+    auto seg_of = [&](int line, double x, double z) -> int {
+        if (line == 2) { // (the pit lane, in its underpass)
+            double near_u = 4.0;
+            int piece = -1;
+            for (const auto& u : in0.underpass)
+                if (const double d = std::hypot(u.p.x - x, u.p.z - z); d < near_u) near_u = d, piece = u.piece;
+            if (piece >= 0) return int(ring) + piece;
+        }
         double y = main.pos[main.nearest_xz(x, z)].y, best = 1e300, near = 25.0; // 5 m, squared
         int seg = -1, near_seg = -1;
         for (u32 t = 0; t < T.size(); ++t) {
@@ -1486,6 +1690,82 @@ Bytes import_course(Volume& vol, const std::string& name, ByteSpan donor, const 
     return import_course_files(vol.read(*crs), vol.read(*ad), name, donor, opt, st);
 }
 
+CourseFiles build_recipe(const IniDocument& ini, const std::function<std::optional<CourseFiles>(const std::string&)>& read, bool* missing_base) {
+    namespace gc = gt4r::course;
+    // GT4 Revisited's parts of a course and the sections of each.
+    static const std::vector<std::pair<std::string, std::vector<int>>> kParts = {
+        {"scenery", {1, 2, 3, 4, 7, 8, 29, 37, 43}},
+        {"reflection_scenery", {5, 6}},
+        {"road_reflection", {9, 10, 13, 14, 50}},
+        {"after_cars", {17, 18, 19, 20}},
+        {"sky", {21, 23, 24}},
+        {"backdrop", {22}},
+        {"smoke", {26, 42}},
+        {"road", {27, 33, 44, 45, 46, 47, 48, 49, 51, 52, 53, 55}},
+        {"billboards", {30}},
+        {"environment", {32}},
+        {"ambience", {35}},
+        {"effects", {38, 39, 40}},
+    };
+    if (missing_base) *missing_base = false;
+    std::map<std::string, CourseFiles> sources; // (one file often gives most of the parts)
+    const auto source = [&](const std::string& value) -> const CourseFiles* {
+        auto it = sources.find(value);
+        if (it == sources.end()) {
+            std::optional<CourseFiles> f = read(value);
+            if (!f) return nullptr;
+            if (!gc::CourseFile::looks_like_course(f->crs) || rd32(f->crs, 4) != gc::kSlotCount * 4)
+                throw FormatError(value + " is not a Gran Turismo 4 course file");
+            it = sources.emplace(value, std::move(*f)).first;
+        }
+        return &it->second;
+    };
+    const auto missing = [](const std::string& value) {
+        return FormatError(recipe_value_is_file(value) ? "the mod has no file " + value : "it needs the course '" + value + "' of the Gran Turismo 4 disc");
+    };
+    std::map<int, ByteSpan> secs; // (into `sources`, whose map keeps its entries where they are)
+    const auto put = [&](int slot, const CourseFiles& from) {
+        const ByteSpan b = gc::CourseFile::parse(from.crs).section(from.crs, slot);
+        if (b.empty()) secs.erase(slot);
+        else secs[slot] = b;
+    };
+    const IniDocument::Section* parts = ini.find("parts");
+    const std::string base = ini.get("course", "base").value_or("");
+    if (base.empty()) throw FormatError("no base course");
+    const auto own = [&](const char* part) { const auto v = ini.get("parts", part); return v && recipe_value_is_file(*v); };
+    const CourseFiles* drivers = source(base);
+    if (drivers) {
+        for (int i = 1; i < gc::kSlotCount; ++i) put(i, *drivers);
+    } else if (own("road") && own("scenery")) {
+        if (missing_base) *missing_base = true;
+    } else {
+        throw missing(base);
+    }
+    if (parts)
+        for (const auto& [key, value] : parts->entries) {
+            const auto role = std::find_if(kParts.begin(), kParts.end(), [&k = key](const auto& r) { return r.first == k; });
+            if (role == kParts.end()) throw FormatError("[parts] has no part '" + key + "'");
+            const CourseFiles* from = source(value);
+            if (!from) {
+                if (!recipe_value_is_file(value) && key != "road" && key != "scenery" && !drivers) continue; // (no disc: without it)
+                throw missing(value);
+            }
+            for (const int slot : role->second) put(slot, *from);
+            if (key == "road") drivers = from;
+        }
+    if (!drivers || drivers->ad.empty()) throw FormatError("its road has no drivers' file");
+    if (!secs.count(gc::kSlotWorld)) throw FormatError("it has no scenery");
+    CourseFiles out;
+    out.ad = drivers->ad;
+    out.crs.assign(gc::kSlotCount * 4, 0);
+    for (const auto& [slot, b] : secs) { // (slot 1, the lowest, straight after the table)
+        out.crs.resize((out.crs.size() + 127) & ~size_t(127), 0);
+        wr32(out.crs, size_t(slot) * 4, u32(out.crs.size()));
+        out.crs.insert(out.crs.end(), b.begin(), b.end());
+    }
+    return out;
+}
+
 Bytes import_course_files(ByteSpan data, ByteSpan ab, const std::string& name, ByteSpan donor, const ImportOptions& opt, ImportStats* st) {
     namespace gc = gt4r::course;
     const gc::CourseFile file = gc::CourseFile::parse(data);
@@ -1568,8 +1848,52 @@ Bytes import_course_files(ByteSpan data, ByteSpan ab, const std::string& name, B
             }
             return false;
         };
+        if (in.pit_lane.size() >= 2) {
+            in.underpass = find_underpass(in, trace(in.pit_lane, 2.0));
+            if (!in.underpass.empty()) LOG_INFO("GT4 import: the pit lane crosses the track on another level, %d pieces of road of its own", in.underpass.back().piece + 1);
+        }
+        if (ease_pit_exit(in.pit_lane, in.stop_line)) LOG_INFO("GT4 import: the pit speed ends before a tight bend of the pit exit");
         size_t made = 0;
         std::vector<RoadInput::Wall> W = solid_walls(in.walls, road, tarmac, &made);
+        if (!in.underpass.empty()) {
+            // The underpass's own walls, by its own level: the track above is neither road nor tarmac to them.
+            const auto level = [&](double x, double z, double reach) -> const V3* {
+                const V3* at = nullptr;
+                for (const auto& u : in.underpass)
+                    if (const double d = std::hypot(u.p.x - x, u.p.z - z); d < reach) reach = d, at = &u.p;
+                return at;
+            };
+            std::vector<std::pair<double, double>> lane;
+            for (const auto& u : in.underpass) lane.push_back({u.p.x, u.p.z});
+            const auto paved = [&](double x, double z) { return level(x, z, 2.4) != nullptr; }; // (its surface goes on behind the walls)
+            size_t thin = 0;
+            const std::vector<RoadInput::Wall> lines = thin_walls_to_lines(W, [&](const V3& p) { const V3* at = level(p.x, p.z, 15); return at && std::fabs(at->y - p.y) < 1.0; });
+            // (what drop_islands leaves out goes here, before the made ones, which are narrow too)
+            std::vector<RoadInput::Wall> thin_ones, others;
+            for (size_t i = 0; i < lines.size();) {
+                const size_t n = std::min(std::max<size_t>(1, lines[i].tag & 0xFFFF), lines.size() - i);
+                bool line = n >= 2 && n % 2 == 0;
+                for (size_t k = 1; line && k < n / 2; ++k) line = std::hypot(lines[i + k].p.x - lines[i + n - k].p.x, lines[i + k].p.z - lines[i + n - k].p.z) < 0.01;
+                std::vector<RoadInput::Wall>& to = line ? thin_ones : others;
+                to.insert(to.end(), lines.begin() + long(i), lines.begin() + long(i + n));
+                i += n;
+            }
+            W = made ? others : drop_islands(others, st);
+            const std::vector<RoadInput::Wall> solid = solid_walls(thin_ones, lane, paved, &thin, 2.0);
+            W.insert(W.end(), solid.begin(), solid.end());
+            for (size_t i = 0; i < W.size();) {
+                const size_t n = std::min(std::max<size_t>(1, W[i].tag & 0xFFFF), W.size() - i);
+                bool own = true;
+                for (size_t k = 0; k < n && own; ++k) {
+                    const V3* at = level(W[i + k].p.x, W[i + k].p.z, 15);
+                    own = at && std::fabs(at->y - W[i + k].p.y) < 1.0;
+                }
+                for (size_t k = 0; k < n; ++k) W[i + k].under = own;
+                i += n;
+            }
+            LOG_INFO("GT4 import: %zu walls of the pit lane's underpass made solid", thin);
+            made += thin;
+        }
         if (made) {
             LOG_INFO("GT4 import: %zu walls made solid from single lines", made);
             in.walls = std::move(W), in.walls_solid = true;
@@ -1713,6 +2037,14 @@ Bytes import_course_files(ByteSpan data, ByteSpan ab, const std::string& name, B
             Bytes& e = it->second;
             const size_t n = std::min<size_t>(0xF40, e.size());
             std::memcpy(e.data() + 0x10, env.data() + 0x10, n - 0x10);
+            // A mod's car lamp glows: halo and gain no more than the strongest of the disc's (Hong Kong's 0.5 and 0.05). GT4 Revisited's
+            // converted courses carry 1.6 and 0.5, which fill the picture with white behind a car.
+            if (name.empty() && e.size() >= 0xA0C)
+                for (const auto& [at, most] : {std::pair<size_t, float>{0xA04, 0.5f}, {0xA08, 0.05f}}) {
+                    float v;
+                    std::memcpy(&v, e.data() + at, 4);
+                    if (!(v <= most)) std::memcpy(e.data() + at, &most, 4);
+                }
             if (e.size() >= 0x9DC) {
                 float g;
                 std::memcpy(&g, e.data() + 0x9D8, 4);

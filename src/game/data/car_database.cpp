@@ -394,7 +394,7 @@ bool CarDatabase::load_mod_course_file(const std::string& file, const Reader& re
         const std::string mod_root = file.substr(0, file.find_last_of('/', file.find_last_of('/') - 1) + 1);
         if (host_path_exists(mod_root + "files/crs/" + id) && host_path_exists(mod_root + "files/crs/" + id + ".ad"))
             return fail("a Gran Turismo 4 course: it joins on the home menu once the game has converted it");
-        if (ini->get("course", "base")) return fail("a GT4 Revisited course made from parts of the GT4 disc, which this game cannot build");
+        if (ini->get("course", "base")) return fail("a Gran Turismo 4 course: it joins on the home menu once the game has converted it (the log says if it cannot)");
         return fail("no course file: put it at files/courses/US/" + id);
     }
     u32 length_m = 0;

@@ -1,6 +1,6 @@
 # Releasing
 
-The CI on `master` builds every platform; a version tag's run drafts the GitHub
+The CI on `main` builds every platform; a version tag's run drafts the GitHub
 Release. A release needs the project's relay (online play and the update check read
 its versions file) and the Android release key in the repository's secrets
 (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`); without the key the run
@@ -14,12 +14,12 @@ builds no APKs. `<relay host>` below is the relay's SSH target.
    game breaks (physics, race rules, net messages); otherwise the patch version.
 2. **Verify locally.** Build and test on macOS, Windows and Linux; for anything
    touching Android, a real device. Which tests: [TESTING.md](TESTING.md).
-3. **Merge** everything for the release into `master`; the tree must be clean.
-   Fixes go to `master` first.
+3. **Merge** everything for the release into `main`; the tree must be clean.
+   Fixes go to `main` first.
 4. **Notes.** Write the version's notes in [docs/RELEASE_NOTES.md](../RELEASE_NOTES.md), under the
    heading `# GT3 Revisited x.y.z` (newest first); the draft release takes that section
    (`tools/release/release-notes.sh vx.y.z` prints it).
-5. **Commit and tag** the version on `master` (`git tag vx.y.z`), push the commit and the tag. There
+5. **Commit and tag** the version on `main` (`git tag vx.y.z`), push the commit and the tag. There
    is no need to wait for the commit's CI: the tag's run doesn't run the checks (desktop, Android,
    iOS) again, and its job `checked` waits for the commit's push run to pass them. If that run
    failed or was cancelled, `checked` fails and names it: re-run its failed jobs
@@ -48,7 +48,7 @@ builds no APKs. `<relay host>` below is the relay's SSH target.
 ## Nightly builds
 
 Every day the CI (`.github/workflows/build.yml`, jobs `nightly` and `nightly-release`)
-packages `master` for testers, as the prerelease **nightly**
+packages `main` for testers, as the prerelease **nightly**
 (`https://github.com/<owner>/<repo>/releases/tag/nightly`). Nothing to do by hand;
 **Actions → build → Run workflow** with *nightly* makes one at once.
 
@@ -57,9 +57,9 @@ packages `master` for testers, as the prerelease **nightly**
   (about 15 minutes); the later ones do nothing, unless it failed, when they try again. A run
   still going after 75 minutes is stuck: the next start cancels it and builds instead. The
   package jobs stop after 60 minutes.
-- **Which commit.** The newest `master` commit whose push run of the workflow passed (its
+- **Which commit.** The newest `main` commit whose push run of the workflow passed (its
   tests ran there; the nightly run builds packages only) by 08:00 UTC that day, whenever the
-  run starts, so nightly.YYYYMMDD is master as of 08:00 UTC that day (a manual run: master as
+  run starts, so nightly.YYYYMMDD is main as of 08:00 UTC that day (a manual run: main as
   of its start). A day when the nightly already holds that commit builds nothing.
 - **Failures.** A failed nightly opens the issue "Nightly build failed" (or comments on it);
   the next nightly made closes it.

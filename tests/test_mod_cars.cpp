@@ -1387,7 +1387,7 @@ TEST(mod_car_race_donor_reverse) {
     CHECK(def && data::add_mod_car(db, *def, &err));
     db.rebuild();
     CHECK(reverse("williams_fw16b") < 0);
-    CHECK(reverse("test_arcade_tuned") == 2912); // 0.91 of its first gear
+    CHECK(reverse("test_arcade_tuned") == 3200); // its first gear's (GT3 Revisited's rule)
 }
 
 // --- a mod car's own tire picture ([model] tire) --------------------------------------

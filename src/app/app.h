@@ -390,6 +390,7 @@ private:
     // Windowless (platform/windowless.h): the window hidden and never presented, the player's
     // input dropped (on_event_filter), frames paced by --pace.
     bool windowless_ = false;
+    bool guide_quits_ = false; // --guide-quits
     std::atomic<bool> pushing_scripted_{false}; // a scripted event on its way through SDL_PushEvent
     static bool SDLCALL on_event_filter(void* app, SDL_Event* e);
     void wait_for_gpu(); // the frame's GPU work finished without a present

@@ -23,5 +23,5 @@ fi
 type set_kill >/dev/null 2>&1 && set_kill set "gt3r"
 
 cd "$APP" || exit 1
-# Without a disc image the game opens on its own setup page.
-exec ./gt3r ${GT3_DISC:+"$GT3_DISC"} "$@" >> "$LOG" 2>&1
+# Without a disc image the game opens on its own setup page. The Home button goes back to EmulationStation.
+exec ./gt3r ${GT3_DISC:+"$GT3_DISC"} --guide-quits "$@" >> "$LOG" 2>&1

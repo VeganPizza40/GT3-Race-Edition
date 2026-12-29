@@ -1146,9 +1146,6 @@ bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, cons
             put8(*ge, 0x11, u8(gears.size()));
             for (size_t i = 0; i < 7; ++i) put16(*ge, 0x14 + i * 2, u16(i < gears.size() ? clamps16(gears[i] * 1000) : 0));
             put8(*ge, 0x28, 0);
-            // A race car's own gearbox is made up for it when it is built, and holds -1 for its reverse (a gearbox's own is
-            // above zero, and turned round by the converter): kept, reverse would drive this car forwards. A reverse a little taller than first, as those cars get.
-            if (s16(get16(*ge, 0x12)) <= 0) put16(*ge, 0x12, u16(clamps16(0.91f * gears[0] * 1000)));
         }
         if (!gears.empty() && fin > 0) overall_ratio = gears[0] * fin;
         if (fin > 0) {

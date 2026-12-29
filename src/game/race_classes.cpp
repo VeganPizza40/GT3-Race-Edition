@@ -128,7 +128,7 @@ constexpr ClassWeight kRoadWeights[] = {{"gt1_road", 1.48f}, {"road_x", 2.27f}, 
                                         {"road_b", 5.71f},   {"road_c", 6.93f}, {"road_d", 9.63f}};
 constexpr ClassWeight kRaceWeights[] = {{"le_mans_prototypes_gt1", 1.48f}, {"gt2_gts", 1.93f}, {"gt500", 2.34f}, {"gt300", 3.83f}};
 // The other race and rally classes, for whether a donor's class still fits.
-constexpr ClassWeight kOtherWeights[] = {{"formula_gt", 0.61f},     {"formula_classic", 0.67f}, {"gt2_gts_b", 2.40f},
+constexpr ClassWeight kOtherWeights[] = {{"formula_gt", 0.61f},     {"formula_classic", 0.67f}, {"gt2_gts_b", 2.40f}, {"gt3", 2.20f},
                                          {"touring_cars", 2.22f},   {"classic_racers", 2.70f},  {"wrc", 4.05f},
                                          {"historic_rally", 3.60f}};
 
@@ -176,8 +176,10 @@ const char* series_class(const AddedCar& car) {
     if (says({"IMSA GTO", "IMSA GTU", "TRANS AM"})) return "imsa_gto";
     if (says({"BTCC", "STCC", "WTCC", "ETCC", "TCR", "SUPER TOURING", "SUPER TOURER", "SUPERTOURING"})) return "super_touring";
     if (says({"TOURING CAR", "V8 SUPERCAR", "V8 SUPERCARS", "DTM"})) return near("touring_cars") || k < 2.22f ? "touring_cars" : "super_touring";
-    // Today's GT3, GTE and GTLM cars are what GT2 / GTS was. ("GT3R" is often the game's name, so it says nothing.)
-    if (says({"GT2", "GT3", "GTE", "GTLM"}) && near("gt2_gts")) return "gt2_gts";
+    // GTE and GTLM cars are what GT2 / GTS was.
+    if (says({"GT2", "GTE", "GTLM"}) && near("gt2_gts")) return "gt2_gts";
+    // ("GT3R" is often the game's name, so it says nothing; a GT3 Cup car is a one-make cup's.)
+    if (says({"GT3", "LMGT3", "GTD", "R8 LMS", "C8R", "C8 R"}) && !says({"CUP"}) && near("gt3")) return "gt3";
     if (says({"GT1", "LMP", "LMP1", "LMP2", "LMP01", "LMP02", "LMP3", "LMP900", "LMP675", "LMH", "LMDH", "GTP", "GROUP C", "LE MANS",
               "HYPERCAR", "F1 GTR", "CLK GTR"}) &&
         near("le_mans_prototypes_gt1"))

@@ -14,7 +14,7 @@ namespace ex = gt3r::sim::exact;
 
 TEST(race_classes_builtin) {
     const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
-    CHECK(rc.classes().size() == 30); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
+    CHECK(rc.classes().size() == 31); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
     CHECK(rc.themes().size() == 12);
     CHECK(rc.car_count() >= 230); // 188 cars and their copies
     std::set<std::string> used;
@@ -87,7 +87,10 @@ TEST(race_classes_added_car) {
         int year;
     };
     // (names of mods on gtmods.site, all made from the NSX)
-    for (const Named& n : std::initializer_list<Named>{{"911 GT3 R rennsport '23", "gt2_gts", 2.11f, 2023}, {"720S GT3 '19", "gt2_gts", 2.23f, 2019},
+    for (const Named& n : std::initializer_list<Named>{{"911 GT3 R rennsport '23", "gt3", 2.11f, 2023}, {"720S GT3 '19", "gt3", 2.23f, 2019},
+             {"TF Sport Covette C8R", "gt3", 2.33f, 2024}, {"Corvette C8.R GT3", "gt3", 2.3f, 2024}, {"992 LMGT3 Manthey", "gt3", 2.2f, 2024},
+             {"R8 LMS Evo", "gt3", 2.11f, 2020}, {"Corvette C8.R GTLM", "gt2_gts", 2.4f, 2020}, {"M3 GT2 (E92)", "gt2_gts", 2.4f, 2009},
+             {"911 GT3 Cup '11", "other_cups", 2.67f, 2011},
              {"850i (GT3R)", "gt500", 2.3f, 1991}, {"300ZX GT500", "gt500", 2.2f, 1994}, {"NSX GT300", "gt500", 2.2f, 2000},
              {"Mustang Turbo IMSA GTO '89", "imsa_gto", 1.76f, 1989}, {"Cutlass Supreme Trans-Am '92", "imsa_gto", 1.9f, 1992},
              {"S60R BTCC", "super_touring", 3.47f, 2003}, {"156 STCC", "super_touring", 3.2f, 2001}, {"Lumina NASCAR", "nascar", 2.1f, 1990},
@@ -113,7 +116,7 @@ TEST(race_classes_added_car) {
     CHECK(is("gt300", "gt300"));
     c.jgtc = false, c.kg_per_ps = 2.2f, c.donor = "arta_nsx_00";
     c.name = "911 GT3", c.category = 0; // (a road car's name says nothing)
-    CHECK(game::class_for_added_car(rc, c)->class_id != "gt2_gts");
+    CHECK(game::class_for_added_car(rc, c)->class_id != "gt3");
     c.name = "NSX GT300", c.category = 1; // (too quick for it)
     CHECK(is("gt500", "gt500"));
     c.name.clear();

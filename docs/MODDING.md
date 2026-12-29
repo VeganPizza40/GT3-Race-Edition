@@ -481,7 +481,7 @@ category = production          ; production | concept | race | rally
 class = road_s                 ; optional: its race class and theme in Race Edition (their ids: src/game/race_classes.ini);
 theme = jdm_sports             ;   without them, found from its category, the series in its name (GT3, LMP, JGTC, BTCC, NASCAR, IMSA GTO...), donor and power to weight. class = none: in no class
 donor = legacy_gtb_96          ; required: a car on the disc (gt3tool car <iso> <label>)
-model = sb0074                 ; optional: another body shell; default = the donor's
+model = sb0074                 ; optional: another body shell; default = the donor's (also when it is not on the disc and the car has its own [model])
 fit_body = yes                 ; stretch the borrowed shell to the dimensions below
 driver_side = left             ; optional: left | right, the seat for VR's "Match the car" (default: read from the body)
 
@@ -508,7 +508,7 @@ power_kw = 460                 ; or power_hp: power of the curve
 rated_kw = 380                 ; optional: shown in the specs when it differs from the curve
 torque_nm = 695                ; or torque_lbft; at the motor (or crank)
 max_rpm = 16850                ; motor limit: top speed = this through the reduction
-; curve = 0:695 5000:695 ...   ; optional explicit torque curve, rpm:Nm (up to 16 points)
+; curve = 0:695 5000:695 ...   ; optional explicit torque curve, rpm:Nm (over 16 points: the 16 that say most are used)
 ; base_rpm = 5200              ; electric: where full torque ends (default power / torque)
 output_pct = 109               ; hidden output factor, like GT3's own (R34 GT-R: 118)
 regen_g = 0.2                  ; electric: one-pedal lift-off deceleration (default 0.2 g)

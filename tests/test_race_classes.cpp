@@ -79,8 +79,10 @@ TEST(race_classes_added_car) {
         if (!ok) std::printf("  %s, %s (not %s, %s)\n", e ? e->class_id.c_str() : "none", e ? e->theme_id.c_str() : "", id, theme);
         return ok;
     };
-    c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2019;
+    c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2004;
     CHECK(is("gt500", "gt500"));
+    c.year = 2019; // (since GT3 began)
+    CHECK(is("gt3", "gt3"));
     struct Named {
         const char *name, *id;
         float k;
@@ -102,6 +104,16 @@ TEST(race_classes_added_car) {
         c.name = n.name, c.kg_per_ps = n.k, c.year = n.year;
         CHECK(is(n.id, n.id));
     }
+    // (the series a mod is named after says it of its cars whose own names name none)
+    c.name = "Lumina No. 51 Mello Yello", c.pack = "NASCAR", c.kg_per_ps = 2.56f, c.year = 1990;
+    CHECK(is("nascar", "nascar"));
+    c.name = "Impala SS No. 39 U.S. Army", c.pack = "nascar-mod-pack", c.kg_per_ps = 1.85f, c.year = 2010;
+    CHECK(is("nascar", "nascar"));
+    c.name = "720S GT3 '19", c.kg_per_ps = 2.23f, c.year = 2019;
+    CHECK(is("gt3", "gt3"));
+    c.name = "Lumina", c.pack = "gt3-car-pack", c.kg_per_ps = 2.56f, c.year = 1990; // (the game's name)
+    CHECK(is("gt500", "gt500"));
+    c.pack.clear();
     c.name = "312/67", c.donor = "mclaren_mp4_5b", c.kg_per_ps = 1.33f, c.year = 1967; // (made from a Formula car)
     CHECK(is("historic_f1", "historic_f1"));
     c.donor = "arta_nsx_00", c.kg_per_ps = 2.2f, c.year = 2019;
@@ -110,6 +122,7 @@ TEST(race_classes_added_car) {
     CHECK(is("gt500", "gt500"));
     c.kg_per_ps = 1.4f;
     CHECK(is("gt500", "gt500"));
+    c.year = 1999;
     c.kg_per_ps = 3.6f, c.donor = "viper_gtsr_oreca_00";
     CHECK(is("gt300", "gt300"));
     c.name = "Silvia GT300", c.kg_per_ps = 2.8f; // (the class it names, when it could be)
@@ -122,9 +135,9 @@ TEST(race_classes_added_car) {
     c.name.clear();
     c.kg_per_ps = 4.0f; // (slower than its donor's class)
     CHECK(is("gt300", "gt300"));
-    c.kg_per_ps = 0.7f;
+    c.kg_per_ps = 0.7f, c.year = 2019;
     CHECK(is("formula_gt", "formula_gt"));
-    c.kg_per_ps = 2.2f, c.category = -1; // (its donor's kind)
+    c.kg_per_ps = 2.2f, c.year = 2004, c.category = -1; // (its donor's kind)
     CHECK(is("gt500", "gt500"));
     c.category = 0, c.kg_per_ps = 6.6f;
     CHECK(game::class_for_added_car(rc, c)->class_id == "road_c");
@@ -145,6 +158,8 @@ TEST(race_classes_added_car) {
     game::set_added_cars({{"a_mod_car", {.donor = "rx7_rz_00", .kg_per_ps = 4.6f}}, {"rx7_rz_00", {.class_id = "road_d"}}});
     CHECK(game::race_classes().car("a_mod_car") && game::race_classes().car("a_mod_car")->class_id == "road_a");
     CHECK(game::race_classes().car("rx7_rz_00")->class_id == "road_s"); // (a listed car's own line)
+    game::set_added_cars({{"maserati_gt2_marcvds", {.name = "Maserati MC20 GT2", .donor = "impreza_lm_race_00", .category = 1, .year = 2024, .kg_per_ps = 2.61f}}});
+    CHECK(game::race_classes().car("maserati_gt2_marcvds")->class_id == "gt3"); // (a mod car's, whatever its name)
     game::set_added_cars({});
     CHECK(!game::race_classes().car("a_mod_car"));
 }

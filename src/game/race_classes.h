@@ -69,6 +69,7 @@ struct AddedCar {
     std::string class_id, theme_id; // [car] class, theme ("": found from the rest; class "none": in no class)
     std::string name;               // its name: "GT3", "GTE" ... in it say what a race car was built for
     std::string donor;              // the disc car it is made from ("" for an exported car)
+    std::string pack;               // the mod it came in: "NASCAR" in it says so of its cars whose own names name no series
     bool jgtc = false;              // its name, id or tag has JGTC in it: a race car is GT500 or GT300
     int category = 0;               // 0 road, 1 race, 2 rally, -1 its donor's kind
     bool concept_car = false;

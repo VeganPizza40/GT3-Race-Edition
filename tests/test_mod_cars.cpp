@@ -111,6 +111,20 @@ TEST(modcar_electric_curve) {
     CHECK(std::fabs(kw_top - 255) < 3);
 }
 
+// A torque curve of more points than a car's record holds loads on the 16 that say most: its ends and top stay.
+TEST(modcar_long_curve) {
+    std::string text = "[car]\nlabel = long_curve\nname = L\ndonor = x\n[powertrain]\nmax_rpm = 9250\ncurve =";
+    for (int rpm = 1000; rpm <= 9250; rpm += 250) text += " " + std::to_string(rpm) + ":" + std::to_string(500 - std::abs(rpm - 6500) / 20);
+    std::string err;
+    const auto def = data::parse_mod_car(text, &err);
+    CHECK(def.has_value());
+    if (!def) return;
+    const auto& c = def->curve;
+    CHECK(c.size() == 16 && c.front().first == 1000 && c.back().first == 9250);
+    CHECK(std::any_of(c.begin(), c.end(), [](const auto& p) { return p.first == 6500 && p.second == 500; }));
+    CHECK(std::is_sorted(c.begin(), c.end()));
+}
+
 TEST(modcar_parse) {
     std::string err;
     std::vector<std::string> warns;
@@ -1388,6 +1402,31 @@ TEST(mod_car_race_donor_reverse) {
     db.rebuild();
     CHECK(reverse("williams_fw16b") < 0);
     CHECK(reverse("test_arcade_tuned") == 3200); // its first gear's (GT3 Revisited's rule)
+}
+
+// A car with its own body that names a shell of another disc's gets its donor's, or no list would show it.
+TEST(mod_car_shell_of_another_disc) {
+    Disc* disc = test_disc();
+    if (!disc) SKIP("GT3R_DISC not set");
+    data::CarDatabase db;
+    CHECK(db.load(disc->volume()));
+    const data::Car* donor = db.car("rx8_01");
+    CHECK(donor != nullptr);
+    if (!donor) return;
+    const std::string shell = db.model_of(*donor), other = db.model_of(*db.car("williams_fw16b"));
+    const auto add = [&](const std::string& label, const std::string& model, const std::string& file) {
+        std::string err, text = kArcadeTuned;
+        text.replace(text.find("test_arcade_tuned"), 17, label);
+        text.insert(text.find("[body]"), "model = " + model + "\n");
+        auto def = data::parse_mod_car(text + (file.empty() ? "" : "[model]\nfile = " + file + "\n"), &err);
+        CHECK(def && data::add_mod_car(db, *def, &err));
+        db.rebuild();
+        const data::Car* c = db.car(label);
+        return c ? db.model_of(*c) : std::string("none");
+    };
+    CHECK(add("shell_elsewhere", "no_such_shell_98", "models/a.glb") == shell);
+    CHECK(add("shell_here", other, "models/a.glb") == other);
+    CHECK(add("shell_only", "a_mods_own_shell", "") == "a_mods_own_shell"); // (its mod may bring the file)
 }
 
 // --- a mod car's own tire picture ([model] tire) --------------------------------------

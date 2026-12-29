@@ -161,8 +161,8 @@ std::string words_of(std::string_view name) {
 
 // The class of the series a race or rally car's name says it was built for, whatever car it is made from; "": none. The
 // words that other cars have in their names too count only near the class's power to weight (kg_per_ps 0: unknown).
-const char* series_class(const AddedCar& car) {
-    const std::string w = words_of(car.name);
+const char* series_class(const AddedCar& car, bool by_pack = false) {
+    const std::string w = words_of(by_pack ? car.pack : car.name);
     const float k = car.kg_per_ps;
     const auto says = [&](std::initializer_list<const char*> list) {
         return std::any_of(list.begin(), list.end(), [&](const char* p) { return w.find(" " + std::string(p) + " ") != std::string::npos; });
@@ -178,8 +178,8 @@ const char* series_class(const AddedCar& car) {
     if (says({"TOURING CAR", "V8 SUPERCAR", "V8 SUPERCARS", "DTM"})) return near("touring_cars") || k < 2.22f ? "touring_cars" : "super_touring";
     // GTE and GTLM cars are what GT2 / GTS was.
     if (says({"GT2", "GTE", "GTLM"}) && near("gt2_gts")) return "gt2_gts";
-    // ("GT3R" is often the game's name, so it says nothing; a GT3 Cup car is a one-make cup's.)
-    if (says({"GT3", "LMGT3", "GTD", "R8 LMS", "C8R", "C8 R"}) && !says({"CUP"}) && near("gt3")) return "gt3";
+    // ("GT3R" is often the game's name, as "GT3" is in a pack's, so they say nothing; a GT3 Cup car is a one-make cup's.)
+    if (!by_pack && says({"GT3", "LMGT3", "GTD", "R8 LMS", "C8R", "C8 R"}) && !says({"CUP"}) && near("gt3")) return "gt3";
     if (says({"GT1", "LMP", "LMP1", "LMP2", "LMP01", "LMP02", "LMP3", "LMP900", "LMP675", "LMH", "LMDH", "GTP", "GROUP C", "LE MANS",
               "HYPERCAR", "F1 GTR", "CLK GTR"}) &&
         near("le_mans_prototypes_gt1"))
@@ -190,7 +190,7 @@ const char* series_class(const AddedCar& car) {
         if (k >= 1.35f) return "unlimited"; // (a special with an F1 engine)
         return car.year > 0 && car.year < 1980 ? "historic_f1" : car.year >= 2000 ? "formula_gt" : "formula_classic";
     }
-    if (says({"CUP", "COPA"})) return "other_cups";
+    if (!by_pack && says({"CUP", "COPA"})) return "other_cups";
     return "";
 }
 
@@ -210,9 +210,14 @@ std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const Ad
     const int category = car.category >= 0 ? car.category : !donor_class ? 0 : donor_class->group == "race" ? 1 : donor_class->group == "rally" ? 2 : 0;
     const char* group = category == 1 ? "race" : category == 2 ? "rally" : "road";
     CarClassEntry e;
+    bool named = true; // (by its maker, or the series in its name or its pack's)
     if (rc.find_class(car.class_id)) e.class_id = car.class_id;
     else if (const char* s = category != 0 ? series_class(car) : ""; *s && rc.find_class(s)) e.class_id = s;
-    else if (category == 1 && car.year > 0 && car.year < 1980 && donor_class && donor_class->id.rfind("formula_", 0) == 0)
+    else if (const char* p = category == 1 ? series_class(car, true) : ""; *p && rc.find_class(p)) e.class_id = p;
+    else named = false;
+    if (named) {
+        // (its class is known)
+    } else if (category == 1 && car.year > 0 && car.year < 1980 && donor_class && donor_class->id.rfind("formula_", 0) == 0)
         e.class_id = "historic_f1"; // (GT3's own Formula cars are from 1986 on)
     else if (category != 0 && donor_class && donor_class->group == group) {
         const float w = class_weight(donor_class->id);
@@ -228,6 +233,8 @@ std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const Ad
         else if (car.year > 0 && car.year < 1980) e.class_id = "classic_racers";
         else e.class_id = nearest_class(kRaceWeights, car.kg_per_ps);
     }
+    // GT500 is the JGTC's: a race car as quick from 2006 on, when GT3 began, is a GT3 car's rival (today's GT300 cars too).
+    if (!named && e.class_id == "gt500" && car.year >= 2006 && rc.find_class("gt3")) e.class_id = "gt3";
     const RaceClass* c = rc.find_class(e.class_id);
     if (!c) return std::nullopt; // (a classes.ini of the player's without it)
     if (c->group != "road") e.theme_id = c->id; // (a race car's theme is its series)
@@ -252,7 +259,7 @@ std::vector<std::shared_ptr<const RaceClasses>> g_retired; // (race_classes() ga
 std::vector<std::pair<std::string, AddedCar>> g_added;
 
 bool same(const AddedCar& a, const AddedCar& b) {
-    return a.class_id == b.class_id && a.theme_id == b.theme_id && a.name == b.name && a.jgtc == b.jgtc && a.donor == b.donor && a.category == b.category &&
+    return a.class_id == b.class_id && a.theme_id == b.theme_id && a.name == b.name && a.jgtc == b.jgtc && a.pack == b.pack && a.donor == b.donor && a.category == b.category &&
            a.concept_car == b.concept_car && a.year == b.year && a.kg_per_ps == b.kg_per_ps;
 }
 

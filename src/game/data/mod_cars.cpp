@@ -263,6 +263,25 @@ bool ModCarDef::has_own_sound() const {
     return host_path_exists(mod_path(file, id));
 }
 
+namespace {
+// A torque curve cut to n points: those a straight line between their neighbours misses by least go first, its ends and
+// highest point stay.
+void thin_curve(std::vector<std::pair<float, float>>& c, size_t n) {
+    while (c.size() > n && c.size() > 3) {
+        const size_t top = size_t(std::max_element(c.begin(), c.end(), [](const auto& a, const auto& b) { return a.second < b.second; }) - c.begin());
+        size_t least = 0;
+        float miss = 0;
+        for (size_t i = 1; i + 1 < c.size(); ++i) {
+            if (i == top) continue;
+            const float span = c[i + 1].first - c[i - 1].first, t = span > 0 ? (c[i].first - c[i - 1].first) / span : 0;
+            const float m = std::abs(c[i].second - (c[i - 1].second + (c[i + 1].second - c[i - 1].second) * t));
+            if (!least || m < miss) least = i, miss = m;
+        }
+        c.erase(c.begin() + std::ptrdiff_t(least));
+    }
+}
+} // namespace
+
 std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error, std::vector<std::string>* warnings) {
     auto fail = [&](const std::string& m) -> std::optional<ModCarDef> {
         if (error) *error = m;
@@ -392,7 +411,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                         if (!r || !t) return fail("[powertrain] curve: bad point '" + w + "' (want rpm:Nm)");
                         d.curve.push_back({float(*r), float(*t)});
                     }
-                    if (d.curve.size() > 16) return fail("[powertrain] curve: at most 16 points");
+                    if (d.curve.size() > 256) return fail("[powertrain] curve: at most 256 points");
+                    thin_curve(d.curve, 16); // (as many as the disc's own hold)
                 } else known = false;
             } else if (sn == "drivetrain") {
                 if (key == "drive") {
@@ -546,7 +566,7 @@ void choose_arcade_class(const ModCarDef& def, float weight_kg, float ps, ModCar
 // What Race Edition's classes ask of the car (game::class_for_added_car). No category given: its donor's kind.
 void choose_race_class(const ModCarDef& def, float weight_kg, float ps, ModCar& m) {
     m.race.class_id = def.race_class, m.race.theme_id = def.theme;
-    m.race.name = def.name;
+    m.race.name = def.name, m.race.pack = def.mod;
     m.race.jgtc = game::mentions_jgtc(def.name) || game::mentions_jgtc(def.label) || game::mentions_jgtc(def.tag);
     m.race.donor = def.donor_named.empty() ? def.donor : def.donor_named; // (one found for it says nothing of its class)
     m.race.concept_car = def.concept_car;
@@ -855,9 +875,18 @@ const Car* nearest_donor(const CarDatabase& db, const ModCarDef& def) {
 } // namespace
 
 bool add_mod_car(CarDatabase& db, const ModCarDef& def, std::string* error, const text::JisTable* jis) {
+    const bool own_body = !def.model_file.empty() || !def.model_menu.empty() || !def.model_race.empty() || !def.model_time[1].empty();
+    // A car with a body of its own may name a shell only another disc has (Gran Turismo 4's R390): the lists leave out a
+    // car whose shell is not there, so its donor's stands in.
+    if (own_body && !def.model.empty() && !db.car_by_model(def.model) &&
+        (def.file.empty() || !host_path_exists(mod_path(def.file, "files/cars/day/" + def.model)))) {
+        LOG_INFO("Mod car '%s': its shell '%s' is not on this disc; its donor's stands in", def.label.c_str(), def.model.c_str());
+        ModCarDef d = def;
+        d.model.clear();
+        return add_mod_car(db, d, error, jis);
+    }
     if (def.records.empty() && !def.electric && !db.car(def.donor)) {
-        const bool body = !def.model_file.empty() || !def.model_menu.empty() || !def.model_race.empty() || !def.model_time[1].empty();
-        if (const Car* near = body ? nearest_donor(db, def) : nullptr) {
+        if (const Car* near = own_body ? nearest_donor(db, def) : nullptr) {
             LOG_INFO("Mod car '%s': its donor '%s' is not on this disc; made from the nearest car, '%s'", def.label.c_str(),
                      def.donor.c_str(), near->label.c_str());
             ModCarDef d = def;

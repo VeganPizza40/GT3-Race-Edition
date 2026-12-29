@@ -471,7 +471,7 @@ year = 2026
 price = 57490                  ; credits
 category = production          ; production | concept | race | rally
 class = road_s                 ; optional: its race class and theme in Race Edition (their ids: src/game/race_classes.ini);
-theme = jdm_sports             ;   without them, found from its category, the GT3, GTE, JGTC or GT500 in its name, donor and power to weight. class = none: in no class
+theme = jdm_sports             ;   without them, found from its category, the series in its name (GT3, LMP, JGTC, BTCC, NASCAR, IMSA GTO...), donor and power to weight. class = none: in no class
 donor = legacy_gtb_96          ; required: a car on the disc (gt3tool car <iso> <label>)
 model = sb0074                 ; optional: another body shell; default = the donor's
 fit_body = yes                 ; stretch the borrowed shell to the dimensions below

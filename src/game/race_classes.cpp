@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -146,22 +147,48 @@ std::string nearest_class(std::span<const ClassWeight> list, float kg_per_ps) {
     return best->id;
 }
 
-// The class of the series a race car's name says it was built for ("720S GT3 '19", "911 GT3 R", "488 GTE"); "": none.
-// Today's GT3, GTE and GTLM cars are what GT2 / GTS was, whatever car they are made from.
-const char* series_class(std::string_view name) {
-    std::string word;
-    for (size_t i = 0; i <= name.size(); ++i) {
-        const unsigned char ch = i < name.size() ? static_cast<unsigned char>(name[i]) : ' ';
-        if (std::isalnum(ch)) {
-            word += char(std::toupper(ch));
-            continue;
-        }
-        for (const char* w : {"GT2", "GT3", "GT3R", "GTE", "GTLM"})
-            if (word == w) return "gt2_gts";
-        if (word == "GT500") return "gt500";
-        if (word == "GT300") return "gt300";
-        word.clear();
+// A name as " WORD WORD ", capitals and digits only: "Mustang Trans-Am '92" is " MUSTANG TRANS AM 92 ".
+std::string words_of(std::string_view name) {
+    std::string w = " ";
+    for (const char c : name) {
+        const auto ch = static_cast<unsigned char>(c);
+        if (std::isalnum(ch)) w += char(std::toupper(ch));
+        else if (w.back() != ' ') w += ' ';
     }
+    if (w.back() != ' ') w += ' ';
+    return w;
+}
+
+// The class of the series a race or rally car's name says it was built for, whatever car it is made from; "": none. The
+// words that other cars have in their names too count only near the class's power to weight (kg_per_ps 0: unknown).
+const char* series_class(const AddedCar& car) {
+    const std::string w = words_of(car.name);
+    const float k = car.kg_per_ps;
+    const auto says = [&](std::initializer_list<const char*> list) {
+        return std::any_of(list.begin(), list.end(), [&](const char* p) { return w.find(" " + std::string(p) + " ") != std::string::npos; });
+    };
+    const auto near = [&](const char* id) { return k <= 0 || std::abs(std::log(k / class_weight(id))) < std::log(1.5f); };
+    if (says({"GT500"}) && near("gt500")) return "gt500";
+    if (says({"GT300"}) && near("gt300")) return "gt300";
+    if (car.jgtc) return k <= 0 || k < 2.99f ? "gt500" : "gt300"; // (halfway between the two)
+    if (says({"NASCAR"})) return "nascar";
+    if (says({"INDYCAR", "INDY CAR", "CART", "CHAMP CAR", "CHAMPCAR"})) return "indycar";
+    if (says({"IMSA GTO", "IMSA GTU", "TRANS AM"})) return "imsa_gto";
+    if (says({"BTCC", "STCC", "WTCC", "ETCC", "TCR", "SUPER TOURING", "SUPER TOURER", "SUPERTOURING"})) return "super_touring";
+    if (says({"TOURING CAR", "V8 SUPERCAR", "V8 SUPERCARS", "DTM"})) return near("touring_cars") || k < 2.22f ? "touring_cars" : "super_touring";
+    // Today's GT3, GTE and GTLM cars are what GT2 / GTS was. ("GT3R" is often the game's name, so it says nothing.)
+    if (says({"GT2", "GT3", "GTE", "GTLM"}) && near("gt2_gts")) return "gt2_gts";
+    if (says({"GT1", "LMP", "LMP1", "LMP2", "LMP01", "LMP02", "LMP3", "LMP900", "LMP675", "LMH", "LMDH", "GTP", "GROUP C", "LE MANS",
+              "HYPERCAR", "F1 GTR", "CLK GTR"}) &&
+        near("le_mans_prototypes_gt1"))
+        return "le_mans_prototypes_gt1";
+    if (says({"GROUP B"})) return "group_b";
+    if (says({"WRC"})) return "wrc";
+    if (says({"F1", "FORMULA 1", "FORMULA ONE"})) {
+        if (k >= 1.35f) return "unlimited"; // (a special with an F1 engine)
+        return car.year > 0 && car.year < 1980 ? "historic_f1" : car.year >= 2000 ? "formula_gt" : "formula_classic";
+    }
+    if (says({"CUP", "COPA"})) return "other_cups";
     return "";
 }
 
@@ -182,14 +209,9 @@ std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const Ad
     const char* group = category == 1 ? "race" : category == 2 ? "rally" : "road";
     CarClassEntry e;
     if (rc.find_class(car.class_id)) e.class_id = car.class_id;
-    else if (const char* s = category == 1 ? series_class(car.name) : ""; *s && rc.find_class(s) &&
-             (!car.jgtc || std::string_view(s) != "gt2_gts") &&
-             (!sized || std::abs(std::log(car.kg_per_ps / class_weight(s))) < std::log(1.5f)))
-        e.class_id = s; // (unless far too quick or slow for it)
-    else if (category == 1 && car.jgtc) {
-        constexpr ClassWeight kJgtc[] = {{"gt500", 2.34f}, {"gt300", 3.83f}};
-        e.class_id = sized ? nearest_class(kJgtc, car.kg_per_ps) : "gt500";
-    }
+    else if (const char* s = category != 0 ? series_class(car) : ""; *s && rc.find_class(s)) e.class_id = s;
+    else if (category == 1 && car.year > 0 && car.year < 1980 && donor_class && donor_class->id.rfind("formula_", 0) == 0)
+        e.class_id = "historic_f1"; // (GT3's own Formula cars are from 1986 on)
     else if (category != 0 && donor_class && donor_class->group == group) {
         const float w = class_weight(donor_class->id);
         constexpr float kNear = 1.2f; // (as far as the race classes' own cars spread)

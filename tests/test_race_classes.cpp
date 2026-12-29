@@ -14,7 +14,7 @@ namespace ex = gt3r::sim::exact;
 
 TEST(race_classes_builtin) {
     const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
-    CHECK(rc.classes().size() == 24); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
+    CHECK(rc.classes().size() == 30); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
     CHECK(rc.themes().size() == 12);
     CHECK(rc.car_count() >= 230); // 188 cars and their copies
     std::set<std::string> used;
@@ -81,10 +81,27 @@ TEST(race_classes_added_car) {
     };
     c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2019;
     CHECK(is("gt500", "gt500"));
-    for (const char* n : {"911 GT3 R rennsport '23", "720S GT3 '19", "488 GTE"}) { // (by the series in its name)
-        c.name = n;
-        CHECK(is("gt2_gts", "gt2_gts"));
+    struct Named {
+        const char *name, *id;
+        float k;
+        int year;
+    };
+    // (names of mods on gtmods.site, all made from the NSX)
+    for (const Named& n : std::initializer_list<Named>{{"911 GT3 R rennsport '23", "gt2_gts", 2.11f, 2023}, {"720S GT3 '19", "gt2_gts", 2.23f, 2019},
+             {"850i (GT3R)", "gt500", 2.3f, 1991}, {"300ZX GT500", "gt500", 2.2f, 1994}, {"NSX GT300", "gt500", 2.2f, 2000},
+             {"Mustang Turbo IMSA GTO '89", "imsa_gto", 1.76f, 1989}, {"Cutlass Supreme Trans-Am '92", "imsa_gto", 1.9f, 1992},
+             {"S60R BTCC", "super_touring", 3.47f, 2003}, {"156 STCC", "super_touring", 3.2f, 2001}, {"Lumina NASCAR", "nascar", 2.1f, 1990},
+             {"Abt Audi TT-R Touring Car", "touring_cars", 2.3f, 2002}, {"Commodore VT V8 Supercar", "touring_cars", 2.2f, 1999},
+             {"Reynard CART '01", "indycar", 0.8f, 2001}, {"V8 IndyCar", "indycar", 1.0f, 2011}, {"R8C Le Mans '99", "le_mans_prototypes_gt1", 1.48f, 1999},
+             {"LMP01 Evo", "le_mans_prototypes_gt1", 1.48f, 2003}, {"McLaren F1 GTR '95", "le_mans_prototypes_gt1", 1.7f, 1995},
+             {"Espace F1", "unlimited", 1.6f, 1995}, {"P34 F1 '76", "historic_f1", 1.2f, 1976}, {"Excel X3 Cup Car", "other_cups", 9.0f, 1995},
+             {"Fusca Copa", "other_cups", 4.65f, 1977}}) {
+        c.name = n.name, c.kg_per_ps = n.k, c.year = n.year;
+        CHECK(is(n.id, n.id));
     }
+    c.name = "312/67", c.donor = "mclaren_mp4_5b", c.kg_per_ps = 1.33f, c.year = 1967; // (made from a Formula car)
+    CHECK(is("historic_f1", "historic_f1"));
+    c.donor = "arta_nsx_00", c.kg_per_ps = 2.2f, c.year = 2019;
     CHECK(game::mentions_jgtc("Supra (JGTC) '99") && game::mentions_jgtc("silvia_jgtc99") && !game::mentions_jgtc("JGT Supra"));
     c.jgtc = true; // (GT500 or GT300, whatever else it says and is made from)
     CHECK(is("gt500", "gt500"));
@@ -116,6 +133,11 @@ TEST(race_classes_added_car) {
     CHECK(is("road_x", "tuner"));
     c.class_id = "none";
     CHECK(!game::class_for_added_car(rc, c));
+    // The classes for added cars only: none of the game's own cars are in them, so no list shows them.
+    for (const char* id : {"indycar", "historic_f1", "imsa_gto", "nascar", "super_touring", "other_cups"}) {
+        CHECK(rc.find_class(id));
+        CHECK(game::builtin_race_classes().find(std::string(" = ") + id + ",") == std::string_view::npos);
+    }
     // The game's classes have them, until the next database's.
     game::set_added_cars({{"a_mod_car", {.donor = "rx7_rz_00", .kg_per_ps = 4.6f}}, {"rx7_rz_00", {.class_id = "road_d"}}});
     CHECK(game::race_classes().car("a_mod_car") && game::race_classes().car("a_mod_car")->class_id == "road_a");

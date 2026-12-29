@@ -47,20 +47,15 @@ builds no APKs. `<relay host>` below is the relay's SSH target.
 
 ## Nightly builds
 
-Every day the CI (`.github/workflows/build.yml`, jobs `nightly` and `nightly-release`)
-packages `main` for testers, as the prerelease **nightly**
-(`https://github.com/<owner>/<repo>/releases/tag/nightly`). Nothing to do by hand;
-**Actions → build → Run workflow** with *nightly* makes one at once.
+The CI (`.github/workflows/build.yml`, jobs `nightly` and `nightly-release`) can package
+`main` for testers, as the prerelease **nightly**
+(`https://github.com/<owner>/<repo>/releases/tag/nightly`). There is no schedule: one is made
+only by hand, with **Actions → build → Run workflow** and *nightly* checked.
 
-- **When.** Scheduled starts at 08:17, 09:47 and 11:17 UTC, because GitHub starts scheduled
-  runs late, or skips them, when it is busy. The first that runs makes the day's nightly
-  (about 15 minutes); the later ones do nothing, unless it failed, when they try again. A run
-  still going after 75 minutes is stuck: the next start cancels it and builds instead. The
-  package jobs stop after 60 minutes.
-- **Which commit.** The newest `main` commit whose push run of the workflow passed (its
-  tests ran there; the nightly run builds packages only) by 08:00 UTC that day, whenever the
-  run starts, so nightly.YYYYMMDD is main as of 08:00 UTC that day (a manual run: main as
-  of its start). A day when the nightly already holds that commit builds nothing.
+- **How long.** About 15 minutes; the package jobs stop after 60.
+- **Which commit.** The newest `main` commit whose push run of the workflow had passed when the
+  nightly's run started (its tests ran there; the nightly run builds packages only). When the
+  nightly already holds that commit, nothing is built.
 - **Failures.** A failed nightly opens the issue "Nightly build failed" (or comments on it);
   the next nightly made closes it.
 - **Version.** `CMakeLists.txt`'s x.y.z, with the patch one higher once `vx.y.z` is tagged,
@@ -71,7 +66,7 @@ packages `main` for testers, as the prerelease **nightly**
   that matches its x.y.z installs over it.
 - **Files.** The packages under the releases' stable names, `SHA256SUMS` and attestations,
   replaced only when every package job passed (one failure keeps the previous nightly
-  whole). The release is made again each night (same tag, same links), so its date is
+  whole). The release is made again each time (same tag, same links), so its date is
   the build's. The nightly builds on GitHub's runners only, never the self-hosted ones.
   The tag `nightly` moves to the nightly's commit. Direct links:
   `.../releases/download/nightly/<name>`. The notes list the commits since the newest

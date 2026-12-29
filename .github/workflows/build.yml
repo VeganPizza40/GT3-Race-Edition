@@ -8,14 +8,6 @@ on:
     tags: ['v*']
   pull_request:
     types: [opened, synchronize, reopened, closed] # closed: cancels the pull request's run (no jobs run)
-  # The nightly build (job `nightly`; docs/dev/RELEASE.md "Nightly builds"), once a day. GitHub starts
-  # scheduled runs late or not at all when it is busy, so there are three starts, 90 minutes apart:
-  # the first that runs makes the day's nightly, the later ones do nothing (or try again after a
-  # failure).
-  schedule:
-    - cron: '17 8 * * *'
-    - cron: '47 9 * * *'
-    - cron: '17 11 * * *'
   workflow_dispatch: # also builds the release packages
     inputs:
       nightly:
@@ -50,8 +42,8 @@ concurrency:
 # (gt3r-<platform>.<ext>) for .../releases/latest/download/, and the version's section of
 # docs/RELEASE_NOTES.md as its notes (tools/release/release-notes.sh); review it, then publish.
 #
-# Nightly builds (docs/dev/RELEASE.md "Nightly builds"): the schedule (or a manual run with
-# nightly) packages the newest main commit whose push run passed, unless the nightly already
+# Nightly builds (docs/dev/RELEASE.md "Nightly builds"), by hand only: a manual run with
+# nightly packages the newest main commit whose push run passed, unless the nightly already
 # holds it, as version x.y.z-nightly.YYYYMMDD, and job `nightly-release` replaces the files of
 # the prerelease `nightly` (its tag moved to that commit) once every package is built. A
 # prerelease is never .../releases/latest, so released games are never told about a nightly.
@@ -71,7 +63,7 @@ concurrency:
 
 jobs:
   desktop:
-    if: github.event_name != 'schedule' && !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) # (the nightly's and a tag's commit passed them in its push run)
+    if: ${{ !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }} # (the nightly's and a tag's commit passed them in its push run)
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +87,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
   android:
-    if: github.event_name != 'schedule' && !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) # (the nightly's and a tag's commit passed them in its push run)
+    if: ${{ !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }} # (the nightly's and a tag's commit passed them in its push run)
     runs-on: ${{ vars.GT3R_SELF_HOSTED == 'true' && ((github.event_name == 'workflow_dispatch' && !inputs.nightly) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))) && fromJSON('["self-hosted", "gt3r-macos"]') || 'ubuntu-24.04' }}
     env:
       GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-home
@@ -144,7 +136,7 @@ jobs:
   # iOS (docs/dev/PLATFORMS.md "iOS"): no signing without GT3R_IOS_TEAM, so no artifact either
   # (an unsigned app installs nowhere).
   ios:
-    if: github.event_name != 'schedule' && !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) # (the nightly's and a tag's commit passed them in its push run)
+    if: ${{ !inputs.nightly && github.event.action != 'closed' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }} # (the nightly's and a tag's commit passed them in its push run)
     # The self-hosted macOS image has Xcode 27.1.
     runs-on: ${{ vars.GT3R_SELF_HOSTED == 'true' && ((github.event_name == 'workflow_dispatch' && !inputs.nightly) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))) && fromJSON('["self-hosted", "gt3r-macos"]') || 'macos-15' }}
     steps:
@@ -174,23 +166,19 @@ jobs:
         shell: pwsh
         run: ./packaging/angle.ps1
 
-  # The nightly's commit and version. One nightly a day: a scheduled run does nothing when an earlier
-  # one today passed or is still going; one still going after 75 minutes is stuck, so it is
-  # cancelled and this run builds instead. The commit: the newest main commit whose push run of
-  # this workflow passed (its tests ran there) by 08:00 UTC today, whenever the run starts, so a
-  # nightly's date says what it holds (a manual run: by now); nothing to build when the nightly
-  # already holds it. The
+  # The nightly's commit and version. The commit: the newest main commit whose push run of this
+  # workflow has passed (its tests ran there); nothing to build when the nightly already holds it. The
   # version: CMakeLists.txt's x.y.z, with the patch + 1 once vx.y.z is tagged (a nightly comes
   # before the next release: after 0.9.2, 0.9.3-nightly.20261201), and the suffix
   # -nightly.YYYYMMDD (UTC). The relay compares x.y.z only, so the release that passes it tells the
   # nightly's players, and the nightly plays online with its x.y's releases (docs/dev/ONLINE.md
   # "Versions and updates").
   nightly:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.nightly)
+    if: github.event_name == 'workflow_dispatch' && inputs.nightly
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: write      # the main runs' results; cancel a stuck earlier nightly run
+      actions: read       # the main runs' results
     outputs:
       build: ${{ steps.pick.outputs.build }}
       sha: ${{ steps.pick.outputs.sha }}
@@ -203,26 +191,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
         run: |
           nothing() { echo "::notice::$1"; echo "build=false" >> "$GITHUB_OUTPUT"; exit 0; }
           today=$(date -u +%F)
-          if [ "$EVENT" = schedule ]; then
-            cutoff="${today}T08:00:00Z"
-            stale=$(date -u -d '75 minutes ago' +%FT%TZ)
-            gh run list --workflow build.yml --event schedule --created ">=$today" --limit 20 \
-                --json databaseId,status,conclusion,createdAt \
-                --jq ".[] | select(.databaseId != $GITHUB_RUN_ID) | \"\(.databaseId) \(.status) \(.conclusion) \(.createdAt)\"" > earlier
-            while read -r id status conclusion created; do
-              [ "$conclusion" = success ] && nothing "run $id already made today's nightly"
-              [ "$status" = completed ] && continue # failed or cancelled: try again
-              [[ "$created" > "$stale" ]] && nothing "run $id is making today's nightly"
-              echo "::warning::run $id started $created and is still going: cancelling it"
-              gh run cancel "$id" || true
-            done < earlier
-          else
-            cutoff=$(date -u +%FT%TZ)
-          fi
+          cutoff=$(date -u +%FT%TZ)
           sha=$(gh run list --workflow build.yml --branch main --event push --status success --limit 100 --json headSha,updatedAt \
                 --jq "[.[] | select(.updatedAt <= \"$cutoff\")][0].headSha // empty")
           [ -n "$sha" ] || { echo "::error::no main commit's push run passed by $cutoff"; exit 1; }
@@ -609,7 +581,7 @@ jobs:
           latest=$(gh release view --json tagName --jq .tagName) # the newest published release
           line=$(echo "$NAME" | cut -d. -f1,2)
           {
-            echo "Nightly build **$NAME**, made automatically from main as of $(date -u -d "$CUTOFF" '+%Y-%m-%d %H:%M UTC') ($SHA) for testing what comes next."
+            echo "Nightly build **$NAME**, made from main as of $(date -u -d "$CUTOFF" '+%Y-%m-%d %H:%M UTC') ($SHA) for testing what comes next."
             echo "It may have bugs the releases don't."
             echo
             echo "- It plays online with everyone on $line.x, releases and nightlies alike."
@@ -634,11 +606,11 @@ jobs:
           gh release create nightly assets/* --verify-tag --prerelease --latest=false --title "$title" --notes-file notes.md
 
   # A nightly that failed opens (or adds to) the issue "Nightly build failed"; the next nightly made
-  # closes it. A failed scheduled run is tried again at the next start time that day.
+  # closes it.
   nightly-alert:
     needs: [nightly, package, package-android, package-quest, nightly-release]
     if: >-
-      always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.nightly)) &&
+      always() && github.event_name == 'workflow_dispatch' && inputs.nightly &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.nightly-release.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
@@ -646,7 +618,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }} # (a time limit hit, or a stuck run the next start cancelled)
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }} # (a time limit hit, or a run cancelled by hand)
       NAME: ${{ needs.nightly.outputs.version }}${{ needs.nightly.outputs.suffix }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:

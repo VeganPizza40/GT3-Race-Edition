@@ -67,13 +67,17 @@ void reload_race_classes();
 // What a mod car says of itself, for its class.
 struct AddedCar {
     std::string class_id, theme_id; // [car] class, theme ("": found from the rest; class "none": in no class)
+    std::string name;               // its name: "GT3", "GTE" ... in it say what a race car was built for
     std::string donor;              // the disc car it is made from ("" for an exported car)
+    bool jgtc = false;              // its name, id or tag has JGTC in it: a race car is GT500 or GT300
     int category = 0;               // 0 road, 1 race, 2 rally, -1 its donor's kind
     bool concept_car = false;
     int year = 0;
     float kg_per_ps = 0;            // 0: unknown
 };
-// An added car's class and theme: its own when it names a known one, else the donor's while its power to weight is near
+// Whether a text has JGTC in it, whatever its case.
+bool mentions_jgtc(std::string_view text);
+// An added car's class and theme: its own when it names a known one, else a race car's by the series in its name, else the donor's while its power to weight is near
 // that class's, else the class of its kind whose cars' power to weight is nearest. nullopt: none. No balance: as built.
 std::optional<CarClassEntry> class_for_added_car(const RaceClasses& classes, const AddedCar& car);
 // The mod cars of the database loaded last, in place of those before (CarDatabase::load); race_classes() has them.

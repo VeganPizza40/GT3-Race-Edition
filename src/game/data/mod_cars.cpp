@@ -519,6 +519,8 @@ void choose_arcade_class(const ModCarDef& def, float weight_kg, float ps, ModCar
 // What Race Edition's classes ask of the car (game::class_for_added_car). No category given: its donor's kind.
 void choose_race_class(const ModCarDef& def, float weight_kg, float ps, ModCar& m) {
     m.race.class_id = def.race_class, m.race.theme_id = def.theme;
+    m.race.name = def.name;
+    m.race.jgtc = game::mentions_jgtc(def.name) || game::mentions_jgtc(def.label) || game::mentions_jgtc(def.tag);
     m.race.donor = def.donor;
     m.race.concept_car = def.concept_car;
     m.race.category = def.category ? int(*def.category) : -1;

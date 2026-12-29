@@ -4,6 +4,7 @@
 #include "base/log.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -145,7 +146,32 @@ std::string nearest_class(std::span<const ClassWeight> list, float kg_per_ps) {
     return best->id;
 }
 
+// The class of the series a race car's name says it was built for ("720S GT3 '19", "911 GT3 R", "488 GTE"); "": none.
+// Today's GT3, GTE and GTLM cars are what GT2 / GTS was, whatever car they are made from.
+const char* series_class(std::string_view name) {
+    std::string word;
+    for (size_t i = 0; i <= name.size(); ++i) {
+        const unsigned char ch = i < name.size() ? static_cast<unsigned char>(name[i]) : ' ';
+        if (std::isalnum(ch)) {
+            word += char(std::toupper(ch));
+            continue;
+        }
+        for (const char* w : {"GT2", "GT3", "GT3R", "GTE", "GTLM"})
+            if (word == w) return "gt2_gts";
+        if (word == "GT500") return "gt500";
+        if (word == "GT300") return "gt300";
+        word.clear();
+    }
+    return "";
+}
+
 } // namespace
+
+bool mentions_jgtc(std::string_view text) {
+    constexpr std::string_view kWord = "JGTC";
+    return std::search(text.begin(), text.end(), kWord.begin(), kWord.end(),
+                       [](char a, char b) { return std::toupper(static_cast<unsigned char>(a)) == b; }) != text.end();
+}
 
 std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const AddedCar& car) {
     if (car.class_id == "none") return std::nullopt;
@@ -156,6 +182,14 @@ std::optional<CarClassEntry> class_for_added_car(const RaceClasses& rc, const Ad
     const char* group = category == 1 ? "race" : category == 2 ? "rally" : "road";
     CarClassEntry e;
     if (rc.find_class(car.class_id)) e.class_id = car.class_id;
+    else if (const char* s = category == 1 ? series_class(car.name) : ""; *s && rc.find_class(s) &&
+             (!car.jgtc || std::string_view(s) != "gt2_gts") &&
+             (!sized || std::abs(std::log(car.kg_per_ps / class_weight(s))) < std::log(1.5f)))
+        e.class_id = s; // (unless far too quick or slow for it)
+    else if (category == 1 && car.jgtc) {
+        constexpr ClassWeight kJgtc[] = {{"gt500", 2.34f}, {"gt300", 3.83f}};
+        e.class_id = sized ? nearest_class(kJgtc, car.kg_per_ps) : "gt500";
+    }
     else if (category != 0 && donor_class && donor_class->group == group) {
         const float w = class_weight(donor_class->id);
         constexpr float kNear = 1.2f; // (as far as the race classes' own cars spread)
@@ -194,7 +228,7 @@ std::vector<std::shared_ptr<const RaceClasses>> g_retired; // (race_classes() ga
 std::vector<std::pair<std::string, AddedCar>> g_added;
 
 bool same(const AddedCar& a, const AddedCar& b) {
-    return a.class_id == b.class_id && a.theme_id == b.theme_id && a.donor == b.donor && a.category == b.category &&
+    return a.class_id == b.class_id && a.theme_id == b.theme_id && a.name == b.name && a.jgtc == b.jgtc && a.donor == b.donor && a.category == b.category &&
            a.concept_car == b.concept_car && a.year == b.year && a.kg_per_ps == b.kg_per_ps;
 }
 

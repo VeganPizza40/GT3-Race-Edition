@@ -81,6 +81,25 @@ TEST(race_classes_added_car) {
     };
     c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2019;
     CHECK(is("gt500", "gt500"));
+    for (const char* n : {"911 GT3 R rennsport '23", "720S GT3 '19", "488 GTE"}) { // (by the series in its name)
+        c.name = n;
+        CHECK(is("gt2_gts", "gt2_gts"));
+    }
+    CHECK(game::mentions_jgtc("Supra (JGTC) '99") && game::mentions_jgtc("silvia_jgtc99") && !game::mentions_jgtc("JGT Supra"));
+    c.jgtc = true; // (GT500 or GT300, whatever else it says and is made from)
+    CHECK(is("gt500", "gt500"));
+    c.kg_per_ps = 1.4f;
+    CHECK(is("gt500", "gt500"));
+    c.kg_per_ps = 3.6f, c.donor = "viper_gtsr_oreca_00";
+    CHECK(is("gt300", "gt300"));
+    c.name = "Silvia GT300", c.kg_per_ps = 2.8f; // (the class it names, when it could be)
+    CHECK(is("gt300", "gt300"));
+    c.jgtc = false, c.kg_per_ps = 2.2f, c.donor = "arta_nsx_00";
+    c.name = "911 GT3", c.category = 0; // (a road car's name says nothing)
+    CHECK(game::class_for_added_car(rc, c)->class_id != "gt2_gts");
+    c.name = "NSX GT300", c.category = 1; // (too quick for it)
+    CHECK(is("gt500", "gt500"));
+    c.name.clear();
     c.kg_per_ps = 4.0f; // (slower than its donor's class)
     CHECK(is("gt300", "gt300"));
     c.kg_per_ps = 0.7f;

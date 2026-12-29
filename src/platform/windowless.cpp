@@ -21,6 +21,7 @@ const char* const kScriptVariables[] = {
     "GT3R_MENU",             // the menu viewer: a file opened
     "GT3R_VIEWER",           // the model viewer: item, angle, export
     "GT3R_MOD_ZIP",          // Mods: a package installed
+    "GT3R_MOD_SHOP",         // the Mod Shop: its steps
     "GT3R_PCSX2_PACK",       // Mods: a texture pack converted
     "GT3R_SAVE_TEXTURES",    // Mods: the disc's textures saved
 };

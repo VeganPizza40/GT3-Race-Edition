@@ -6,6 +6,7 @@
 // (formats/pcsx2_textures.h), docs/MODDING.md "Texture packs".
 
 #include "app/app.h"
+#include "app/mod_shop.h"
 #include "app/online_pickers.h"
 #include "app/screen_registry.h"
 #include "app/sport_widgets.h"
@@ -223,6 +224,11 @@ public:
     void update(App& app, double dt) override {
         dt_ = float(dt);
         if (sport_) sport::menu_music(app, dt);
+        if (!job_ && !texture_job_ && mod_shop().step() != ModShop::Step::None) {
+            const int was = mod_shop().revision();
+            mod_shop().poll(app); // (a download going on from the other tabs)
+            if (mod_shop().revision() != was) cars_loaded_ = false, say(mod_shop().message(), mod_shop().message_bad());
+        }
         // Testing and screenshots: GT3R_MOD_ZIP=<archive> installs it as if picked;
         // GT3R_PCSX2_PACK=<folder> registers that PCSX2 pack as if picked; GT3R_SAVE_TEXTURES=1 saves
         // every texture as if confirmed.
@@ -272,6 +278,8 @@ public:
         if (m.pressed(PadButton::Select) && can_open_folder()) open_folder(app);
         if (sport_) { // (the rarer tools behind one button)
             if (m.pressed(PadButton::Circle)) tools_ = true, tools_sel_ = 0;
+            if (m.pressed(PadButton::L1)) return go_shop(app, 1);
+            if (m.pressed(PadButton::R1)) return go_shop(app, 0);
             if (m.pressed(PadButton::Triangle)) app.pop();
             return;
         }
@@ -279,6 +287,12 @@ public:
         if (m.pressed(PadButton::R1)) ask_add_pack(app);
         if (m.pressed(PadButton::L1) && can_install()) app.push(make_new_livery_screen());
         if (m.pressed(PadButton::Triangle)) app.pop();
+    }
+
+    void go_shop(App& app, int tab) { // the shop's other tabs
+        picker_sound(app, "cursor");
+        app.pop();
+        app.push(make_mod_shop_screen(tab));
     }
 
     void render(App& app, Ui& ui) override {
@@ -350,7 +364,7 @@ private:
     static constexpr const char* kConvertLabel = "PCSX2 pack";
 
     struct Target {
-        enum Kind { None, Back, Install, Open, Textures, Convert, Livery, Remove, Row, Toggle, Yes, No, Stop, Tools, CloseTools } kind = None;
+        enum Kind { None, Back, Install, Open, Textures, Convert, Livery, Remove, Row, Toggle, Yes, No, Stop, Tools, CloseTools, Shop } kind = None;
         int index = 0;
         bool operator==(const Target& o) const { return kind == o.kind && index == o.index; }
     };
@@ -391,6 +405,9 @@ private:
             break;
         case Target::Tools: tools_ = true, tools_sel_ = 0; break;
         case Target::CloseTools: break;
+        case Target::Shop:
+            if (t.index < 2) go_shop(app, t.index);
+            break;
         case Target::None: break;
         }
     }
@@ -574,6 +591,7 @@ private:
             if (sec.name == "mods" || sec.name.rfind("mods.", 0) == 0) app.config().remove(sec.name, c.mod_id);
         app.save_config();
         rescan(app);
+        mod_shop().forget(app, c.mod_id);
         say("Removed " + name + ".", false);
     }
 
@@ -966,6 +984,7 @@ private:
             return {Target::CloseTools};
         }
         if (sport_ && lay_.tools.contains(x, y)) return {Target::Tools};
+        if (const HitArea* h = sport_ ? tabs_.at(x, y) : nullptr) return {Target::Shop, h->arg};
         if (sport_ && !rows_.empty() && lay_.turn.contains(x, y)) return {Target::Toggle, sel_};
         if (lay_.back.contains(x, y)) return {Target::Back};
         if (lay_.install.w > 0 && lay_.install.contains(x, y)) return {Target::Install};
@@ -1022,18 +1041,20 @@ private:
         float ex = 0, ey = 0;
         sv_ = fit_view(ui, &ex, &ey);
         const View& v = sv_;
-        page_back(app, ui, v, dt_, 6);
+        page_back(app, ui, v, dt_, kModShopTab);
         lay_ = {};
         const auto& mods = app.vfs()->player_mods();
         const int n = int(mods.size());
         sel_ = std::clamp(sel_, 0, std::max(0, n - 1));
         const auto on = std::count_if(mods.begin(), mods.end(), [](const ModInfo& m) { return m.active(); });
-        heading(ui, v, "MODS", "Extras \xe2\x80\xba " + (n ? std::to_string(on) + " of " + std::to_string(n) + " on" : std::string("None installed")), 1);
+        heading(ui, v, "MOD SHOP", "Installed \xe2\x80\xba " + (n ? std::to_string(on) + " of " + std::to_string(n) + " on" : std::string("No mods yet")) + (app.mods_off() ? " (mods are off until the next start)" : ""), 1);
+        tabs_.clear();
+        tabs(ui, v, 254, {"CARS", "TRACKS", "INSTALLED"}, 2, tabs_, 1);
         const float bottom = 1080 + ey - 82, pw = 724, lw = 1920 + ex - 88 - 28 - pw, buttons = bottom - 76;
 
         // The list.
-        constexpr float kRow = 72, kTop = 270;
-        const UiRect box{44, 226, lw, buttons - 24 - 226};
+        constexpr float kRow = 72, kBox = 290, kTop = kBox + 44;
+        const UiRect box{44, kBox, lw, buttons - 24 - kBox};
         glass(ui, v, box);
         rows_.assign(mods.size(), UiRect{});
         toggles_.assign(mods.size(), UiRect{});
@@ -1041,9 +1062,9 @@ private:
         lay_.list = window_rect(v, {44, kTop, lw, box.y + box.h - kTop});
         const float ax = 44 + lw * 0.6f, tx = 44 + lw - 124;
         if (n) {
-            body(ui, v, FontFace::Wide, 12, 72, 254, "MOD", kDisc);
-            body(ui, v, FontFace::Wide, 12, ax, 254, "ADDS", kDisc);
-            body(ui, v, FontFace::Wide, 12, tx + 16, 254, "ON", kDisc);
+            body(ui, v, FontFace::Wide, 12, 72, kBox + 28, "MOD", kDisc);
+            body(ui, v, FontFace::Wide, 12, ax, kBox + 28, "ADDS", kDisc);
+            body(ui, v, FontFace::Wide, 12, tx + 16, kBox + 28, "ON", kDisc);
             const float content = lay_.row_h * float(n);
             if (follow_sel_) scroll_ = std::clamp(scroll_, lay_.row_h * float(sel_ + 1) - lay_.list.h, lay_.row_h * float(sel_));
             scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, content - lay_.list.h));
@@ -1075,17 +1096,17 @@ private:
             }
         } else {
             title(ui, v, 40, 84, 420, "No mods installed yet", kCream);
-            body(ui, v, FontFace::Body, 24, 86, 468, "Install one from a .zip file, or copy mod folders into the mods folder.", kInk, lw - 90);
-            body(ui, v, FontFace::Body, 20, 86, 504, "A mod is a folder with a mod.ini; see the modding guide.", kDim, lw - 90);
+            body(ui, v, FontFace::Body, 24, 86, 468, "Get cars and tracks from the other two tabs, or install a .zip file of your own.", kInk, lw - 90);
+            body(ui, v, FontFace::Body, 20, 86, 504, "A mod folder can also be copied into the mods folder; see the modding guide.", kDim, lw - 90);
         }
         const float bw = (lw - 28) / 3;
         lay_.install = sport_button(ui, {44, buttons, bw + 80, 76}, "INSTALL A MOD (.ZIP)", true);
         lay_.open = sport_button(ui, {44 + bw + 94, buttons, bw - 40, 76}, "OPEN FOLDER", false);
         lay_.tools = sport_button(ui, {44 + bw * 2 + 68, buttons, bw - 40, 76}, "MORE TOOLS", false);
         if (!message_.empty()) body(ui, v, FontFace::Body, 19, 46, bottom + 24, message_, message_bad_ ? Color{255, 130, 110} : Color{120, 220, 120}, 1920 + ex - 92);
-        render_sport_mod(app, ui, {44 + lw + 28, 226, pw, bottom - 226}, n ? &mods[size_t(sel_)] : nullptr);
-        prompts(ui, v, ey, n ? "{Up/Down} Mod    {Cross} On, off    {Square} Remove    {Start} Install    {Select} Open folder    {Circle} More tools    {Triangle} Back"
-                             : "{Start} Install    {Select} Open folder    {Circle} More tools    {Triangle} Back");
+        render_sport_mod(app, ui, {44 + lw + 28, kBox, pw, bottom - kBox}, n ? &mods[size_t(sel_)] : nullptr);
+        prompts(ui, v, ey, n ? "{Up/Down} Mod    {Cross} On, off    {Square} Remove    {Start} Install    {Select} Open folder    {Circle} More tools    {L1} {R1} Tab    {Triangle} Back"
+                             : "{Start} Install    {Select} Open folder    {Circle} More tools    {L1} {R1} Tab    {Triangle} Back");
 
         if (tools_) render_sport_tools(ui);
         if (job_ || texture_job_) render_sport_progress(ui);
@@ -1207,6 +1228,7 @@ private:
     float dt_ = 0, cur_y_ = 0;
     sport::View sv_;
     sport::Shard cur_;
+    HitList tabs_;       // the shop's tabs (its other two)
     PointerInput hover_; // (where the mouse is; clicks go through gesture_)
     PickerArt art_;
 

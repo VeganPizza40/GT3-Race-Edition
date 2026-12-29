@@ -5,6 +5,8 @@ Every asset the engine loads goes through a layered virtual filesystem
 GT3.VOL**. A mod can therefore replace any file, or add new ones, without
 touching the disc image.
 
+Players can also get cars and tracks from gtmods.site inside the game, in the **Mod Shop** (docs/race-edition/MOD_SHOP.md).
+
 ## Installing mods
 
 On the **Mods** screen:

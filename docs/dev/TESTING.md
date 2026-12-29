@@ -92,7 +92,7 @@ and the CI's packages ([PLATFORMS.md](PLATFORMS.md)), or the Windows build PC.
 A scripted run runs without a window on the desktop (`platform/windowless.h`), so it can go while someone works at
 the machine: `--shot`, or any of `GT3R_POINTER_SCRIPT`, `GT3R_GT3MENU_SCRIPT`, `GT3R_GT3MENU_OPEN`,
 `GT3R_GTSETTING_SCRIPT`, `GT3R_GTMODE_FAKE_RACE`, `GT3R_RACE`, `GT3R_QUICKRACE`, `GT3R_ONLINE`, `GT3R_MENU`,
-`GT3R_VIEWER`, `GT3R_MOD_ZIP`, `GT3R_PCSX2_PACK` or `GT3R_SAVE_TEXTURES` set. It shows no window and no Dock icon,
+`GT3R_VIEWER`, `GT3R_MOD_ZIP`, `GT3R_MOD_SHOP`, `GT3R_PCSX2_PACK` or `GT3R_SAVE_TEXTURES` set. It shows no window and no Dock icon,
 takes no focus, plays no sound (SDL's dummy audio driver, unless `SDL_AUDIO_DRIVER` is set) and reads none of the
 player's keyboard, mouse, touch, pens or controllers (they are never opened), clipboard, dropped files or window
 focus. It opens no file dialog (answered as cancelled; `GT3R_FILE_DIALOG` still answers them), browser, folder or

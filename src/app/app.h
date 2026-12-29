@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/mod_guard.h"
 #include "app/screen_touch_overlay.h"
 #include "app/ui.h"
 #include "audio/audio_engine.h"
@@ -283,6 +284,7 @@ public:
     const gt4::Prebuild* gt4_adding() const { return gt4_prebuild_ && gt4_prebuild_->busy() ? gt4_prebuild_.get() : nullptr; }
     // Counts up when courses or cars come or go while screens are open (the GT4 disc's): their lists are then old.
     int content_revision() const { return content_revision_; }
+    bool mods_off() const { return mod_guard_.off(); } // this run started with mods off
     // The system's file dialog for the GT4 disc: the chosen image is checked (gt4::check_disc) and, a GT4 disc,
     // set; else gt4_error() says why. (Not on iOS yet.)
     void show_gt4_dialog();
@@ -383,6 +385,9 @@ private:
     std::string dialog_result_;
     std::string gt4_dialog_result_, gt4_error_;
     int content_revision_ = 0;
+    ModGuard mod_guard_; // (a start that crashed: mods off for a run)
+    void apply_mod_guard();
+    u64 guard_seen_ = 0;
     void poll_gt4();
     std::string last_error_;
     std::string failed_disc_path_;

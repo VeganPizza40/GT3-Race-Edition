@@ -22,6 +22,7 @@
 #include "menu/menu_scene.h"
 #include "app/screen_registry.h"
 #include "app/sport_icons.h"
+#include "app/mod_shop.h"
 #include "app/sport_look.h"
 #include "app/ui.h"
 #include "app/ui_font.h"
@@ -108,18 +109,19 @@ struct GridItem {
     bool quiet = false;
 };
 
-enum Tab { kRace, kChamp, kTime, kDay, kOnline, kSettings, kExtras, kTabs };
-const char* const kTabNames[kTabs] = {"Race", "Championship", "Time Trial", "Track Day", "Online", "Settings", "Extras"};
-const char* const kTabLabels[kTabs] = {"RACE", "CHAMPIONSHIP", "TIME TRIAL", "TRACK DAY", "ONLINE", "SETTINGS", "EXTRAS"};
+enum Tab { kRace, kChamp, kTime, kDay, kOnline, kSettings, kExtras, kShop, kTabs }; // (kShop: mod_shop.h's kModShopTab)
+const char* const kTabNames[kTabs] = {"Race", "Championship", "Time Trial", "Track Day", "Online", "Settings", "Extras", "Mod Shop"};
+const char* const kTabLabels[kTabs] = {"RACE", "CHAMPIONSHIP", "TIME TRIAL", "TRACK DAY", "ONLINE", "SETTINGS", "EXTRAS", "MOD SHOP"};
 const char* const kTabHelp[kTabs] = {"Your custom races. Build a grid, a weekend and a class mix.",
                                      "A series of races with points to the top 15, per class in multiclass.",
                                      "Any car, any course, alone on track. Chase your ghost.",
                                      "Open practice with other cars on track. No grid, no flag, no finish.",
                                      "Race other players over the internet. Coming soon.",
                                      "Game, controls, display, sound and discs.",
-                                     "Everything else in the game."};
+                                     "Everything else in the game.",
+                                     "Get cars and tracks made by players."};
 const int kTabIcons[kTabs] = {sport_icons::kRace, sport_icons::kChamp, sport_icons::kTt,
-                              sport_icons::kDay,  sport_icons::kOnline, sport_icons::kSet,   sport_icons::kExtra};
+                              sport_icons::kDay,  sport_icons::kOnline, sport_icons::kSet,   sport_icons::kExtra, sport_icons::kShop};
 
 std::unique_ptr<Screen> registered(const char* id) {
     for (const ScreenEntry& e : screen_registry())
@@ -291,6 +293,7 @@ public:
         if (edit_in_ >= 0 && !intro_ && edit_in_-- == 0) return activate(app, true);
         last_tick_ = now;
         if (intro_) return update_intro(app, dt);
+        mod_shop().poll(app); // (a download going on from the Mod Shop)
         music(app, dt);
 
         const MenuInput& m = app.menu();
@@ -321,6 +324,7 @@ public:
                 if (int hz = m.horizontal()) switch_tab(app, hz);
                 if (int vt = m.vertical()) move_item(app, vt);
             }
+            if (m.pressed(PadButton::Cross) && tab_ == kShop) return open_panel(app);
             if (m.pressed(PadButton::Cross) && n > 0) activate(app, false);
             if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) close_panel(app);
         }
@@ -788,6 +792,7 @@ private:
     }
 
 
+    static constexpr int kShopHit = 301;  // the Mod Shop's card
     static constexpr int kPowerHit = 300; // the power button (top right): closes the game (so does Triangle: Esc, Backspace)
     // --- input helpers ---
     int hit(float x, float y) const {
@@ -797,8 +802,9 @@ private:
     }
     void tap(App& app, int id) {
         if (id == kPowerHit) return open_ ? sound(app, "disable") : app.quit(); // (a panel open: not now)
+        if (id == kShopHit) return open_panel(app);
         if (id < 100) {
-            if (id == tab_ && open_) return;
+            if (id == tab_ && open_ && id != kShop) return;
             tab_ = id;
             open_panel(app);
         } else if (id < 200) {
@@ -817,6 +823,7 @@ private:
         case kTime: return 1;
         case kDay: return 1;
         case kOnline: return 0; // (coming soon: a card only)
+        case kShop: return 0;   // (a page of its own)
         case kSettings: return int(settings_.size());
         case kExtras: return int(extras_.size());
         default: return 0;
@@ -849,6 +856,11 @@ private:
         place_cursor(true);
     }
     void open_panel(App& app) {
+        if (tab_ == kShop) { // its own page, at once
+            open_ = false, focus_tiles_ = false;
+            sound(app, "ok");
+            return app.push(make_mod_shop_screen(0));
+        }
         if (!open_) slash_ = 0;
         open_ = true;
         focus_tiles_ = false;
@@ -1135,7 +1147,6 @@ private:
             {I::kDb, "Car database", "Every car with its race class and theme.", [](App& a) { if (auto s = registered("database")) a.push(std::move(s)); }},
             {I::kMusic, "Jukebox", "The soundtrack from your disc.", [](App& a) { if (auto s = registered("jukebox")) a.push(std::move(s)); }},
             {I::kReplay, "Replays", "Watch, rename or delete your saved replays.", [](App& a) { if (auto s = registered("replays")) a.push(std::move(s)); }},
-            {I::kMods, "Mods", "Install, turn on and off, or remove mods.", [](App& a) { if (auto s = registered("mods")) a.push(std::move(s)); }},
         };
     }
     void load_art(App& app) {
@@ -1177,7 +1188,8 @@ private:
     }
 
     // --- the shard's targets (design units) ---
-    float tab_x(int i) const { return 260 + float(i) * 132 + (i >= kSettings ? 26 : 0); }
+    static constexpr float kTabW = 124;
+    float tab_x(int i) const { return 260 + float(i) * kTabW + (i >= kSettings ? 26 : 0); }
     void place_cursor(bool animate) {
         if (tab_ == kRace || tab_ == kChamp || tab_ == kTime || tab_ == kDay) scroll_to_item();
         else first_ = 0;
@@ -1186,7 +1198,7 @@ private:
             const Style st = tab_style(tab_);
             const float w = ui_font::width(st.face, st.em, kTabLabels[tab_]) + 30;
             const float q = Rng{u32(tab_ * 17 + 5) * 3 + 1}.next();
-            tab_shard_.to(tab_x(tab_) + 66 - w / 2, 52, w, 30, q * 3 - 4.5f, u32(tab_ * 17 + 5), animate);
+            tab_shard_.to(tab_x(tab_) + kTabW / 2 - w / 2, 52, w, 30, q * 3 - 4.5f, u32(tab_ * 17 + 5), animate);
         }
         UiRect b;
         float rot = 0;
@@ -1410,7 +1422,7 @@ private:
         // Tabs.
         if (!covered_) tab_shard_.draw(r, v, 1);
         for (int i = 0; i < kTabs; ++i) {
-            const float x = tab_x(i), cx = x + 66;
+            const float x = tab_x(i), cx = x + kTabW / 2;
             if (i == kSettings) ui.fill(v.x(x - 13), v.y(22), v.s(1), v.s(44), Color{255, 255, 255, 23});
             const float g = tab_grow_[size_t(i)].x;
             disc(r, cx, 31, 21, i == tab_, i == tab_ ? 1 + (g - 1) * 1.2f : 1);
@@ -1420,7 +1432,7 @@ private:
             st.scale = g;
             const float w = text_w(st, kTabLabels[i]);
             label(ui, v.x(cx) - w / 2, v.y(78), kTabLabels[i], st);
-            add_hit(x, 0, 132, 88, i);
+            add_hit(x, 0, kTabW, 88, i);
         }
 
         // The power button at the right end (closes the game), then the car and the clock.
@@ -1617,7 +1629,7 @@ private:
         const int n = item_count();
         const int shown = std::min(n, kRows);
         const float list_h = kHeadH + float(std::max(1, shown)) * kRowH;
-        ui.fill(LX, LY, v.s(list_w()), v.s(tab_ == kOnline ? 0 : list_h), with_alpha(kGlass, alpha));
+        ui.fill(LX, LY, v.s(list_w()), v.s(tab_ == kOnline || tab_ == kShop ? 0 : list_h), with_alpha(kGlass, alpha));
         const float CX = 1316 + ex_, CW = 560;
         auto row_text = [&](int i, float col, const std::string& s, bool name, Color c) {
             if (!row_shown(i)) return;
@@ -1691,6 +1703,11 @@ private:
         } else if (tab_ == kOnline) {
             card(ui, 44, 700, alpha, "COMING SOON", "Online",
                  {{"What", "Race other players online"}, {"Status", "Not ready yet"}}, "");
+        } else if (tab_ == kShop) {
+            card(ui, 44, 700, alpha, "FROM GTMODS.SITE", "Mod Shop",
+                 {{"Cars", "Made by players"}, {"Tracks", "Made by players"}, {"Installed", "On, off, update or remove"}}, "OPEN THE MOD SHOP");
+            const float h = 120 + 3 * 31 + 104;
+            add_hit(44, kPanelTop, 700, h, kShopHit);
         }
     }
     // A small class chip (the player's red, others dark); returns its width (window units).

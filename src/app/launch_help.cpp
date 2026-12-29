@@ -68,6 +68,9 @@ Testing variables (in the environment, or --env NAME=value):
   GT3R_TOUCH_SHOW=1            show the touch controls
   GT3R_SETTINGS_TAB=<n>        Settings opens on page n
   GT3R_MOD_ZIP=<archive>       the Mods screen installs this archive
+  GT3R_MOD_SHOP=<step;step...> --screen modshop: tab= search= sort= find=<slug> act yes no wait type
+  GT3R_MODS_OFF=ask1|ask0      after a start that crashed: mods off, or on, without the question
+  GT3R_MOD_SITE=http://127.0.0.1:<port>  the Mod Shop reads a site on this computer
 
  Races (docs/dev/RACE.md)
   GT3R_RACE=<key=value,...>    --screen race, e.g. course=trialmt,car=r34_gtr_v_99,auto=1,cam=2

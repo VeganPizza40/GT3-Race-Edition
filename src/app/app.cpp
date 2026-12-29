@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/mod_shop.h"
 #include "base/edition.h"
 #include "game/race_classes.h"
 #include "base/hitch.h"
@@ -371,6 +372,28 @@ bool App::init(int argc, char** argv) {
         else if (a == "--hub") hub = true;
         else if (!a.empty() && a[0] != '-') disc_path = a;
     }
+    {
+        bool any = false;
+        SDL_EnumerateDirectory(mods_dir().c_str(), [](void* found, const char*, const char* name) {
+            if (name[0] == '.') return SDL_ENUM_CONTINUE;
+            *static_cast<bool*>(found) = true;
+            return SDL_ENUM_SUCCESS;
+        }, &any);
+        // (GT3R_MODS_OFF=ask1 / ask0, tests: the guard works in a windowless run too, its question answered yes or no)
+        static const char* test = SDL_getenv("GT3R_MODS_OFF");
+        mod_guard_.begin(data_dir_ + ".mods-starting", any, windowless_ && !test ? nullptr : +[] {
+            if (test) return std::string_view(test) == "ask1";
+            const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start normally"},
+                                                        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Start with mods off"}};
+            const SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING, nullptr, edition::kName,
+                                         "The game did not finish starting last time. A mod may have caused it.\n\n"
+                                         "Start with your mods off? You can then remove the mod in Mod Shop, under Installed. "
+                                         "Your mods come back the next time you start.",
+                                         2, buttons, nullptr};
+            int chosen = 0;
+            return SDL_ShowMessageBox(&box, &chosen) && chosen == 1;
+        });
+    }
     if (!disc_path.empty()) last_error_ = open_disc(disc_path);
     else open_saved_disc(config_.get("game", "disc").value_or(""));
     push(disc_ ? make_hub_screen() : make_setup_screen());
@@ -495,9 +518,17 @@ void App::apply_mod_shaders() {
     if (gpu_) gpu_->set_mod_shaders(vfs_ ? vfs_->shader_passes() : std::vector<render::ModShaderPass>{});
 }
 
+// With mods off for this run: all but those turned on since.
+void App::apply_mod_guard() {
+    if (!mod_guard_.off()) return;
+    for (const ModInfo& m : vfs_->player_mods())
+        if (m.enabled && !mod_guard_.allows(m.id)) vfs_->set_mod_enabled(m.id, false);
+}
+
 void App::rescan_mods() {
     if (!vfs_) return;
     vfs_->scan_mods(mods_dir(), &config_);
+    apply_mod_guard();
     gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true); // (the mods' GT4 courses made so far)
     if (!gt4_prebuild_ || !gt4_prebuild_->running()) {
         const std::vector<gt4::ModCourse> all = gt4::mod_courses(*vfs_);
@@ -527,6 +558,11 @@ void App::set_gt4_disc(const std::string& path) {
 
 // The GT4 courses and cars made in the background join the game on the home menu: no race or list is open there.
 void App::poll_gt4() {
+    if (mod_guard_.waiting() && screens_.size() == 1 && screens_.back()->update_prompts()) {
+        const u64 now = SDL_GetTicks();
+        mod_guard_.home(guard_seen_ ? double(std::min<u64>(now - guard_seen_, 100)) / 1000 : 0, gt4_prebuild_ && (gt4_prebuild_->running() || gt4_prebuild_->ready()));
+        guard_seen_ = now;
+    }
     if (!vfs_ || !gt4_prebuild_ || !gt4_prebuild_->ready() || screens_.size() != 1 || !screens_.back()->update_prompts()) return;
     gt4_prebuild_->take();
     race::forget_course_ahead(); // (its thread reads through the Vfs; the Prebuild's only the GT3 disc under it)
@@ -540,6 +576,7 @@ void App::set_mod_enabled(const std::string& id, bool enabled) {
     if (!vfs_) return;
     config_.set(vfs_->mods_section(), id, enabled ? "on" : "off"); // this disc's choice
     save_config();
+    mod_guard_.turned(id, enabled);
     vfs_->set_mod_enabled(id, enabled);
     apply_mod_shaders();
     texture_pack::set_pack(vfs_->textures());
@@ -575,7 +612,8 @@ std::string App::open_disc(const std::string& path) {
         vfs_ = std::shared_ptr<Vfs>(new Vfs(&disc_->volume()), [disc = disc_](Vfs* v) { delete v; });
         vfs_->set_made_mod(gt4::kCarsModId, gt4_disc().empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
         vfs_->scan_mods(mods_dir(), &config_);
-    apply_mod_shaders();
+        apply_mod_guard();
+        apply_mod_shaders();
         gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true);
         gt4_prebuild_ = std::make_unique<gt4::Prebuild>(vfs_, gt4_disc(), data_dir_ + "gt4");
         race::prepare_program_data(*vfs_); // on a thread, while the menus open
@@ -1854,6 +1892,8 @@ void App::shutdown() {
     if (input_) save_config();
     screens_.clear();
     pending_.clear();
+    close_mod_shop();
+    mod_guard_.end();
     close_disc();
     audio_.reset();
     input_.reset();

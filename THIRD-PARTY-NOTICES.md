@@ -19,7 +19,7 @@ notices follow.
 | HIDAPI (vendored by SDL) | — | BSD-3-Clause (chosen of three) | controllers and wheels |
 | yuv2rgb (vendored by SDL) | — | BSD-3-Clause | movie frames |
 | [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.3 | BSD-2-Clause | texture packs |
-| [stb_truetype, stb_vorbis](https://github.com/nothings/stb) | 1.26, 1.24 | Public domain or MIT | fonts, Ogg music |
+| [stb_truetype, stb_vorbis, stb_image](https://github.com/nothings/stb) | 1.26, 1.24, 2.30 | Public domain or MIT | fonts, Ogg music, the Mod Shop's pictures |
 | [dr_mp3, dr_flac, dr_wav](https://github.com/mackron/dr_libs) | — | Public domain or MIT-0 | your own music |
 | [Barlow](https://github.com/jpt/barlow) | — | SIL OFL 1.1 | font; Copyright 2017 The Barlow Project Authors |
 | [Michroma](https://github.com/googlefonts/Michroma-font) | — | SIL OFL 1.1 | font; its license file names the authors |

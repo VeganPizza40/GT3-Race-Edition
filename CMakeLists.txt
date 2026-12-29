@@ -92,6 +92,17 @@ endif()
 if(IOS)
   target_link_libraries(gt3r_engine PUBLIC "-framework UniformTypeIdentifiers") # ios_files.cpp (UTType)
 endif()
+# The Mod Shop's downloads (src/net/web.cpp): the system's libcurl (WinHTTP on Windows, below).
+if(APPLE AND NOT IOS)
+  target_compile_definitions(gt3r_engine PRIVATE GT3R_HAVE_CURL=1)
+  target_link_libraries(gt3r_engine PUBLIC curl)
+elseif(UNIX AND NOT APPLE AND NOT ANDROID)
+  find_package(CURL QUIET)
+  if(CURL_FOUND)
+    target_compile_definitions(gt3r_engine PRIVATE GT3R_HAVE_CURL=1)
+    target_link_libraries(gt3r_engine PUBLIC CURL::libcurl)
+  endif()
+endif()
 # VR headsets (src/xr, docs/dev/VR.md). The code compiles to nothing without GT3R_XR.
 if(GT3R_XR)
   target_compile_definitions(gt3r_engine PUBLIC GT3R_XR=1)
@@ -100,7 +111,7 @@ endif()
 # Online play (src/net): Winsock on Windows. The video export's MP4 (formats/mp4_writer.cpp):
 # Media Foundation.
 if(WIN32)
-  target_link_libraries(gt3r_engine PUBLIC ws2_32 mfplat mfreadwrite mfuuid ole32 advapi32)
+  target_link_libraries(gt3r_engine PUBLIC ws2_32 winhttp mfplat mfreadwrite mfuuid ole32 advapi32)
 endif()
 # The OpenGL ES 3.0 renderer (src/render/gpu_gles.*, docs/dev/RENDERING.md "OpenGL ES"): the
 # fallback for PCs whose GPU SDL_GPU has no backend for (no Vulkan). It compiles to nothing
@@ -263,7 +274,7 @@ if(GT3R_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
   # Our screens' text and button prompts (tests/test_button_prompts.cpp), with the embedded fonts; the online lobby without
   # a game (tests/test_online_lobby.cpp: it builds without the app's App).
   target_sources(gt3r_tests PRIVATE src/app/ui.cpp src/app/ui_font.cpp src/app/button_prompts.cpp src/app/menu_widgets.cpp
-                 src/app/online_lobby.cpp src/app/text_keyboard.cpp src/app/screen_touch_overlay.cpp)
+                 src/app/online_lobby.cpp src/app/mod_guard.cpp src/app/text_keyboard.cpp src/app/screen_touch_overlay.cpp)
   target_link_libraries(gt3r_tests PRIVATE gt3r_ui_fonts)
   target_include_directories(gt3r_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
   # Disc tests that load files from the source tree (examples/mods/...).

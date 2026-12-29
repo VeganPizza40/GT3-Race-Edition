@@ -6,6 +6,8 @@
 #include "formats/course/road.h"
 #include "gt4/course_import.h"
 
+#include <numbers>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -209,7 +211,7 @@ static std::vector<gt4::LinePoint> dense_ring(double r = 100) {
     std::vector<gt4::LinePoint> L;
     const int n = 300;
     for (int i = 0; i < n; ++i) {
-        const double a = 2 * M_PI * i / n;
+        const double a = 2 * std::numbers::pi * i / n;
         gt4::LinePoint p;
         p.kind = 1, p.x = 2 * r * std::cos(a), p.y = 2 * r * std::sin(a), p.r = -2 * r, p.h = -a, p.brake = i == 40 ? 65 : 0;
         L.push_back(p);

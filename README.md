@@ -3,7 +3,9 @@
 **Gran Turismo 3, rebuilt as a racing sim.** Up to 32 cars, AI that laps about 9% quicker than the original, tire strategy,
 multiclass racing and full day and night cycles, using the cars and tracks from your own copy of the game.
 
-![GT500 cars nose to tail at Suzuka at dawn](pictures/suzuka-dawn.jpg)
+[![GT500 cars nose to tail at Suzuka at dawn](pictures/suzuka-dawn.jpg)](https://www.youtube.com/watch?v=K5gNczLp86k)
+
+**[▶ Watch the trailer](https://www.youtube.com/watch?v=K5gNczLp86k)**
 
 [Download](../../releases) · [Installing](#installing) · [Questions](#questions) · [Credits](#credits)
 

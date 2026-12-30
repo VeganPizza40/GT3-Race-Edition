@@ -1058,6 +1058,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     const F atk = 0 <= st.pass_car && kOne < ee::abs(st.off) ? kOne + F(0.02f) : kOne;
     const F give = st.give ? F(0.97f) : kOne; // (letting a car by)
     F vref = prof.v[ia] * sh.skill * atk * give;
+    if (!prof.ease.empty() && st.seen.empty()) vref = vref * (kOne - prof.ease[ia] * st.crowd);
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
     // (heading too near a wall and steering alone will not clear it in time, as above: off the throttle a little)

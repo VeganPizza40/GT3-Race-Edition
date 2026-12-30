@@ -78,6 +78,9 @@ struct PaceProfile {
     // How much further off a near wall than it runs there alone it keeps with other cars about (m, left positive, by path
     // point; empty: none; pace_wall_room).
     std::vector<F> room;
+    // By path point, the share of the plan's speed left off with other cars about (empty: none): where practice found a corner's
+    // last few km/h (course_pushes), which take all the road.
+    std::vector<F> ease;
     // Over the plan onto a long straight (pace_drive): 0 never, 1 in practice too (its trials found it quicker), 2 in the race
     // only, untried (before pace_rev 1).
     u8 wide_exit = 2;

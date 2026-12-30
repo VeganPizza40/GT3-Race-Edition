@@ -429,6 +429,21 @@ std::vector<PaceNudge> course_nudges(u64 road_hash) {
     }
 }
 
+// Corners where practice settles for less than the car can do: from .. to (m along the path), and how much more speed to try,
+// since pace_rev 5 (docs/race-edition/PACE_AI.md, Rules 5). Each is tried by two laps, and kept by a car it makes quicker.
+struct PacePush {
+    int from, to;
+    float by;
+    float ease; // (PaceProfile::ease there)
+};
+std::vector<PacePush> course_pushes(u64 road_hash) {
+    switch (road_hash) {
+    case 0x3ca927832104979eull: // seattle: turn 2, the left up the hill (flat out in most cars); the right at the top of it
+        return {{622, 732, 1.2f, 0.07f}, {622, 732, 1.08f, 0.07f}, {1170, 1224, 1.05f, 0}, {1170, 1224, 1.05f, 0}};
+    default: return {};
+    }
+}
+
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
@@ -533,12 +548,29 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
     size_t trial = 0;
     int trial_laps = -1; // (-1: not begun)
     double trial_score = 0, trial_best = 1e30;
+    // Then the course's pushes (course_pushes), each on the best plan so far. Judged by the time from 100 m before the corner to
+    // 400 m after it (a lap's own spread is more than a corner gives), not by the points over the limit: that is what is tried.
+    const std::vector<PacePush> pushes = s.entries[i].pace_rev >= 5 && !pace_sharp(car) ? course_pushes(pr.course().road_hash) : std::vector<PacePush>();
+    size_t pushed = 0;
+    struct Section {
+        size_t from, to;
+        int laps[2] = {}, best = 0; // (steps: the trial's two laps, and the best plan's)
+        bool in = false;
+    };
+    std::vector<Section> sections;
+    for (const PacePush& g : pushes) sections.push_back({size_t(g.from - 100) / 2, size_t(g.to + 400) / 2});
     static const bool log = std::getenv("GT3R_PACE_LOG") != nullptr;
     const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
     for (u32 k = 0; k < 60u * 60u * 60u; ++k) {
         pr.step(pads);
         if (lap_now) lap_now->store(done + 1, std::memory_order_relaxed);
         const Car& c = pr.cars()[0];
+        for (Section& e : sections) {
+            if (trial_laps < 0) break;
+            if (F() < st->used[e.to]) e.in = false; // (`used`: driven this lap)
+            else if (F() < st->used[e.from]) e.in = true;
+            if (e.in) ++e.laps[trial_laps];
+        }
         if (c.laps == lap) continue;
         lap = c.laps;
         const double secs = (k - lap_start) / 60.0;
@@ -558,11 +590,38 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
             lap_start = k, ++done;
             if (log) std::fprintf(stderr, "pace practice car %zu trial %zu: %.2f s, %d points over\n", i, trial, secs, over);
             if (++trial_laps < 2) continue;
-            if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second, best.ran = st->ran;
+            bool take = trial_score < trial_best;
+            if (pushed != 0) {
+                // (quicker by a step a lap, and its centre no nearer than 1.5 m to a wall there and over the next 100 m, or than it was)
+                const Section& e = sections[pushed - 1];
+                take = e.laps[0] + e.laps[1] + 2 <= e.best;
+                const PacePush& g = pushes[pushed - 1];
+                for (size_t j = size_t(g.from / 2); take && j < n && int(j) * 2 <= g.to + 100; ++j)
+                    for (int side = 0; side < 2; ++side) {
+                        const PacePoint& q = path.p[j];
+                        const F now = side == 0 ? q.wall_l - st->ran[j] : q.wall_r + st->ran[j];
+                        const F was = side == 0 ? q.wall_l - best.ran[j] : q.wall_r + best.ran[j];
+                        if (now < ee::min(was - F(0.35f), F(1.5f))) take = false;
+                    }
+            }
+            if (take) {
+                trial_best = trial_score, best = tops[trial].second, best.ran = st->ran;
+                for (Section& e : sections) e.best = e.laps[0] + e.laps[1];
+            }
+            for (Section& e : sections) e.laps[0] = e.laps[1] = 0, e.in = false;
             if (++trial == tops.size()) {
-                if (best.wide_exit != 0 || trial > 4) break;
+                const bool wide = pushed == 0 && best.wide_exit == 0 && trial <= 4;
+                if (!wide && pushed == pushes.size()) break;
                 tops.push_back({0.0, best}); // (last, the best of them running wide onto the long straights)
-                tops.back().second.wide_exit = 1;
+                PaceProfile& next = tops.back().second;
+                if (wide) next.wide_exit = 1;
+                else {
+                    const PacePush& g = pushes[pushed++];
+                    if (next.ease.empty()) next.ease.assign(n, F());
+                    for (size_t j = 0; j < n; ++j)
+                        if (const int at = int(j) * 2; g.from <= at && at <= g.to) next.scale[j] = next.scale[j] * F(g.by), next.ease[j] = F(g.ease);
+                    pace_speeds(path, next, top);
+                }
             }
             *prof = tops[trial].second, trial_laps = 0, trial_score = 0;
             continue;

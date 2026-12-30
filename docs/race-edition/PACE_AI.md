@@ -83,6 +83,13 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     field's median speed fell 14 km/h by its walls and 24 at Akasaka, and the user saw it at once; now at most 4 and 9. Judge such
     a rule by the field's speed along the lap too, not only by hits and lap times. Tried and dropped: the room kept alone too (1 % a lap slower), all passes held tighter (3 to 6 hits at
     Seattle, but half the passes). `ai-bench gt4=<iso>` with `mods=` races the GT4 disc's courses.
+    *Pushes* (`course_pushes`, Seattle only so far; the user: cars slow at the left up the hill, which goes flat, and at the right
+    on top): practice stops raising a corner at the first points "over the limit", well short of what it can take. After the
+    trials each listed corner is tried faster on the best plan, two laps each, kept if the steps from 100 m before it to 400 m
+    after it are fewer (whole laps vary by more than a corner gives) and the car's centre comes no nearer than 1.5 m to a wall. Alone,
+    13 cars: turn 2 GT Pack 111-126 -> 129-139 km/h, the right 77-82 -> 83-90, laps 0.3 to 0.7 s quicker (Cerbera, M3 GTR level;
+    formula cars not tried). In a pack at that speed cars ran out of road at the exit (hits there 2 -> 16 a race), so with
+    others about they leave 7 % off in turn 2 (`PaceProfile::ease`): 32 cars, 4 grids, median 115 -> 132 and 80 -> 88 km/h, hits 23 -> 25, passes 98 -> 106.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

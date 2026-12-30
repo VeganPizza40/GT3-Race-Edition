@@ -297,6 +297,7 @@ public:
         mod_shop().poll(app); // (a download going on from the Mod Shop)
         music(app, dt);
 
+        slash_ += dt; // (before the GT4 question's return: the start screen's wipe finishes over it)
         const MenuInput& m = app.menu();
         if (ask_) return update_ask(app, m);
         // On the menu itself only (no panel open): Triangle (Esc, Backspace) closes the game, as the power button does;
@@ -342,7 +343,6 @@ public:
         }
         open_t_.to = open_ ? 1.0f : 0.0f;
         open_t_.step(dt, 120, 22);
-        slash_ += dt;
     }
 
     void render(App& app, Ui& ui) override {

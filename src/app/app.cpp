@@ -370,6 +370,7 @@ bool App::init(int argc, char** argv) {
         else if (a == "--screen" && has_value) screen = args[++i];
         else if ((a == "--msaa" || a == "--render-scale" || a == "--env" || a == "--pace") && has_value) ++i;
         else if (a == "--hub") hub = true;
+        else if (a == "--guide-quits") guide_quits_ = true;
         else if (!a.empty() && a[0] != '-') disc_path = a;
     }
     {
@@ -1387,6 +1388,12 @@ SDL_AppResult App::event(const SDL_Event& e) {
     // Android may end a backgrounded app without a quit.
     if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND || e.type == SDL_EVENT_TERMINATING) remember_race_scale();
     input_->handle_event(e);
+    // --guide-quits: on the release, so the launcher underneath never sees the button.
+    if (guide_quits_ && e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
+        LOG_INFO("Guide button: quitting");
+        quit();
+        return SDL_APP_CONTINUE;
+    }
     // Back in front on a computer: the controllers' motors as they should be now (a stop sent while away can be lost).
     if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && !platform::is_mobile()) input_->window_focus_gained();
     // The real mouse (not SDL's mouse made from a touch) brings the cursor back.

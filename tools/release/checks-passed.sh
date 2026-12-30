@@ -5,7 +5,7 @@
 #
 # The checks are the jobs android, desktop (macos-15), desktop (ubuntu-24.04),
 # desktop (windows-2022) and ios. A version tag's run doesn't run them again: its job `checked`
-# calls this with the tag's commit, whose push run on master normally ran them. Any other run of
+# calls this with the tag's commit, whose push run on main normally ran them. Any other run of
 # `build` on the commit counts too (a re-run, a manual run). While a run on the commit is still
 # going this waits for it; when every run has ended without passing the checks it fails and names
 # the runs to re-run. Needs gh, signed in (GH_TOKEN in CI), with read access to Actions.

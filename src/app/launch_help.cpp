@@ -36,6 +36,7 @@ const char kOptions[] = R"(Usage: gt3r [disc.iso|disc.chd] [options]
   --gles                 OpenGL ES before SDL_GPU for 3D, Windows and Linux ([video] gpu = gles)
   --gles-driver          Windows: --gles with the driver's, not ANGLE ([video] gpu = gles_driver)
   --no-vr                VR builds: the window, not the headset ([vr] enabled = off)
+  --guide-quits          a controller's Guide (Home) button quits, for handheld launchers
   --env NAME=value       set one of the variables below
   -h, --help             this text
 

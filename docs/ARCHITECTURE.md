@@ -78,6 +78,8 @@ runs, one more thread reads the course file and builds its scene (`race/course_a
 | `race/` | the race screen's engine side: field, HUD, cameras, replays, effects, sounds ([dev/RACE.md](dev/RACE.md)) |
 | `menu/` | the game's menu system (pages, items, transitions) and game flow |
 | `game/` | GT Mode rules and state, saves, replay theater, mod cars ([dev/GT_MODE.md](dev/GT_MODE.md)) |
+| `gt4r/` | reads Gran Turismo 4 discs: archive, models, courses, menu pictures (GT4 Revisited's code, its own `LICENSE`) |
+| `gt4/` | makes GT4's cars and courses into GT3's formats, served through the VFS ([GT4_CARS](race-edition/GT4_CARS.md), [GT4_COURSES](race-edition/GT4_COURSES.md)) |
 | `net/` | online sessions and the relay server ([dev/ONLINE.md](dev/ONLINE.md)) |
 | `platform/` | platform specifics (tilt, display insets, render scale, recent discs, the Discord status client) |
 | `app/` | the screens and the main menu |

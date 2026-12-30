@@ -986,12 +986,14 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         F need_l = kZero, need_r = kZero, dist = kZero;
         for (s32 k = 0; k < 60 && dist < horizon; ++k) {
             const size_t q = path.wrap(s64(i0) + k);
-            need_l = ee::max(need_l, by - wall_slack(path, prof, st.crowd, q, true)), need_r = ee::max(need_r, -by - wall_slack(path, prof, st.crowd, q, false));
+            const F nl = by - wall_slack(path, prof, st.crowd, q, true), nr = -by - wall_slack(path, prof, st.crowd, q, false);
+            need_l = ee::max(need_l, nl), need_r = ee::max(need_r, nr);
+            const F t = dist / av; // (what steering moves the car by in the time left)
+            near_wall = ee::max(near_wall, ee::max(nl, nr) - F(0.4f) - F(1.5f) * t * t);
             dist = dist + path.p[q].len;
         }
         if (kZero < need_l && need_r <= kZero) guard = -need_l;
         else if (kZero < need_r && need_l <= kZero) guard = need_r;
-        near_wall = ee::max(need_l, need_r);
     }
     F want_off = st.off + aim;
     if (guard < kZero) want_off = ee::min(want_off, e + guard);
@@ -1058,7 +1060,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     F vref = prof.v[ia] * sh.skill * atk * give;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
-    // (heading too near a wall, as above: off the throttle a little, which leaves the tyres the grip to clear it)
+    // (heading too near a wall and steering alone will not clear it in time, as above: off the throttle a little)
     if (kZero < near_wall) vref = ee::min(vref, prof.v[ia] * sh.skill * wear_v * (kOne - F(0.15f) * ee::min(near_wall, kOne)));
     // Onto a long straight (no braking zone in the next 400 m of the plan) with road to spare on the corner's outside (3 m and
     // more over the next 60 m): 10 % over the plan, running wide flat out rather than braking for the line (as a driver

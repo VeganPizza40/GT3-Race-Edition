@@ -409,6 +409,8 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
         look.tail_lamps = tail > 0.01f; look.lamp = std::max(tail, brake_lamps_.factor(0)); look.brake_now = brake_lamps_.now(0);
         car_visual_->add_items(items_, render_state_, vehicle_->setup(), eye, look);
         player_items_[1] = items_.size();
+        if (driver_hidden_ == 0)
+            for (size_t k = player_items_[0]; k < player_items_[1]; ++k) items_[k].hide_driver = true;
     }
     if (second && field_ && field_->has_second()) {
         const CarVisual* v2 = car2_visual_ ? car2_visual_.get() : car_visual_.get();
@@ -425,6 +427,8 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
                 look.tail_lamps = tail > 0.01f; look.lamp = std::max(tail, brake_lamps_.factor(2 + size_t(i))); look.brake_now = brake_lamps_.now(2 + size_t(i));
                 size_t first = items_.size();
                 opp_visuals_[size_t(i)]->add_items(items_, os, f->opponent_setup(i), eye, look);
+                if (driver_hidden_ == i + 1)
+                    for (size_t k = first; k < items_.size(); ++k) items_[k].hide_driver = true;
                 if (f->opponent_ghost(i)) // online: a ghosted remote car (no contact)
                     for (size_t k = first; k < items_.size(); ++k) items_[k].alpha = 0.5f;
             }
@@ -1123,6 +1127,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     const bool own_car = !(hide_target && ridden == 0);
     const int hidden = hide_target && ridden > 0 ? ridden - 1 : -1;
     hidden_opponent_ = hidden;
+    driver_hidden_ = camera_.in_driver() ? ridden : -1;
     // The wheels: GT3 blurs them in the 1P frame, not in the 2P halves (docs/formats/car_model.md
     // "Wheel spin blur").
     const WheelView wv{camera_.view(), camera_.projection(rect.w / rect.h), eye, !split && spin_blur_on(), wheel_env_};
@@ -1136,6 +1141,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     spark_pass_ = false;
     wheel_view_ = nullptr;
     hidden_opponent_ = -1;
+    driver_hidden_ = -1;
     Uint64 h_c1 = SDL_GetTicksNS();
     hitch::collect_ms = double(h_c1 - h_e1) / 1e6;
     const size_t wet_items = wet_.active() ? add_wet_road(eye, rect.w / rect.h, o) : 0;

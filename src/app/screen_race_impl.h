@@ -1317,6 +1317,7 @@ private:
     race::DissolveClock dissolve_; // the post pass's dissolve
     race::FinishCue replay_finish_; // a field replay's finish jingle (the followed car's finish)
     int hidden_opponent_ = -1;      // collect_items: an opponent not drawn (an on-board replay view)
+    int driver_hidden_ = -1; // the car whose driver the view leaves out (0 the player's, i the opponent i - 1; -1 none)
     bool driver_view_ = false;
     int attract_car_frames_ = 0;
     std::string theater_demo_; // theater_demo: the demonstration's event code

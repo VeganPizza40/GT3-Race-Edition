@@ -415,6 +415,8 @@ struct DrawItem {
     bool single_sided = false;
     // The car's windows (scene::kGlass) left out: VR's in-car body seen without its tinted glass.
     bool hide_glass = false;
+    // The driver (scene::kDriver) left out: a view from the driver's own seat.
+    bool hide_driver = false;
     // Drawn after every other item, with their depth: GT3's tyre smoke pass comes after the
     // whole scene and the heat haze (DrawOptions::haze), before the glare (presentation §L6).
     bool late = false;

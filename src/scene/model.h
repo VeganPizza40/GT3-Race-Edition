@@ -79,6 +79,8 @@ enum PrimitiveFlags : u32 {
     kBrakeLit = 1u << 20,
     // The lens it is drawn over (the switch's case 0; "brakeoff"): drawn only in the car's own body.
     kBrakeUnlit = 1u << 21,
+    // The driver sitting in the car (GT4's cars, gt4/car_driver.h). Left out where DrawItem::hide_driver asks.
+    kDriver = 1u << 22,
 };
 
 // Fixed-function lighting material of a lit primitive (GT3 cars: GTM1 material

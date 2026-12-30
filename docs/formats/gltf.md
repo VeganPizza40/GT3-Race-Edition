@@ -111,7 +111,7 @@ Flags (`scene::PrimitiveFlags`): `alphaBlend`, `add`, `alphaTest`, `doubleSided`
 frame times the fragment alpha), `frameAlphaOnly` (writes the frame alpha only: masks),
 `keepFrameAlpha`, `addByFrameAlpha` (added weighted by the frame alpha: the road sheen),
 `vertexColor2x`, `depthOnly`, `belowFrameAlpha` (drawn where the frame alpha is below 0x80),
-`glass`, `overlay` (lies on an earlier surface: drawn with a depth bias), `clampU`, `clampV`
+`glass`, `overlay` (lies on an earlier surface: drawn with a depth bias), `driver` (the figure in the seat), `clampU`, `clampV`
 (UVs inside the texture: sampled clamped).
 
 Reading back, glTF's fields win over the extras for what they hold, so an edit in a 3D program

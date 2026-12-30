@@ -46,8 +46,11 @@ ByteSpan wheel_paints(ByteSpan file, const gt4r::car::CarFile& c) {
 
 u32 car_paint_count(ByteSpan file, ByteSpan pat) { return gt4r::car::paint_count(paints_of(file, pat, gt4r::car::CarFile::parse(file))); }
 
-std::vector<scene::Texture> car_body_textures(ByteSpan file, ByteSpan pat, const std::string& model, u32 paint, bool lights) {
-    return build_body(painted_set(file, pat, paint), model, lights ? 1 : 0, 0).textures;
+std::vector<scene::Texture> car_body_textures(ByteSpan file, ByteSpan pat, const std::string& model, u32 paint, bool lights,
+                                             const scene::Model& driver) {
+    std::vector<scene::Texture> out = build_body(painted_set(file, pat, paint), model, lights ? 1 : 0, 0).textures;
+    out.insert(out.end(), driver.textures.begin(), driver.textures.end());
+    return out;
 }
 
 bool car_rim_differs(ByteSpan file, u32 paint, u32 other) {
@@ -60,7 +63,8 @@ bool car_rim_differs(ByteSpan file, u32 paint, u32 other) {
     return false;
 }
 
-scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& model, u32 paint, float lift, bool lights) {
+scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& model, u32 paint, float lift, bool lights,
+                      const scene::Model& driver) {
     // The body's lamps (docs/formats/model.md in GT4 Revisited, "Callbacks"): GT4 draws a lamp's lens in a switch,
     // callback 7 the lamp level (0 lights off, 1 on: the lit head and tail lenses) and callback 0 the brake (1: the
     // lit brake lenses). GT3 has no switches: the body is drawn with the brake off and the lights `lights` (on: the
@@ -167,6 +171,28 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
         mesh.primitives = std::move(keep);
         for (scene::Vertex& v : mesh.vertices) v.pos[1] += lift;
     }
+    // The driver, drawn before the body: the windows blend over the figure behind them.
+    if (!driver.meshes.empty() && !m.meshes.empty()) {
+        scene::Mesh& to = m.meshes.front();
+        const int first_texture = int(m.textures.size());
+        std::vector<scene::Primitive> figure;
+        for (const scene::Mesh& mesh : driver.meshes) {
+            const u32 first_vertex = u32(to.vertices.size()), first_index = u32(to.indices.size());
+            for (scene::Vertex v : mesh.vertices) {
+                v.pos[1] += lift;
+                to.vertices.push_back(v);
+            }
+            for (u32 i : mesh.indices) to.indices.push_back(first_vertex + i);
+            for (scene::Primitive p : mesh.primitives) {
+                p.first_index += first_index;
+                p.flags |= scene::kDriver;
+                if (p.texture >= 0) p.texture += first_texture;
+                figure.push_back(p);
+            }
+        }
+        to.primitives.insert(to.primitives.begin(), figure.begin(), figure.end());
+        m.textures.insert(m.textures.end(), driver.textures.begin(), driver.textures.end());
+    }
     // A shape GT4 draws without a blend state is solid, its texels' alpha being how much they reflect, except that GT4
     // leaves out the texels of alpha 0 (an emblem's surround, a trim's middle). Nothing more is taken away: alpha 1 up is
     // a dull part (a lens, a grille's bars), and a cover over a lamp with no whole texel is the lamp's own outer lens.
@@ -196,7 +222,7 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
             // A blended shape is a window when its texture is evenly see-through: none of it whole, none empty (cut to a
             // shape it is a decal, which GT3's window reflection would cover whole; partly whole, a body part blended
             // by its reflection's alpha). Only windows are exported as glass (GlbExportOptions::glass_by_flag).
-            if ((p.flags & scene::kAlphaBlend) && !(p.flags & scene::kAdditive)) {
+            if ((p.flags & scene::kAlphaBlend) && !(p.flags & (scene::kAdditive | scene::kDriver))) {
                 if (lo >= 8 && hi < 248) p.flags |= scene::kGlass, ++windows;
                 else if (!(p.flags & scene::kAlphaTest)) p.flags |= scene::kAlphaTest, p.alpha_ref = 0.03f;
             }
@@ -226,7 +252,7 @@ scene::Model car_body(ByteSpan car_file, ByteSpan pat_file, const std::string& m
             e.first_index = u32(mesh.indices.size());
             e.index_count = p.index_count;
             e.texture = p.texture;
-            e.flags = scene::kAdditive | scene::kEnvironmentMap | scene::kUnlit | scene::kNoDepthWrite | (p.flags & scene::kDoubleSided);
+            e.flags = scene::kAdditive | scene::kEnvironmentMap | scene::kUnlit | scene::kNoDepthWrite | (p.flags & (scene::kDoubleSided | scene::kDriver));
             e.under_ref = -1; // (every texel's alpha is the weight)
             e.env_rows = true;
             for (int c = 0; c < 3; ++c) e.env_c0[c] = 1.0f, e.env_c1[c] = 0.8f; // 1 - 0.8 cos

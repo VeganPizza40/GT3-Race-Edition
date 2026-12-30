@@ -6,6 +6,7 @@
 #include "base/file.h"
 #include "base/log.h"
 #include "gt4/car_body.h"
+#include "gt4/car_driver.h"
 #include "gt4/car_picture.h"
 #include "gt4/spec_db.h"
 #include "gt4r/disc/disc.h"
@@ -345,20 +346,23 @@ void make_car(Specs& db, const IniDocument::Section& entry, const Writer& write,
     if (race.empty() || menu.empty()) throw FormatError("the disc has no body " + c.model);
     const float lift = c.ride * 0.001f;
     // The races' body with the lights off, the evening's and night's with them on, the showroom's.
-    const scene::Model body = car_body(race, race_pat, c.model, 0, lift, false);
+    // With its driver, as GT4's races have; the showroom's is empty.
+    const std::string figure_file = car_driver_file(race);
+    const scene::Model driver = car_driver(race, figure_file.empty() ? Bytes() : car_file(figure_file), c.model);
+    const scene::Model body = car_body(race, race_pat, c.model, 0, lift, false, driver);
     // Its paints: a body's textures in each go with its model.
     const auto listed = db.paints.find(label);
     const std::vector<Paint> paints = choose_paints(listed == db.paints.end() ? std::vector<Paint>{} : listed->second,
                                                     std::min(car_paint_count(race, race_pat), car_paint_count(menu, menu_pat)));
-    auto others = [&](const Bytes& file, const Bytes& pat, bool lights) {
+    auto others = [&](const Bytes& file, const Bytes& pat, bool lights, const scene::Model& seated) {
         std::vector<std::vector<scene::Texture>> out;
-        for (size_t k = 1; k < paints.size(); ++k) out.push_back(car_body_textures(file, pat, c.model, paints[k].index, lights));
+        for (size_t k = 1; k < paints.size(); ++k) out.push_back(car_body_textures(file, pat, c.model, paints[k].index, lights, seated));
         return out;
     };
-    write("models/" + gt3 + ".glb", car_body_glb(body, others(race, race_pat, false)));
-    write("models/" + gt3 + "_lights.glb", car_body_glb(car_body(race, race_pat, c.model, 0, lift, true), others(race, race_pat, true)));
+    write("models/" + gt3 + ".glb", car_body_glb(body, others(race, race_pat, false, driver)));
+    write("models/" + gt3 + "_lights.glb", car_body_glb(car_body(race, race_pat, c.model, 0, lift, true, driver), others(race, race_pat, true, driver)));
     const scene::Model show = car_body(menu, menu_pat, c.model, 0, lift, false);
-    write("models/" + gt3 + "_menu.glb", car_body_glb(show, others(menu, menu_pat, false)));
+    write("models/" + gt3 + "_menu.glb", car_body_glb(show, others(menu, menu_pat, false, {})));
     // Its own rims, a mod wheel only it wears (a wheel's label is at most 32 characters: the body's name), another for each
     // paint whose rims look different.
     const std::string rim = "gt4_" + c.model;

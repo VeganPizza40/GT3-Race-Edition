@@ -2060,6 +2060,7 @@ void View3D::encode(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Ma
     };
     auto draw_prim = [&](const Visible& v, const scene::Primitive& p, int half = 0) {
         if (v.item->hide_glass && (p.flags & scene::kGlass)) return;
+        if (v.item->hide_driver && (p.flags & scene::kDriver)) return;
         // The mask: what covers the picture (not the depth-only, alpha-only or added passes).
         if (spin_mask && (p.flags & (scene::kDepthOnly | scene::kAlphaOnly | scene::kAdditive | scene::kMultiplyDest)))
             return;

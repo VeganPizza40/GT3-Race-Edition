@@ -209,6 +209,15 @@ public:
         }
         return mode_ == CameraMode::Bumper || mode_ == CameraMode::Roof;
     }
+    // The view is from the driver's own head (an in-car custom camera, or one fixed to the car near the driver's eye): the
+    // figure in the seat is left out.
+    bool in_driver() const {
+        const CustomCamera* c = intro_ || free_ ? nullptr : custom();
+        if (!c) return false;
+        if (c->mount == CustomCamera::Mount::Incar) return true;
+        constexpr float kHead = 0.6f; // metres
+        return c->mount == CustomCamera::Mount::Body && render::length(c->offset) < kHead;
+    }
     // A custom camera whose car is shown would see its own body block the view: the eye on or in
     // the body (over its footprint, at most kNearBody above it) with body behind it, looking back
     // across it (the view's backward share past kLookBack). The screen fades the car out then

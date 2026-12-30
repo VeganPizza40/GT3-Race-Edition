@@ -90,7 +90,7 @@ bool skip_mesh(const scene::Mesh& m) {
 }
 
 bool skip_primitive(const scene::Primitive& p) {
-    return (p.flags & (scene::kEnvironmentMap | scene::kAdditive | scene::kDepthOnly)) != 0;
+    return (p.flags & (scene::kEnvironmentMap | scene::kAdditive | scene::kDepthOnly | scene::kDriver)) != 0;
 }
 
 bool finite(const render::Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }

@@ -12,10 +12,12 @@
 namespace gt3r::gt4 {
 
 // The body, standing on GT3's ground: `lift` its stock ride height (m), `lights` the evening's and night's (lit lenses).
-// `pat` the paint file next to it (empty: none). Throws FormatError.
-scene::Model car_body(ByteSpan car_file, ByteSpan pat, const std::string& model, u32 paint, float lift, bool lights);
+// `pat` the paint file next to it (empty: none). `driver` sits in it (car_driver.h; no meshes: nobody). Throws FormatError.
+scene::Model car_body(ByteSpan car_file, ByteSpan pat, const std::string& model, u32 paint, float lift, bool lights,
+                      const scene::Model& driver = {});
 // The body's textures in another paint, in car_body's order: a paint changes nothing else (its patches are texture data).
-std::vector<scene::Texture> car_body_textures(ByteSpan car_file, ByteSpan pat, const std::string& model, u32 paint, bool lights);
+std::vector<scene::Texture> car_body_textures(ByteSpan car_file, ByteSpan pat, const std::string& model, u32 paint, bool lights,
+                                             const scene::Model& driver = {});
 // `paints`: the body's textures in its other paints (GlbExportOptions::paints).
 Bytes car_body_glb(const scene::Model& body, const std::vector<std::vector<scene::Texture>>& paints = {});
 u32 car_paint_count(ByteSpan car_file, ByteSpan pat);

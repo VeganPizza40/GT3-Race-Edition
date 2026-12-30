@@ -153,3 +153,47 @@ TEST(gt4_car_shine_leaves_no_depth) {
     CHECK(shine > 0 && lit > 0);
     std::filesystem::remove_all(dir);
 }
+
+// A race car's driver: a whole figure in an open car (its own, or the disc's for a car without one), a dark head and shoulders in
+// a closed one; tagged, so a view from the seat can leave it out, and never in the showroom.
+TEST(gt4_car_driver) {
+    const char* disc = std::getenv("GT3R_GT4_DISC");
+    if (!disc || !*disc) SKIP("no GT4 disc (GT3R_GT4_DISC)");
+    const auto dir = std::filesystem::temp_directory_path() / "gt3r_test_gt4_driver";
+    std::filesystem::remove_all(dir);
+    CHECK(gt4::make_cars(disc, dir.string(), {"formula_gran_turismo_04", "caterham_7_fb_02", "m3_04"},
+                         [&](size_t, size_t, const std::string&, const std::string& e) { return e.empty(); }));
+    struct Figure {
+        size_t triangles = 0;
+        float low[3] = {1e9f, 1e9f, 1e9f}, high[3] = {-1e9f, -1e9f, -1e9f};
+    };
+    auto figure = [&](const std::string& name) {
+        Figure f;
+        const auto file = read_host_file((dir / "models" / (name + ".glb")).string());
+        if (!file) return f;
+        const scene::Model m = load_glb(*file, {}, name);
+        for (const scene::Mesh& mesh : m.meshes)
+            for (const scene::Primitive& p : mesh.primitives) {
+                if (!(p.flags & scene::kDriver) || (p.flags & scene::kEnvironmentMap)) continue;
+                f.triangles += p.index_count / 3;
+                for (u32 i = p.first_index; i < p.first_index + p.index_count; ++i)
+                    for (int k = 0; k < 3; ++k) {
+                        const float v = mesh.vertices[mesh.indices[i]].pos[k];
+                        f.low[k] = std::min(f.low[k], v), f.high[k] = std::max(f.high[k], v);
+                    }
+            }
+        return f;
+    };
+    const Figure formula = figure("formula_gran_turismo_04_gt4"), caterham = figure("caterham_7_fb_02_gt4"), closed = figure("m3_04_gt4");
+    CHECK(formula.triangles > 120 && caterham.triangles > 1000);
+    CHECK(closed.triangles > 5 && closed.triangles < 100);
+    // The formula car's driver sits in the middle, inside the car.
+    CHECK(std::abs(formula.low[0] + formula.high[0]) < 0.2f && formula.high[0] - formula.low[0] < 0.9f);
+    CHECK(formula.low[1] > 0 && formula.high[1] < 1.2f);
+    CHECK(caterham.low[1] > 0 && caterham.high[1] < 1.4f);
+    for (const char* car : {"formula_gran_turismo_04_gt4", "caterham_7_fb_02_gt4", "m3_04_gt4"}) {
+        CHECK(figure(std::string(car) + "_lights").triangles == figure(car).triangles);
+        CHECK(figure(std::string(car) + "_menu").triangles == 0);
+    }
+    std::filesystem::remove_all(dir);
+}

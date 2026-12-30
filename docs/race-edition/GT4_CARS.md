@@ -46,6 +46,13 @@ Two things differ between GT4's car files and GT3's:
 - **The brake discs and calipers.** GT4 draws them in each wheel's frame, so in a still body they sit together under
   its middle; `gt4-car` leaves them out (GT3 draws the wheels).
 
+- **The driver** (cars version 6, `src/gt4/car_driver.h`). A car file holds its own driver as a model set at +0x34: a whole
+  figure in the eight open cars, a dark head and shoulders in the closed ones; the Caterham has none and takes the disc's
+  `character/driver3.mdl`. GT4 Revisited's `driver_posture` and `posture_*` (`src/gt4r/race`) seat it, hands on the wheel, once,
+  as the car is made: it does not move in a race. It joins the race and lights models (drawn before the body's windows), not the
+  showroom's, and its primitives are marked `driver` (`scene::kDriver`): the hood and roof cameras are placed as if it were not
+  there, and a view from the driver's seat (an in-car custom camera, VR) leaves it out. 32 Caterhams (1,403 triangles each)
+  cost about 5 % of the frame rate, 32 closed cars under 1 %.
 - **What a lamp lies under.** The lit brake lens goes where GT4 draws it among the body's shapes (drawn last, the depth
   of a clear cover hid it: the Audi R8 and A4), and a shine pass (`specular_local`, blended) writes no depth: it is drawn
   without an alpha test, so over the holes of the shape it lies on its depth hid the lamps in them (the Xanavi GT-R).

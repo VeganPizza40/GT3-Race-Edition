@@ -131,52 +131,6 @@ TEST(course_visibility_synthetic) {
     CHECK(!Visibility::parse(bad).visible(1, 0, 5));
 }
 
-// Ours: the lists drawing far beyond what they name (Visibility::look_further). View points every 100 m along x.
-TEST(course_visibility_look_further) {
-    struct Node {
-        float x0, x1, from, to; // its box, and the view points that name it
-    };
-    const Node nodes[5] = {{0, 60, 0, 200},         // 0: a stand, in detail
-                           {0, 60, 300, 2000},      // 1: the same stand, simple
-                           {1000, 1020, 900, 1100}, // 2: named near it alone
-                           {1400, 1800, 0, 1000},   // 3: a coarse far copy of ...
-                           {1600, 1610, 1500, 1700}}; // 4: ... this
-    constexpr u32 kPoints = 21;
-    Bytes b(0x40 + 4 * (kPoints + 1), 0);
-    std::memcpy(b.data(), "Vls0", 4);
-    put16(b, 0x10, 1), put16(b, 0x12, 1), put32(b, 0x14, 0x30), put32(b, 0x30, 0x40);
-    putf(b, 0x28, 0.0005f), putf(b, 0x2C, 1);
-    for (u32 i = 0; i < kPoints; ++i) {
-        const float x = 100.0f * float(i);
-        std::vector<u16> l;
-        for (u16 n = 0; n < 5; ++n)
-            if (x >= nodes[n].from && x <= nodes[n].to) l.push_back(n);
-        const size_t p = b.size();
-        b.resize(p + 16 + 2 + 2 * l.size() + (l.size() % 2 ? 0 : 2));
-        put32(b, 0x40 + 4 * size_t(i), u32(p));
-        put32(b, p, u32(p + 16)), putf(b, p + 4, x);
-        put16(b, p + 16, u16(l.size()));
-        for (size_t k = 0; k < l.size(); ++k) put16(b, p + 18 + 2 * k, l[k]);
-    }
-    Visibility v = Visibility::parse(b);
-    std::vector<Visibility::Box> boxes(5);
-    for (size_t n = 0; n < 5; ++n) boxes[n] = {{nodes[n].x0, 0, -5}, {nodes[n].x1, 10, 5}};
-    const Visibility::Extended x = v.look_further(boxes);
-    CHECK(x.nodes == size_t(5));
-    CHECK(x.stand_ins == size_t(2));
-    CHECK(x.paired == size_t(1));
-    auto at = [&](float px) {
-        const std::vector<u16>* n = v.visible(px, 0, 0);
-        return n ? *n : std::vector<u16>{};
-    };
-    CHECK((at(300) == std::vector<u16>{2, 0, 3}));  // the stand in detail, not twice; 4 is under its far copy
-    CHECK((at(400) == std::vector<u16>{2, 1, 3}));  // past 250 m the simple stand
-    CHECK((at(1200) == std::vector<u16>{4, 2, 1})); // the farthest first, before the list's own
-    CHECK((at(1600) == std::vector<u16>{2, 1, 4}));
-    Visibility none;
-    CHECK(none.look_further(boxes).nodes == size_t(0));
-}
-
 // The race views' lists for the scenery (presentation §I7): the main view slot 2, the 2P halves
 // slot 4, the rear-view mirror slot 3, a 2P half's mirror slot 7 (slot 3 when the file has none);
 // a view whose slot is absent draws every node (0).

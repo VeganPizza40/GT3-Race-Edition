@@ -1620,13 +1620,14 @@ fixed or moving with the race clock (`race::TimeOfDay`, race/time_of_day.h). Not
 A custom race's *Opponents vehicle* row (under Grid order; `opponent_cars = any|class|model` in `config.ini`,
 `GT3R_QUICKRACE` `ocars=0..2`) rewrites the lineup on the page, so the field shown is the field raced:
 
-- **Any**: the lineup as chosen (as it was before the row last left Any; not kept across a restart).
+- Choosing an option draws a new lineup, another mix each time (Race Edition, 2026-12-30: a lineup left by *Same model*
+  used to stay, its car being of the class too): no car repeats until its pool has run out, the player's own car left out.
+- **Any**: any classed car; on dirt the road and rally classes' only.
 - **Same class**: every opponent on a car of the player's car's class on the course's surface (`game::car_class`
-  from the car's figures: C, B, A, S, rally on dirt). Opponents already of it stay; the rest take the class's other
-  list cars in turn (no repeat until the class runs out), in an order fixed by the player's car. Garage cars and
+  from the car's figures: C, B, A, S, rally on dirt). Garage cars and
   arcade class entries are left out.
 - **Same model**: every opponent on the player's car, each in another of its colours where it has them.
-- It is applied again when the player's car or the course changes. Choosing an opponent's car that breaks the rule
+- When the player's car or the course changes, opponents that still fit stay and the rest are drawn. Choosing an opponent's car that breaks the rule
   turns the row to Any, keeping that car.
 
 ## Results and flags

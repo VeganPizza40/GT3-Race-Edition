@@ -269,17 +269,6 @@ slot 17, numbered past slot 1's nodes and listed everywhere), and the course rea
 (`extras.gt3r.node`), which the lists draw by. Checked on every GT4 course: at road points within 12 m of the route,
 the listed nodes cover the ground under the car (Suzuka's unlisted ground is the East course's link, off the route).
 
-**Scenery drawn far ahead.** The lists are made for a PS2: scenery came in as the camera passed from one view point to the
-next (La Sarthe has 60 of them for 13.6 km), and GT4 Revisited's mod courses hold everything twice, the detailed half
-named within some 85 m only. `CourseScene` widens the main view's lists as a GT4 course loads
-(`course::Visibility::look_further`; no converter version, the course files are as they were): every node some list names is
-drawn from everywhere, but for the coarse stand-ins, which stay the lists' choice; a stand-in with a detailed node of the
-same box gives way to it within 250 m (500 m took some 1 ms a frame more with 32 cars at Yas Marina). The far plane is 5000 m at least, and meshes under some four pixels are left out
-(`DrawItem::min_size`). The city courses keep
-their lists: the streets hide what they leave out, and from afar it showed (New York's fire escapes in the sky without their
-houses). The mirror and the two-player halves keep GT4's lists, and GT3's own courses all of theirs.
-`GT3R_LISTED_SCENERY=1` draws the lists as they are, to compare. Test `course_visibility_look_further`.
-
 **Lit signs (converter version 30).** New York's screens stood still. Two causes:
 - GT4 lights them with color animations over an additive checker (`set15_2`: 16 frames of 0.1 s). The .glb holds that
   picture twice, as it is and "as seen" (texelScale, for bright vertex colors), and the course reader gave the animation

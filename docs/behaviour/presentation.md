@@ -1388,7 +1388,8 @@ Select in the pause window opens a plain list with more options:
 
 - in a race: Resume, Restart, Watch replay, Save replay, Camera, Gearbox, Exit;
 - in a replay: Resume replay, Restart replay, Camera, Save replay,
-  Stop replay (drive), Exit;
+  Stop replay (drive; not in Race Edition), Exit (Race Edition, a championship round's: Exit to next round, or to
+  championship before its finish and after the last);
 - online: Resume, Camera, Gearbox, Retire (back to lobby).
 
 It is not available in the theater. Online, the pause window does not stop the

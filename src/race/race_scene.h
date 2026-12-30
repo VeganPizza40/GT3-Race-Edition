@@ -42,12 +42,6 @@ public:
     // `sheen`: draw the road sheen passes (gtm1::Options::road_sheen).
     CourseScene(render::GpuContext& ctx, ByteSpan course_file, const std::string& name, bool sheen = true);
 
-    // A course from GT4: its scenery is drawn far beyond its visibility lists (course::Visibility::look_further), and to
-    // kFarScenery m at least, where its own far plane is nearer (La Sarthe's 1800 m, Suzuka's 1100).
-    bool far_scenery() const { return far_scenery_; }
-    static constexpr float kFarScenery = 5000.0f;
-    static constexpr float kSmallest = 0.0015f; // (DrawItem::min_size)
-
     // Appends draw items for a camera at `eye`: sky, backdrop, scenery and, on courses that
     // have one, the licence course line right after the scenery. The game draws that line in
     // every view of the course: live runs, demonstrations and replays in any replay mode
@@ -131,7 +125,6 @@ private:
     std::array<float, 3> own_sky_tint_{1, 1, 1};
     void add_sky(std::vector<render::DrawItem>& items, const render::GpuModel* own, const render::GpuModel* day,
                  const render::Mat4& m) const;
-    bool far_scenery_ = false;
     std::array<course::Visibility, 4> vis_; // slot 1's lists per course::SceneryView
     course::Visibility env_vis_;            // slot 5's (slot 6)
     render::ItemLights lights_;

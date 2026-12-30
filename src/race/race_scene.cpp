@@ -2,7 +2,6 @@
 #include "formats/model/build_cache.h"
 
 #include "base/log.h"
-#include "gt4/gt4_courses.h"
 #include "formats/course/course_model.h"
 #include "formats/model/wheel_model.h"
 #include "race/car_lamp_list.h"
@@ -141,21 +140,6 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
         for (const scene::Primitive& p : m.primitives) stats_.triangles += p.index_count / 3;
     stats_.meshes = scenery.meshes.size();
     stats_.textures = scenery.textures.size();
-    // The nodes' bounds, for the visibility lists below.
-    std::vector<course::Visibility::Box> boxes;
-    for (const scene::Mesh& m : scenery.meshes) {
-        if (m.node < 0 || m.node > 0xFFFF) continue;
-        if (boxes.size() <= size_t(m.node)) boxes.resize(size_t(m.node) + 1);
-        course::Visibility::Box& b = boxes[size_t(m.node)];
-        for (const scene::Vertex& v : m.vertices) {
-            const float at[3] = {v.pos[0], v.pos[1], v.pos[2]};
-            const bool first = !b.valid();
-            for (int k = 0; k < 3; ++k) {
-                b.lo[k] = first ? at[k] : std::min(b.lo[k], at[k]);
-                b.hi[k] = first ? at[k] : std::max(b.hi[k], at[k]);
-            }
-        }
-    }
     // (The course models keep their geometry: GT3 clips at the guard band, DrawItem::guard_band.)
     scenery_ = std::make_unique<render::GpuModel>(ctx, scenery, true);
     cluts_.add(scenery_.get(), std::move(scenery_cluts));
@@ -261,22 +245,6 @@ CourseScene::CourseScene(render::GpuContext& ctx, ByteSpan data, const std::stri
         if (int slot = course::scenery_list_slot(file, course::SceneryView(v)))
             vis_[v] = course::Visibility::parse(file.section(data, slot));
     env_vis_ = course::Visibility::parse(file.section(data, course::kSlotScenery2Vis));
-    // Ours: GT4's lists made for a PS2 leave out much that is in plain sight until the next view point.
-    // (GT3R_LISTED_SCENERY=1: the lists as they are, to compare)
-    const ByteSpan own = file.section(data, course::kSlotTuning); // (a GT4 Revisited mod's course: the converter's mark)
-    // Not its city courses: their streets hide what the lists leave out, and drawn from afar it shows (New York's fire
-    // escapes hang in the sky without their houses).
-    bool street = false;
-    for (const char* c : {"newyork", "seoul", "hongkong", "paris_", "assisi", "capri", "route5"})
-        street = street || name.find(c) != std::string::npos;
-    far_scenery_ = ((gt4::is_course(name) && !street) || std::string_view(reinterpret_cast<const char*>(own.data()), own.size()).find("pace_line=given") !=
-                                                std::string_view::npos) && !std::getenv("GT3R_LISTED_SCENERY");
-    if (far_scenery_) {
-        course::Visibility& main = vis_[size_t(course::SceneryView::Main)];
-        if (const course::Visibility::Extended x = main.look_further(boxes); x.nodes)
-            LOG_INFO("Course: the scenery drawn far ahead: %.0f of %zu nodes a view point (%.0f in its list), %zu stand-ins, %zu of them paired",
-                     x.after, x.nodes, x.before, x.stand_ins, x.paired);
-    }
 }
 
 void CourseScene::set_moving(Moving& m, render::GpuContext& ctx, const render::GpuModel* textures,
@@ -417,7 +385,6 @@ void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::
     for (const render::GpuModel* m : {scenery_.get(), scenery_moving_.gpu.get()}) {
         if (!m) continue;
         render::DrawItem it{m, {}, 0};
-        it.min_size = far_scenery_ ? kSmallest : 0;
         it.nodes = nodes;   // the list's nodes in its order, as the PS2 draws them
         it.in_order = true; // (in file order without a list)
         // The moving nodes with the scenery: their opaque passes before its blended ones.
@@ -435,7 +402,6 @@ void CourseScene::add_items(std::vector<render::DrawItem>& items, const render::
             for (const render::GpuModel* m : {scenery_.get(), scenery_moving_.gpu.get()}) {
                 if (!m) continue;
                 render::DrawItem it{m, {}, 0};
-                it.min_size = far_scenery_ ? kSmallest : 0;
                 it.nodes = &g.nodes;
                 it.fade = g.weight;
                 it.fade_leaving = g.leaving;

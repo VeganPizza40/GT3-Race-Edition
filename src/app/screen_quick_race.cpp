@@ -1332,7 +1332,7 @@ private:
                 // An opponent's own car unlike Opponents vehicle's: Any, the lineup as it now is.
                 const int c = car_picker_.car(), mine = custom_.car;
                 const bool fits = custom_.opponent_cars == kOcModel ? c == mine : opponent_fits(c, mine);
-                if (!fits) custom_.opponent_cars = 0, any_lineup_.reset();
+                if (!fits) custom_.opponent_cars = kOcAny;
             }
             remember(app);
         }
@@ -1384,7 +1384,6 @@ private:
             if (!trim(g).empty()) custom_.mix.groups.emplace_back(trim(g));
         custom_.mix.even = cfg.get(section, "opponent_share").value_or("cars") == "even";
         custom_.mix.seed = u32(std::max(0, std::atoi(cfg.get(section, "opponent_mix").value_or("0").c_str())));
-        any_lineup_.reset();
         grid_.set_players(custom_.players);
         grid_.read(cfg, section);
         settle_dropped_groups();
@@ -1503,7 +1502,7 @@ private:
         grid_.set_limit(course_grid_limit(app, custom_.course));
         grid_.set_player(custom_.car, custom_.paint);
         if (first) custom_.opponent_cars = kOcClass, apply_opponent_cars(app);
-        else if (custom_.opponent_cars != 0 && !custom_.multiclass && origin_missing()) apply_opponent_cars(app, true); // (those standing in keep to it)
+        else if (custom_.opponent_cars != 0 && !custom_.multiclass && origin_missing()) apply_opponent_cars(app, custom_.opponent_cars == kOcCustom); // (those standing in keep to it)
         if (custom_.players == 2) second_defaults(app);
         keep_missing();
     }
@@ -1936,6 +1935,13 @@ private:
     const game::CarClassEntry* race_entry(int i) const {
         return i >= 0 && size_t(i) < cars_.size() ? game::race_classes().car(cars_[size_t(i)].label) : nullptr;
     }
+    // Whether Any's mix takes car `i`: every classed car, on dirt the road and rally ones.
+    bool any_races(int i) const {
+        const game::CarClassEntry* e = race_entry(i);
+        if (!e) return concept_;
+        const game::RaceClass* c = game::race_classes().find_class(e->class_id);
+        return !dirt_course(custom_.course) || (c && (c->group == "road" || c->group == "rally"));
+    }
     // Opponents vehicle's rule (class, theme or both) for car `c` against the player's car `mine`.
     bool opponent_fits(int c, int mine) {
         const int oc = custom_.opponent_cars;
@@ -1967,8 +1973,10 @@ private:
     // Opponents vehicle: Any, the lineup as chosen (as it was before another choice); Same class, every opponent on a car of
     // the player's car's class (one already of it kept, the others on the class's other cars in turn, in an order of the
     // player's car); Same model, every opponent on the player's car, each in another colour where it has them.
-    // `refill`: Custom's lineup is drawn again (else it stays, with the cars swapped in it).
+    // `refill`: a lineup of other cars, a new mix each time (an option chosen, on the race's page or the Classes page).
+    // Else the cars that fit the option stay, with those the player put there, but no more often than its cars must repeat.
     void apply_opponent_cars(App& app, bool refill = false) {
+        if (refill) mix_seed_ = new_seed();
         if (multiclass_on()) {
             apply_multiclass(app);
             return;
@@ -1977,41 +1985,34 @@ private:
             if (refill) apply_mix(app);
             return;
         }
-        if (custom_.opponent_cars == 0) {
-            if (any_lineup_)
-                for (int k = 0; k < OpponentGrid::kMaxCars; ++k)
-                    if (const auto [car, paint] = (*any_lineup_)[size_t(k)]; car >= 0) grid_.set_car(k, car, paint);
-            any_lineup_.reset();
-            return;
-        }
+        if (custom_.opponent_cars == kOcAny && !refill) return; // (the lineup as it is)
         const int mine = custom_.car;
         if (mine < 0 || size_t(mine) >= cars_.size()) return;
         if (custom_.opponent_cars == kOcModel) {
             const int paints = grid_.paint_count(app, mine);
-            for (int k = 0; k < OpponentGrid::kMaxCars; ++k) grid_.set_car(k, mine, paints > 1 ? (custom_.paint + 1 + k % (paints - 1)) % paints : 0);
+            for (int k = 0; k < OpponentGrid::kMaxCars; ++k) grid_.set_car(k, mine, paints > 1 ? (custom_.paint + 1 + int((u32(k) + mix_seed_) % u32(paints - 1))) % paints : 0);
             return;
         }
         // (a list's own cars: the garage's are the player's; an arcade class car is its base car's alike)
         auto in_class = [&](int car) {
             return car >= 0 && size_t(car) < cars_.size() && cars_[size_t(car)].garage < 0 && cars_[size_t(car)].arcade.empty() &&
-                   opponent_fits(car, mine);
+                   (custom_.opponent_cars == kOcAny ? any_races(car) : opponent_fits(car, mine));
         };
         std::vector<int> pool;
         for (int i = 0; i < int(cars_.size()); ++i)
             if (i != mine && in_class(i)) pool.push_back(i);
         if (pool.empty()) pool.push_back(mine);
-        std::mt19937 rng(u32(std::hash<std::string>{}(car_key(cars_[size_t(mine)]))));
+        std::mt19937 rng(u32(std::hash<std::string>{}(car_key(cars_[size_t(mine)]))) ^ mix_seed_);
         std::shuffle(pool.begin(), pool.end(), rng);
-        std::set<int> used;
-        for (int k = 0; k < OpponentGrid::kMaxCars; ++k)
-            if (in_class(grid_.car(k).car)) used.insert(grid_.car(k).car);
-        size_t next = 0;
+        const int repeats = (OpponentGrid::kMaxCars + int(pool.size()) - 1) / int(pool.size()); // (how often a car is there at most)
+        std::map<int, int> used;
+        std::array<bool, OpponentGrid::kMaxCars> stays{};
+        for (int k = 0; k < OpponentGrid::kMaxCars && !refill; ++k)
+            if (const int car = grid_.car(k).car; in_class(car) && used[car] < repeats) ++used[car], stays[size_t(k)] = true;
         for (int k = 0; k < OpponentGrid::kMaxCars; ++k) {
-            if (in_class(grid_.car(k).car)) continue;
-            int car = pool[next % pool.size()];
-            for (size_t tries = 0; tries < pool.size() && used.count(car); ++tries) car = pool[++next % pool.size()];
-            ++next;
-            used.insert(car);
+            if (stays[size_t(k)]) continue;
+            const int car = *std::min_element(pool.begin(), pool.end(), [&](int a, int b) { return used[a] < used[b]; }); // (the first of the least used)
+            ++used[car];
             grid_.set_car(k, car, k % grid_.paint_count(app, car));
         }
     }
@@ -2075,15 +2076,11 @@ private:
         }
         order_key_.clear();
     }
-    // The lineup as chosen, for Any again.
-    void keep_any_lineup() {
-        if (custom_.opponent_cars != kOcAny) return;
-        any_lineup_.emplace();
-        for (int k = 0; k < OpponentGrid::kMaxCars; ++k) (*any_lineup_)[size_t(k)] = {grid_.car(k).car, grid_.car(k).paint};
-    }
+    static u32 new_seed() { return u32(std::random_device{}()) % 1000000; }
 
     void open_mix(App& app) {
         mix_ = mix_start();
+        mix_.seed = new_seed(); // (another mix every time; the race's own stays unless Use these takes it)
         mix_tiles_.clear();
         // The mods, then the race, rally and road classes and the rest.
         static const char* const kGroups[][2] = {{"mod", "YOUR MODS"}, {"race", "RACE"}, {"rally", "RALLY"}, {"road", "ROAD"}, {"one-make", "ONE-MAKE"}, {"open", "OPEN"}};
@@ -2136,7 +2133,6 @@ private:
             picker_sound(app, "cancel");
             return;
         }
-        keep_any_lineup();
         custom_.mix = mix_;
         custom_.opponent_cars = kOcCustom;
         apply_opponent_cars(app, true);
@@ -2432,9 +2428,8 @@ private:
             }
             const int to = (custom_.opponent_cars + (h < 0 ? kOcCount - 1 : 1)) % kOcCount;
             if (cross && (custom_.opponent_cars == kOcCustom || to == kOcCustom)) return open_mix(app); // (its page: it is set there)
-            keep_any_lineup();
             custom_.opponent_cars = to;
-            if (to == kOcCustom) custom_.mix = mix_start();
+            if (to == kOcCustom) custom_.mix = mix_start(), custom_.mix.seed = new_seed();
             apply_opponent_cars(app, true);
             break;
         }
@@ -2615,7 +2610,7 @@ private:
     void apply_multiclass(App& app) {
         const std::vector<std::string> cls = chosen_classes();
         std::vector<std::vector<int>> pools;
-        std::mt19937 rng(u32(std::hash<std::string>{}(car_key(cars_[size_t(custom_.car)]) + "/mc")));
+        std::mt19937 rng(u32(std::hash<std::string>{}(car_key(cars_[size_t(custom_.car)]) + "/mc")) ^ mix_seed_);
         for (const std::string& c : cls) {
             pools.push_back(class_cars(c));
             if (pools.back().empty()) pools.back().push_back(custom_.car);
@@ -3142,6 +3137,7 @@ private:
                 page_ = Page::Events;
                 refresh_list(app, "");
                 picker_sound(app, "ok");
+                if (from_home_) app.pop(); // (as go_back: to the home menu, not to the old race list)
             });
             return;
         case ChItem::Start:
@@ -4191,7 +4187,7 @@ private:
             return dirt_course(custom_.course) ? "GT3 has no practice on dirt"
                                                : "{Cross}: practice and qualifying before the race. Courses with pits only";
         if (row.kind == CRow::Opponents)
-            return custom_.opponent_cars == kOcAny          ? "Opponents race the cars in the lineup"
+            return custom_.opponent_cars == kOcAny          ? std::string("Opponents race any cars, a new mix each time you choose it")
                    : custom_.opponent_cars == kOcClass      ? "Every opponent races a car of your car's class" + class_note()
                    : custom_.opponent_cars == kOcTheme      ? "Every opponent races a car of your car's theme" + class_note()
                    : custom_.opponent_cars == kOcClassTheme ? "Every opponent races a car of your car's class and theme" + class_note()
@@ -5962,7 +5958,7 @@ private:
     static constexpr const char* kOpponentCarKeys[] = {"any", "class", "theme", "class_theme", "model", "custom"};
     static constexpr const char* kOpponentCarNames[] = {"Any", "Same class", "Same theme", "Class & theme", "Same model", "Custom"};
     // The lineup as chosen before Opponents vehicle last left Any (back as it was when it returns to Any).
-    std::optional<std::array<std::pair<int, int>, OpponentGrid::kMaxCars>> any_lineup_;
+    u32 mix_seed_ = 0; // the mix of the opponents' cars (apply_opponent_cars)
     bool has_custom_ = false; // (a disc without the arcade's races has none)
     CustomRace custom_;
     std::vector<int> script_plan_; // (tests: GT3R_QUICKRACE plan=)

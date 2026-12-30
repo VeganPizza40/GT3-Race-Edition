@@ -343,9 +343,6 @@ struct DrawItem {
     // Sky domes and backdrops: drawn first, without depth writes, culling or
     // fog, so everything else covers them.
     bool background = false;
-    // > 0: meshes whose bounding sphere's radius is less than this share of its distance are not drawn (0.0015: some four
-    // pixels across a 1440-line picture). A course's scenery drawn far ahead, thousands of small meshes.
-    float min_size = 0;
     float draw_distance = -1; // per-item override of DrawOptions::draw_distance (< 0 = use the option)
     // < 1: the whole item is drawn translucent (alpha-blended after the opaque
     // pass, depth writes kept), e.g. an online race's ghosted remote car.

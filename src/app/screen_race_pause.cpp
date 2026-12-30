@@ -14,6 +14,8 @@ constexpr float kMoreLeft = 100, kMoreTop = 110, kMoreStep = 16;
 std::vector<std::string> RaceScreen::pause_items() const {
     if (day_ && !replaying_) return day_items(); // (Race Edition: Track Day)
     const char* exit = from_menu_ ? "Exit to menu" : "Exit to selection";
+    // Race Edition: a championship round's replay leaves to the series, its next round once this one is raced.
+    if (replaying_ && championship() && sport_pause()) exit = result_latch_.has() && !launch_.request.champ_last ? "Exit to next round" : "Exit to championship";
     // A Replay Theater replay only plays: no saving (it is a saved file already), no driving,
     // and its exit goes back to the theater.
     if (replaying_) {
@@ -22,7 +24,11 @@ std::vector<std::string> RaceScreen::pause_items() const {
         if (ss_offered_ && photo_allowed()) v.push_back(ss_item());
         if (sport_pause()) v.insert(v.begin() + 2, "Replay options"); // (Gran Turismo 3: Sport: one list, GT3's window's too)
         if (theater_) v.push_back("Exit to theater");
-        else v.insert(v.end(), {"Save replay", "Stop replay (drive)", exit});
+        else {
+            v.push_back("Save replay");
+            if (!sport_pause()) v.push_back("Stop replay (drive)");
+            v.push_back(exit);
+        }
         return v;
     }
     // Online the race goes on behind the menu: nothing that restarts, replays or leaves the
@@ -222,7 +228,7 @@ void RaceScreen::pause_more_choose(App& app) {
         controls_.config().automatic = !controls_.config().automatic;
     } else if (it == "Stop replay (drive)") {
         stop_playback();
-    } else if (it == "Exit to selection" || it == "Exit to menu" || it == "Exit to theater" ||
+    } else if (it == "Exit to selection" || it == "Exit to menu" || it == "Exit to theater" || it == "Exit to next round" || it == "Exit to championship" ||
                it == "Retire (back to lobby)") {
         leave(app);
     }

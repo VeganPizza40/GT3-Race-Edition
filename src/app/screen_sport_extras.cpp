@@ -169,7 +169,7 @@ private:
     enum Hit { kTab = 1, kGroupPrev, kGroupNext, kRow, kRace, kTrial };
     struct Entry {
         PickerCar car;
-        std::string name, maker, class_id, theme_id, suffix; // suffix: "GT4", "mod", "" the disc's
+        std::string name, maker, class_id, theme_id, pack, suffix; // suffix: "GT4", "mod", "" the disc's
         u16 year = 0, power = 0;
         s16 ballast = 0;
         u16 power_pm = 1000;
@@ -211,7 +211,7 @@ private:
             const data::CarDatabase::Summary sm = db_.summarize(c);
             e.year = sm.year, e.power = sm.power_ps;
             if (const game::CarClassEntry* k = classes.car(c.label))
-                e.class_id = k->class_id, e.theme_id = k->theme_id, e.ballast = k->ballast_kg, e.power_pm = k->power_pm;
+                e.class_id = k->class_id, e.theme_id = k->theme_id, e.pack = k->pack, e.ballast = k->ballast_kg, e.power_pm = k->power_pm;
             cars_.push_back(std::move(e));
         }
         std::sort(cars_.begin(), cars_.end(), [](const Entry& a, const Entry& b) {
@@ -233,13 +233,17 @@ private:
             if (!g.cars.empty()) groups_.push_back(std::move(g));
         };
         const game::RaceClasses& rc = game::race_classes();
+        if (s_tab == kMakers || s_tab == kClassTab || s_tab == kThemeTab) // (each mod's cars: a group of its own)
+            for (const game::RaceClass& k : rc.classes())
+                if (k.group == "mod") put(k.name, [&](const Entry& e) { return e.pack == k.id; });
         if (s_tab == kMakers) {
             std::vector<std::string> names;
             for (const Entry& e : cars_)
-                if (std::find(names.begin(), names.end(), e.maker) == names.end()) names.push_back(e.maker);
-            for (const std::string& n : names) put(n.empty() ? "Other cars" : n, [&](const Entry& e) { return e.maker == n; });
+                if (e.pack.empty() && std::find(names.begin(), names.end(), e.maker) == names.end()) names.push_back(e.maker);
+            for (const std::string& n : names) put(n.empty() ? "Other cars" : n, [&](const Entry& e) { return e.pack.empty() && e.maker == n; });
         } else if (s_tab == kClassTab) {
-            for (const game::RaceClass& k : rc.classes()) put(k.name, [&](const Entry& e) { return e.class_id == k.id; });
+            for (const game::RaceClass& k : rc.classes())
+                if (k.group != "mod") put(k.name, [&](const Entry& e) { return e.class_id == k.id; });
         } else if (s_tab == kThemeTab) { // (a race car's theme is its series: listed with the classes)
             for (const game::RaceTheme& t : rc.themes()) put(t.name, [&](const Entry& e) { return e.theme_id == t.id; });
         }

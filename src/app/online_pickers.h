@@ -233,6 +233,7 @@ private:
     enum Hit { kTile, kTab, kFilter, kStrip, kStripArrow, kPaint, kGroupsButton, kFooter };
     enum Footer { kChoose, kBack, kToggleFilter, kSwitchView, kGroups, kSwitchViewBack };
     void build_groups(App& app);
+    void build_mod_groups(const std::function<bool(size_t)>& listed);
     // Rebuilds the groups (view or filter changed) and finds the focused car again.
     void regroup(App& app);
     void enter_group(int g, int pos);

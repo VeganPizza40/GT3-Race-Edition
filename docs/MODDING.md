@@ -478,8 +478,8 @@ tag = GT4                      ; optional: the car lists show "<name> (GT4)" (de
 year = 2026
 price = 57490                  ; credits
 category = production          ; production | concept | race | rally
-class = road_s                 ; optional: its race class and theme in Race Edition (their ids: src/game/race_classes.ini);
-theme = jdm_sports             ;   without them, found from its category, the series in its name (GT3, LMP, JGTC, BTCC, NASCAR, IMSA GTO...), donor and power to weight. class = none: in no class
+class = road_s                 ; optional, road cars: its road class and theme in Race Edition (their ids: src/game/race_classes.ini);
+theme = jdm_sports             ;   without them, found from its donor and power to weight. class = none: in no road class. Every car is in its mod's own class too
 donor = legacy_gtb_96          ; required: a car on the disc (gt3tool car <iso> <label>)
 model = sb0074                 ; optional: another body shell; default = the donor's (also when it is not on the disc and the car has its own [model])
 fit_body = yes                 ; stretch the borrowed shell to the dimensions below
@@ -599,7 +599,7 @@ Where the car is sold:
 ```ini
 [maker]
 name = TESLA                   ; matches the cars' [car] maker
-region = us                    ; jp, us, gr, fr, it, uk, bel or aus
+region = us                    ; jp, us, gr, fr, it, uk, bel or aus (or GT4 Revisited's country = US)
 description = ...              ; the region page's scrolling text
 icon = images/tesla_icon.png             ; 51x27 strip button
 background = images/tesla_background.png ; 640x448 backdrop

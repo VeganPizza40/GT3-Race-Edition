@@ -45,6 +45,7 @@
 #include "base/edition.h"
 #include "game/course_groups.h"
 #include "game/quick_championship.h"
+#include "game/opponent_mix.h"
 #include "game/race_classes.h"
 #include "race/tire_strategy.h"
 #include "app/app.h"
@@ -142,7 +143,9 @@ struct Script {
     int paint = -1, mt = -1, level = -1, laps = -1, place = -1, catchup = -1, order = -1, wear = -1, ctire = -1, wmode = -1, qualify = -1;
     int players = -1, split = -1, paint2 = -1, mt2 = -1; // (Race Edition: split screen: players=1/2, split=0 side by side / 1 top and bottom, car2=)
     std::string car2;
-    int ocars = -1; // (ours) Opponents vehicle: 0 any, 1 same class, 2 same model
+    int ocars = -1; // (ours) Opponents vehicle: 0 any, 1 same class, 2 same theme, 3 both, 4 same model, 5 custom
+    std::string ogroups; // (Race Edition: Custom's groups' keys joined by '+'; mixeven=1: shared evenly)
+    int mix_even = -1;
     int naming = 0; // (tests) open the name box; 2 on the game's keys
     std::string classes;
     std::string champ; // (Race Edition: a championship by name or section; with start, its next round)
@@ -206,6 +209,8 @@ Script read_script(const char* text = nullptr) {
         else if (k == "order") s.order = std::atoi(v.c_str());
         else if (k == "ocars") s.ocars = std::atoi(v.c_str());
         else if (k == "classes") s.classes = v; // (Race Edition: multiclass, the other groups' keys joined by '+' (themes: theme:<id>); "off")
+        else if (k == "ogroups") s.ogroups = v;
+        else if (k == "mixeven") s.mix_even = std::atoi(v.c_str());
         else if (k == "race") s.race = v;
         else if (k == "champ") s.champ = v;
         else if (k == "save") s.save = v;
@@ -275,7 +280,7 @@ public:
                     end_naming(app, r == TextKeyboard::Result::Done);
             return;
         }
-        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes ||
+        if (page_ == Page::Events || page_ == Page::Setup || page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Mix ||
             page_ == Page::Weekend || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial || page_ == Page::TrackDay || page_ == Page::Drivers)
             pointer_actions(app);
         if (naming_) return;
@@ -284,6 +289,7 @@ public:
         else if (page_ == Page::Custom) update_custom(app);
         else if (page_ == Page::Tires) update_tires(app);
         else if (page_ == Page::Classes) update_classes(app);
+        else if (page_ == Page::Mix) update_mix(app);
         else if (page_ == Page::Weekend) update_weekend(app);
         else if (page_ == Page::Champ) update_champ(app);
         else if (page_ == Page::ChampRound) update_champ_round(app);
@@ -303,7 +309,7 @@ public:
     // The custom race fills the window in the home menu's look (its design space); the other pages keep the 640 x 360 one.
     // The pages in Gran Turismo 3: Sport's look (drawn in the window's own units).
     bool sport_page() const {
-        return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend || page_ == Page::Cars ||
+        return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Mix || page_ == Page::Weekend || page_ == Page::Cars ||
                page_ == Page::Courses || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial || page_ == Page::TrackDay || page_ == Page::Drivers;
     }
     bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_; }
@@ -365,6 +371,7 @@ public:
         if (page_ == Page::Custom) render_custom(app, ui);
         else if (page_ == Page::Tires) render_tires(app, ui);
         else if (page_ == Page::Classes) render_classes(app, ui);
+        else if (page_ == Page::Mix) render_mix(app, ui);
         else if (page_ == Page::Weekend) render_weekend(app, ui);
         else if (page_ == Page::Champ) render_champ(app, ui);
         else if (page_ == Page::ChampRound) render_champ_round(app, ui);
@@ -377,9 +384,19 @@ public:
     }
 
 private:
-    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Weekend, Champ, ChampRound, TimeTrial, TrackDay, Drivers };
+    enum class Page { Events, Setup, Cars, Courses, Custom, Tires, Classes, Mix, Weekend, Champ, ChampRound, TimeTrial, TrackDay, Drivers };
     int tires_sel_ = 0; // the Tyres page's row
     int classes_sel_ = 0; // the Classes page's row (Race Edition)
+    // The Choose opponents page (Race Edition): its tiles, what is ticked (used with Use these), its cursor.
+    struct MixTile {
+        std::string key, title, section;
+        int tone = 0, cars = 0;
+        int row = 0, col = 0;
+        float y = 0; // in the list (design units)
+    };
+    std::vector<MixTile> mix_tiles_;
+    int mix_sel_ = 0; // a tile, then the panel's: kMixShare ...
+    float mix_scroll_ = 0, mix_wheel_ = 0;
     int weekend_sel_ = 0; // the Weekend page's row (Race Edition)
     enum class Row { Car, Colour, Gearbox, Level, Course, Start };
 
@@ -407,6 +424,7 @@ private:
             else if (a.kind == K::Hover || a.kind == K::Click) pointer_at(app, a);
             else if (page_ == Page::Events) scroll_list(a);
             else if (page_ == Page::Custom) scroll_grid(a);
+            else if (page_ == Page::Mix) scroll_mix(app, a);
             else if (page_ == Page::Champ) scroll_standings(a);
             if (page_ != page || naming_) return; // (the rest was for a page no longer on screen)
         }
@@ -426,7 +444,7 @@ private:
             return;
         }
         int& sel = page_ == Page::Events ? row_ : page_ == Page::Setup ? setup_sel_ : page_ == Page::Tires ? tires_sel_
-                 : page_ == Page::Classes ? classes_sel_ : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
+                 : page_ == Page::Classes ? classes_sel_ : page_ == Page::Mix ? mix_sel_ : page_ == Page::Weekend ? weekend_sel_ : page_ == Page::Champ ? champ_sel_
                  : page_ == Page::ChampRound ? champ_round_sel_ : page_ == Page::TimeTrial ? (tt_list_ ? tt_rep_sel_ : tt_sel_)
                  : page_ == Page::TrackDay ? day_sel_ : custom_sel_;
         const int row = h->arg, id = h->id;
@@ -448,6 +466,7 @@ private:
         else if (page_ == Page::Setup) setup_action(app, setup_rows()[size_t(row)], h, cross);
         else if (page_ == Page::Tires) tires_action(app, row, h, cross);
         else if (page_ == Page::Classes) classes_action(app, row, h, cross);
+        else if (page_ == Page::Mix) mix_action(app, row, h, cross);
         else if (page_ == Page::Weekend) weekend_action(app, row, h, cross);
         else if (page_ == Page::Champ) champ_action(app, row, h, cross);
         else if (page_ == Page::ChampRound) champ_round_action(app, row, h, cross);
@@ -487,7 +506,7 @@ private:
             return;
         }
         if (page_ == Page::Drivers) app.input().set_seats(std::nullopt);
-        if (page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Weekend || page_ == Page::Drivers) {
+        if (page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Mix || page_ == Page::Weekend || page_ == Page::Drivers) {
             page_ = Page::Custom;
             cur_sel_ = -1; // (the cursor lands on the race's row, not from the page's)
         } else if (page_ == Page::Custom && champ_edit_) { // (the series' settings: back to its page)
@@ -1361,9 +1380,36 @@ private:
         custom_.manual2 = cfg.get(section, "gearbox2").value_or("at") == "mt";
         for (int p = 0; p < 2; ++p)
             custom_.aids[size_t(p)] = std::clamp(std::atoi(cfg.get(section, "aids" + std::to_string(p + 1)).value_or("-1").c_str()), -1, 2);
+        for (const std::string_view g : split(cfg.get(section, "opponent_groups").value_or(""), '|'))
+            if (!trim(g).empty()) custom_.mix.groups.emplace_back(trim(g));
+        custom_.mix.even = cfg.get(section, "opponent_share").value_or("cars") == "even";
+        custom_.mix.seed = u32(std::max(0, std::atoi(cfg.get(section, "opponent_mix").value_or("0").c_str())));
         any_lineup_.reset();
         grid_.set_players(custom_.players);
         grid_.read(cfg, section);
+        settle_dropped_groups();
+    }
+
+    // A race saved when mod cars had classes in common (GT3, NASCAR ...): the mod its cars are from in such a class's place.
+    void settle_dropped_groups() {
+        std::vector<std::string> mods;
+        auto add = [&](const game::CarClassEntry* e) {
+            if (e && !e->pack.empty() && std::find(mods.begin(), mods.end(), e->pack) == mods.end()) mods.push_back(e->pack);
+        };
+        add(race_entry(custom_.car));
+        for (int k = 0; k < OpponentGrid::kMaxCars; ++k) add(race_entry(grid_.car(k).car));
+        for (const bool themes : {false, true}) {
+            std::array<std::string, 4>& at = themes ? custom_.theme_slots : custom_.class_slots;
+            for (std::string& g : at) {
+                if (!game::is_dropped_group(g)) continue;
+                g.clear();
+                for (const std::string& m : mods)
+                    if (const std::string key = (themes ? std::string(game::kThemeKey) : "") + m; std::find(at.begin(), at.end(), key) == at.end()) {
+                        g = key;
+                        break;
+                    }
+            }
+        }
     }
 
     // Whether the race read last names a car or a course that is not there now (a GT4 disc or a mod taken away).
@@ -1413,6 +1459,11 @@ private:
         cfg.set(section, "controlled_tires", custom_.controlled_tires ? "on" : "off");
         cfg.set(section, "wear_rate", kWearModeKeys[custom_.wear_mode]);
         cfg.set(section, "opponent_cars", kOpponentCarKeys[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)]);
+        std::string groups;
+        for (const std::string& g : custom_.mix.groups) groups += (groups.empty() ? "" : "|") + g;
+        cfg.set(section, "opponent_groups", groups);
+        cfg.set(section, "opponent_share", custom_.mix.even ? "even" : "cars");
+        cfg.set(section, "opponent_mix", std::to_string(custom_.mix.seed));
         cfg.set(section, "bop", custom_.bop ? "on" : "off");
         cfg.set(section, "multiclass", custom_.multiclass ? "on" : "off");
         cfg.set(section, "practice_minutes", std::to_string(custom_.practice_minutes));
@@ -1452,7 +1503,7 @@ private:
         grid_.set_limit(course_grid_limit(app, custom_.course));
         grid_.set_player(custom_.car, custom_.paint);
         if (first) custom_.opponent_cars = kOcClass, apply_opponent_cars(app);
-        else if (custom_.opponent_cars != 0 && !custom_.multiclass && origin_missing()) apply_opponent_cars(app); // (those standing in keep to it)
+        else if (custom_.opponent_cars != 0 && !custom_.multiclass && origin_missing()) apply_opponent_cars(app, true); // (those standing in keep to it)
         if (custom_.players == 2) second_defaults(app);
         keep_missing();
     }
@@ -1888,7 +1939,7 @@ private:
     // Opponents vehicle's rule (class, theme or both) for car `c` against the player's car `mine`.
     bool opponent_fits(int c, int mine) {
         const int oc = custom_.opponent_cars;
-        if (oc == kOcAny) return true;
+        if (oc == kOcAny || oc == kOcCustom) return true; // (Custom: the lineup is its mix, and what the player swaps in it)
         if (oc == kOcModel) return c == mine;
         const game::CarClassEntry* a = race_entry(c);
         const game::CarClassEntry* b = race_entry(mine);
@@ -1916,9 +1967,14 @@ private:
     // Opponents vehicle: Any, the lineup as chosen (as it was before another choice); Same class, every opponent on a car of
     // the player's car's class (one already of it kept, the others on the class's other cars in turn, in an order of the
     // player's car); Same model, every opponent on the player's car, each in another colour where it has them.
-    void apply_opponent_cars(App& app) {
+    // `refill`: Custom's lineup is drawn again (else it stays, with the cars swapped in it).
+    void apply_opponent_cars(App& app, bool refill = false) {
         if (multiclass_on()) {
             apply_multiclass(app);
+            return;
+        }
+        if (custom_.opponent_cars == kOcCustom) {
+            if (refill) apply_mix(app);
             return;
         }
         if (custom_.opponent_cars == 0) {
@@ -1958,6 +2014,367 @@ private:
             used.insert(car);
             grid_.set_car(k, car, k % grid_.paint_count(app, car));
         }
+    }
+
+    // --- the Choose opponents page (Race Edition, Opponents' cars: Custom) ------------------------------------------------
+    // The race classes and the mods as tick boxes: the lineup is filled from those ticked (game/opponent_mix.h). What is
+    // ticked is the race's with Use these; Back leaves the race as it was.
+
+    using Mix = game::OpponentMix;
+    Mix mix_;                                 // the page's
+    std::vector<std::pair<std::string, int>> mix_shares_; // its groups' names and places
+    std::string mix_first_;                   // its first cars' names
+    static constexpr int kMixShare = 0, kMixShuffle = 1, kMixUse = 2, kMixPanel = 3; // after the tiles
+
+    // A group's cars on the list (no garage or arcade cars), the player's car among them.
+    std::vector<int> mix_cars(const std::string& key) const {
+        std::vector<int> out;
+        for (int i = 0; i < int(cars_.size()); ++i) {
+            const PickerCar& c = cars_[size_t(i)];
+            if (c.garage >= 0 || !c.arcade.empty()) continue;
+            if (const game::CarClassEntry* e = race_entry(i); e && game::in_group(*e, key)) out.push_back(i);
+        }
+        return out;
+    }
+    // Its groups with cars now.
+    std::vector<std::string> mix_groups(const Mix& m) const {
+        std::vector<std::string> out;
+        for (const std::string& g : m.groups)
+            if (!mix_cars(g).empty() && std::find(out.begin(), out.end(), g) == out.end()) out.push_back(g);
+        return out;
+    }
+    std::string mix_names(const Mix& m) const {
+        std::string s;
+        const std::vector<std::string> groups = mix_groups(m);
+        for (size_t k = 0; k < groups.size() && k < 3; ++k) s += (k ? ", " : "") + short_class_name(groups[k]);
+        if (groups.size() > 3) s += " and " + std::to_string(groups.size() - 3) + " more";
+        return s.empty() ? "none" : s;
+    }
+    // The ticks to start with: the race's, else the player's car's class.
+    Mix mix_start() const {
+        Mix m = custom_.mix;
+        if (mix_groups(m).empty())
+            if (const game::CarClassEntry* e = race_entry(custom_.car)) m.groups.push_back(e->class_id);
+        return m;
+    }
+    std::vector<game::MixedCar> mix_lineup(const Mix& m) const {
+        std::vector<std::vector<int>> pools;
+        for (const std::string& g : mix_groups(m)) {
+            pools.push_back(mix_cars(g));
+            if (pools.back().size() > 1) std::erase(pools.back(), custom_.car); // (the player's own only when there is no other)
+        }
+        return game::mix_opponents(pools, grid_.shown(), OpponentGrid::kMaxCars, m.even, m.seed);
+    }
+    // The race's lineup from its groups (none of them there: the lineup as it is).
+    void apply_mix(App& app) {
+        const std::vector<game::MixedCar> cars = mix_lineup(custom_.mix);
+        std::map<int, int> used;
+        for (size_t k = 0; k < cars.size(); ++k) {
+            const int car = cars[k].car, n = std::max(1, grid_.paint_count(app, car));
+            grid_.set_car(int(k), car, int((k + size_t(used[car]++)) % size_t(n)));
+        }
+        order_key_.clear();
+    }
+    // The lineup as chosen, for Any again.
+    void keep_any_lineup() {
+        if (custom_.opponent_cars != kOcAny) return;
+        any_lineup_.emplace();
+        for (int k = 0; k < OpponentGrid::kMaxCars; ++k) (*any_lineup_)[size_t(k)] = {grid_.car(k).car, grid_.car(k).paint};
+    }
+
+    void open_mix(App& app) {
+        mix_ = mix_start();
+        mix_tiles_.clear();
+        // The mods, then the race, rally and road classes and the rest.
+        static const char* const kGroups[][2] = {{"mod", "YOUR MODS"}, {"race", "RACE"}, {"rally", "RALLY"}, {"road", "ROAD"}, {"one-make", "ONE-MAKE"}, {"open", "OPEN"}};
+        static const int kTone[] = {5, 1, 2, 0, 3, 4};
+        for (size_t s = 0; s < std::size(kGroups); ++s) {
+            const size_t first = mix_tiles_.size();
+            for (const game::RaceClass& c : game::race_classes().classes())
+                if (c.group == kGroups[s][0])
+                    if (const int n = int(mix_cars(c.id).size())) mix_tiles_.push_back({c.id, short_class_name(c.id), kGroups[s][1], kTone[s], n});
+            if (s == 0)
+                std::stable_sort(mix_tiles_.begin() + ptrdiff_t(first), mix_tiles_.end(), [](const MixTile& a, const MixTile& b) {
+                    return a.cars != b.cars ? a.cars > b.cars : a.title < b.title; // (as the car page lists them)
+                });
+        }
+        int row = 0, col = 0;
+        float y = 0;
+        for (size_t i = 0; i < mix_tiles_.size(); ++i) {
+            MixTile& t = mix_tiles_[i];
+            if (i == 0 || t.section != mix_tiles_[i - 1].section) {
+                if (col) ++row, col = 0, y += kMixH + kMixGap;
+                y += (i ? 10.0f : 0.0f) + kMixHead;
+            }
+            t.row = row, t.col = col, t.y = y;
+            if (++col == kMixCols) ++row, col = 0, y += kMixH + kMixGap;
+        }
+        mix_sel_ = 0, mix_scroll_ = 0;
+        for (size_t i = mix_tiles_.size(); i-- > 0;)
+            if (mix_ticked(mix_tiles_[i].key)) mix_sel_ = int(i);
+        settle_mix();
+        page_ = Page::Mix;
+        picker_sound(app, "ok");
+    }
+    bool mix_ticked(const std::string& key) const { return std::find(mix_.groups.begin(), mix_.groups.end(), key) != mix_.groups.end(); }
+    // The panel's figures after a change.
+    void settle_mix() {
+        const std::vector<std::string> groups = mix_groups(mix_);
+        mix_shares_.clear();
+        for (const std::string& g : groups) mix_shares_.emplace_back(short_class_name(g), 0);
+        const std::vector<game::MixedCar> cars = mix_lineup(mix_);
+        mix_first_.clear();
+        for (int k = 0; k < grid_.shown() && size_t(k) < cars.size(); ++k) {
+            ++mix_shares_[size_t(cars[size_t(k)].group)].second;
+            std::string name = cars_[size_t(cars[size_t(k)].car)].name;
+            if (name.ends_with(" (mod)")) name.resize(name.size() - 6);
+            if (k < 4) mix_first_ += (k ? ", " : "") + name;
+        }
+    }
+    void use_mix(App& app) {
+        if (mix_shares_.empty()) {
+            picker_sound(app, "cancel");
+            return;
+        }
+        keep_any_lineup();
+        custom_.mix = mix_;
+        custom_.opponent_cars = kOcCustom;
+        apply_opponent_cars(app, true);
+        page_ = Page::Custom;
+        cur_sel_ = -1;
+        picker_sound(app, "ok");
+        remember(app);
+    }
+    void mix_action(App& app, int i, int h, bool cross) {
+        const int n = int(mix_tiles_.size());
+        if (i < n) {
+            if (!cross) return;
+            const std::string& key = mix_tiles_[size_t(i)].key;
+            if (mix_ticked(key)) std::erase(mix_.groups, key);
+            else mix_.groups.push_back(key);
+        } else if (i == n + kMixShare) {
+            mix_.even = h ? h > 0 : !mix_.even;
+        } else if (i == n + kMixShuffle) {
+            mix_.seed = (mix_.seed + 1) % 1000000;
+        } else {
+            return use_mix(app);
+        }
+        settle_mix();
+        picker_sound(app, "cursor");
+    }
+    // The tile `v` rows below (above) `from`, the nearest in its column.
+    int mix_vertical(int from, int v) const {
+        const int row = mix_tiles_[size_t(from)].row + v, col = mix_tiles_[size_t(from)].col;
+        int best = from, off = 99;
+        for (int i = 0; i < int(mix_tiles_.size()); ++i)
+            if (const MixTile& t = mix_tiles_[size_t(i)]; t.row == row && std::abs(t.col - col) < off) best = i, off = std::abs(t.col - col);
+        return best;
+    }
+    void scroll_mix(App& app, const PointerInput::Action& a) {
+        if (a.kind != PointerInput::Action::Kind::Wheel || mix_tiles_.empty()) return;
+        mix_wheel_ += a.wheel;
+        const int steps = int(mix_wheel_);
+        mix_wheel_ -= float(steps);
+        int to = std::min(mix_sel_, int(mix_tiles_.size()) - 1);
+        for (int k = 0; k < std::abs(steps); ++k) to = mix_vertical(to, steps > 0 ? -1 : 1);
+        if (steps && to != mix_sel_) mix_sel_ = to, picker_sound(app, "cursor");
+    }
+    void update_mix(App& app) {
+        const MenuInput& m = app.menu();
+        if (m.pressed(PadButton::Triangle)) return go_back(app);
+        if (m.pressed(PadButton::Start)) return use_mix(app);
+        const int n = int(mix_tiles_.size());
+        if (m.pressed(PadButton::Circle)) return mix_action(app, n + kMixShuffle, 0, true);
+        const int h = m.horizontal(), v = m.vertical();
+        int to = mix_sel_;
+        if (mix_sel_ < n) {
+            const MixTile& t = mix_tiles_[size_t(mix_sel_)];
+            if (v) to = mix_vertical(mix_sel_, v);
+            else if (h > 0) to = mix_sel_ + 1 < n && mix_tiles_[size_t(mix_sel_ + 1)].row == t.row ? mix_sel_ + 1 : n + kMixShare;
+            else if (h < 0 && t.col > 0) to = mix_sel_ - 1;
+        } else if (v) {
+            to = std::clamp(mix_sel_ + v, n, n + kMixPanel - 1);
+        } else if (h && mix_sel_ == n + kMixShare && (h > 0) != mix_.even) {
+            return mix_action(app, mix_sel_, h, false);
+        } else if (h < 0 && n) { // (back to the tiles: the last one on screen's row, at the right)
+            to = 0;
+            for (int i = 0; i < n; ++i)
+                if (mix_tiles_[size_t(i)].y + kMixH - mix_scroll_ <= kMixBottom + sy_ - kMixTop && mix_tiles_[size_t(i)].y >= mix_scroll_) {
+                    to = i;
+                    if (i + 1 == n || mix_tiles_[size_t(i + 1)].row != mix_tiles_[size_t(i)].row) break;
+                }
+        }
+        if (h || v) picker_sound(app, to != mix_sel_ ? "cursor" : "disable"), mix_sel_ = to;
+        if (m.pressed(PadButton::Cross)) mix_action(app, mix_sel_, 0, true);
+    }
+
+    static constexpr int kMixCols = 4;
+    static constexpr float kMixH = 88, kMixGap = 10, kMixHead = 32, kMixTop = 226, kMixBottom = 996;
+    // The torn red bar under what the cursor is on.
+    static void mix_bar(SDL_Renderer* r, const sport::View& v, float X, float Y, float W, float H) {
+        using namespace sport;
+        const SDL_FPoint p[6] = {{X, Y + H * 0.08f}, {X + W * 0.58f, Y}, {X + W, Y + H * 0.06f}, {X + W * 0.98f, Y + H}, {X + W * 0.36f, Y + H * 0.94f}, {X + W * 0.01f, Y + H}};
+        const Color c[6] = {kRedHi, kRed, kRed, kRedDeep, kRed, kRed};
+        fan(r, p, 6, c);
+        poly(r, {{X + W * 0.03f, Y + v.s(3)}, {X + W * 1.01f, Y - v.s(6)}, {X + W, Y - v.s(2)}, {X + W * 0.05f, Y + v.s(4)}}, Color{255, 255, 255});
+    }
+    static std::string fit_label(const sport::Style& st, std::string s, float w) {
+        if (sport::text_w(st, s) <= w) return s;
+        while (!s.empty() && sport::text_w(st, s + "...") > w) s.pop_back();
+        while (!s.empty() && s.back() == ' ') s.pop_back();
+        return s + "...";
+    }
+
+    void render_mix(App& app, Ui& ui) {
+        using namespace sport;
+        const View& v = sv_;
+        SDL_Renderer* r = ui.renderer();
+        if (!draw_backdrop(app, ui, frame_dt_, sport::g_tab))
+            quad(r, 0, 0, ui.width(), ui.height(), Color{34, 22, 20}, Color{22, 18, 20}, Color{10, 8, 9}, Color{16, 10, 9});
+        ui.fill(0, v.y(100), ui.width(), ui.height() - v.y(100), Color{0, 0, 0, 90});
+        const std::string race = champ_edit_ && champ_at_ >= 0 ? champ().name : saved_name_.empty() ? "Custom race" : saved_name_;
+        heading(ui, v, "CHOOSE OPPONENTS", race + " \xe2\x80\xba Opponents\xe2\x80\x99 cars \xe2\x80\xba Custom", 1);
+        const Color white{255, 255, 255}, glass{18, 14, 15, 196};
+        static constexpr Color kTones[] = {{86, 156, 232}, {226, 74, 64}, {236, 150, 48}, {96, 190, 110}, {170, 120, 220}, {176, 110, 235}};
+        const int n = int(mix_tiles_.size());
+
+        // The tiles.
+        const float X0 = 44, X1 = 1386 + sx_, top = kMixTop, bottom = kMixBottom + sy_, view_h = bottom - top;
+        const float tw = (X1 - X0 - kMixGap * float(kMixCols - 1)) / float(kMixCols);
+        const float content = n ? mix_tiles_.back().y + kMixH : 0;
+        if (mix_sel_ < n) {
+            const float fy = mix_tiles_[size_t(mix_sel_)].y;
+            float target = std::clamp(mix_scroll_, fy + kMixH - view_h, std::max(fy + kMixH - view_h, fy - kMixHead));
+            target = std::clamp(target, 0.0f, std::max(0.0f, content - view_h));
+            mix_scroll_ += (target - mix_scroll_) * 0.3f;
+            if (std::abs(target - mix_scroll_) < 0.5f) mix_scroll_ = target;
+        }
+        const SDL_Rect clip{int(v.x(X0 - 20)), int(v.y(top - 4)), int(std::ceil(v.s(X1 - X0 + 30))), int(std::ceil(v.s(view_h + 4)))};
+        SDL_SetRenderClipRect(r, &clip);
+        for (int i = 0; i < n; ++i) {
+            const MixTile& t = mix_tiles_[size_t(i)];
+            const float yy = top + t.y - mix_scroll_;
+            if (i == 0 || t.section != mix_tiles_[size_t(i - 1)].section) {
+                const float hy = yy - kMixHead, hx = v.x(X0 + 4);
+                ui.text_face(FontFace::Wide, v.s(11), hx, v.y(hy + 20), t.section, kDim);
+                const float lx = hx + ui_font::width(FontFace::Wide, v.s(11), t.section) + v.s(14);
+                ui.fill(lx, v.y(hy + 15), v.x(X1) - lx, std::max(1.0f, v.s(1)), kLine);
+            }
+            if (yy + kMixH < top || yy > bottom) continue;
+            const float X = v.x(X0 + float(t.col) * (tw + kMixGap)), Y = v.y(yy), W = v.s(tw), H = v.s(kMixH);
+            const bool foc = i == mix_sel_, on = mix_ticked(t.key);
+            ui.fill(X, Y, W, H, glass);
+            if (foc) mix_bar(r, v, X, Y, W, H);
+            else if (on) {
+                ui.fill(X, Y, W, H, with_alpha(kRed, 0.16f));
+                const Color edge = with_alpha(kRed, 0.7f);
+                const float e = v.s(2);
+                ui.fill(X, Y, W, e, edge), ui.fill(X, Y + H - e, W, e, edge), ui.fill(X, Y + e, e, H - 2 * e, edge), ui.fill(X + W - e, Y + e, e, H - 2 * e, edge);
+            }
+            poly(r, {{X + v.s(18), Y + v.s(16)}, {X + v.s(23), Y + v.s(16)}, {X + v.s(19), Y + H - v.s(16)}, {X + v.s(14), Y + H - v.s(16)}}, foc ? white : kTones[t.tone]);
+            Style ns;
+            ns.em = v.s(27), ns.color = foc ? white : kCream;
+            if (const float room = W - v.s(94), w = text_w(ns, t.title); w > room) ns.em *= std::max(0.8f, room / w); // (a long title)
+            label(ui, X + v.s(36), Y + v.s(40), fit_label(ns, t.title, W - v.s(94)), ns);
+            ui.text_face(FontFace::Wide, v.s(11), X + v.s(36), Y + v.s(66), std::to_string(t.cars) + (t.cars == 1 ? " CAR" : " CARS"), foc ? white : kDim);
+            // Its tick box.
+            const float bx = X + W - v.s(46), by = Y + v.s(29), b = v.s(30);
+            if (on) {
+                ui.fill_round(bx, by, b, b, v.s(4), foc ? white : kRed);
+                const Color c = foc ? kRed : white;
+                const float s = b / 30;
+                poly(r, {{bx + 5 * s, by + 15 * s}, {bx + 8.5f * s, by + 11.5f * s}, {bx + 15 * s, by + 18 * s}, {bx + 12.8f * s, by + 23.5f * s}}, c);
+                poly(r, {{bx + 10.8f * s, by + 21.5f * s}, {bx + 22 * s, by + 6.5f * s}, {bx + 25.8f * s, by + 9.4f * s}, {bx + 12.8f * s, by + 23.5f * s}}, c);
+            } else {
+                const Color c = foc ? white : kFaint;
+                const float e = v.s(2);
+                ui.fill(bx, by, b, e, c), ui.fill(bx, by + b - e, b, e, c), ui.fill(bx, by + e, e, b - 2 * e, c), ui.fill(bx + b - e, by + e, e, b - 2 * e, c);
+            }
+            const float y0 = std::max(Y, v.y(top)), y1 = std::min(Y + H, v.y(bottom));
+            if (y1 > y0) hits_.add({X, y0, W, y1 - y0}, kHitRow, i);
+        }
+        SDL_SetRenderClipRect(r, nullptr);
+        if (content > view_h) {
+            const float bh = view_h * view_h / content, by = top + (view_h - bh) * mix_scroll_ / (content - view_h);
+            ui.fill(v.x(X1 + 12), v.y(by), v.s(3), v.s(bh), Color{255, 255, 255, 70});
+        }
+
+        // The grid they make.
+        const float px = 1424 + sx_, pw = 452, PX = v.x(px), PW = v.s(pw), right = v.x(px + pw - 20), use_y = bottom - 84;
+        ui.fill(PX, v.y(top), PW, v.s(use_y - 14 - top), glass);
+        ui.text_face(FontFace::Wide, v.s(12), PX + v.s(22), v.y(top + 40), "YOUR GRID", kDim);
+        Style big;
+        big.em = v.s(46), big.color = kAmber;
+        const std::string count = std::to_string(grid_.shown());
+        label(ui, right - text_w(big, count), v.y(top + 46), count, big);
+        text_right(ui, FontFace::Wide, v.s(11), right - text_w(big, count) - v.s(14), v.y(top + 40), grid_.shown() == 1 ? "OPPONENT" : "OPPONENTS", kDim);
+        const float list = top + 70, share_y = use_y - 292;
+        const int fits = int((share_y - list) / 34), all = int(mix_shares_.size()), shown = all > fits ? fits - 1 : all;
+        const float rowh = std::min(64.0f, (share_y - list) / float(std::max(1, all > fits ? fits : all)));
+        for (int k = 0; k < shown; ++k) {
+            const auto& [name, places] = mix_shares_[size_t(k)];
+            const float y = list + float(k) * rowh;
+            ui.fill(PX, v.y(y), PW, std::max(1.0f, v.s(1)), kLine);
+            Style ns;
+            ns.em = v.s(25), ns.color = places ? kCream : kFaint;
+            label(ui, PX + v.s(22), v.y(y + rowh / 2 + 9), fit_label(ns, name, PW - v.s(130)), ns);
+            Style cs;
+            cs.em = v.s(30), cs.color = places ? white : kFaint;
+            const std::string c = "\xc3\x97 " + std::to_string(places);
+            label(ui, right - text_w(cs, c), v.y(y + rowh / 2 + 10), c, cs);
+        }
+        if (all > shown) ui.text_face(FontFace::Body, v.s(18), PX + v.s(22), v.y(list + float(shown) * rowh + 22), "and " + std::to_string(all - shown) + " more", kDim);
+        if (!all) ui.text_face(FontFace::Body, v.s(19), PX + v.s(22), v.y(list + 34), "Tick at least one class or mod.", kInk);
+        ui.fill(PX, v.y(share_y), PW, std::max(1.0f, v.s(1)), kLine);
+        ui.text_face(FontFace::Wide, v.s(12), PX + v.s(22), v.y(share_y + 34), "SHARE THE GRID", kDim);
+        auto frame = [&](float x, float y, float w, float h, int item) { // (the cursor on a panel's button)
+            if (mix_sel_ != n + item) return;
+            const float e = v.s(3);
+            ui.fill(x - e, y - e, w + 2 * e, e, white), ui.fill(x - e, y + h, w + 2 * e, e, white), ui.fill(x - e, y, e, h, white), ui.fill(x + w, y, e, h, white);
+        };
+        {
+            const float X = PX + v.s(20), Y = v.y(share_y + 50), W = PW - v.s(40), H = v.s(46), W1 = W * 0.58f;
+            ui.fill(X, Y, W, H, Color{255, 255, 255, 18});
+            ui.fill(mix_.even ? X + W1 : X, Y, mix_.even ? W - W1 : W1, H, kRed);
+            Style ns;
+            ns.em = v.s(23);
+            for (int k = 0; k < 2; ++k) {
+                const char* const t = k ? "Evenly" : "By number of cars";
+                ns.color = (k == 1) == mix_.even ? white : kDim;
+                const float x = k ? X + W1 : X, w = k ? W - W1 : W1;
+                label(ui, x + w / 2 - text_w(ns, t) / 2, Y + v.s(31), t, ns);
+                hits_.add({x, Y, w, H}, k ? kHitRight : kHitLeft, n + kMixShare);
+            }
+            frame(X, Y, W, H, kMixShare);
+        }
+        ui.text_face(FontFace::Body, v.s(17), PX + v.s(22), v.y(share_y + 124), mix_.even ? "Every group gets as many places as the others." : "Bigger groups get more places.", kDim);
+        ui.text_face(FontFace::Body, v.s(17), PX + v.s(22), v.y(share_y + 147), "No car repeats until its whole group is in.", kDim);
+        {
+            const float X = PX + v.s(20), Y = v.y(share_y + 170), W = PW - v.s(40), H = v.s(50);
+            ui.fill(X, Y, W, H, mix_sel_ == n + kMixShuffle ? kRed : Color{255, 255, 255, 26});
+            Style ns;
+            ns.em = v.s(26), ns.color = kCream;
+            label(ui, X + W / 2 - text_w(ns, "SHUFFLE CARS") / 2, Y + v.s(34), "SHUFFLE CARS", ns);
+            frame(X, Y, W, H, kMixShuffle);
+            hits_.add({X, Y, W, H}, kHitButton, n + kMixShuffle);
+        }
+        if (!mix_first_.empty())
+            ui.text_face(FontFace::Body, v.s(16), PX + v.s(22), v.y(share_y + 250), fit_text(FontFace::Body, v.s(16), "First: " + mix_first_, PW - v.s(44)), kDim);
+        {
+            const bool ready = all > 0, foc = mix_sel_ == n + kMixUse;
+            const float Y = v.y(use_y), H = v.s(84), k = v.s(14);
+            const Color a = ready ? foc ? kRedHi : kRed : Color{60, 54, 54}, c = ready ? foc ? kRed : kRedDeep : Color{44, 40, 40};
+            const SDL_FPoint p[4] = {{PX + k, Y + v.s(6)}, {PX + PW, Y}, {PX + PW - k, Y + H - v.s(6)}, {PX, Y + H}};
+            const Color cols[4] = {a, a, mix(a, c, 0.5f), mix(a, c, 0.5f)};
+            fan(r, p, 4, cols);
+            if (foc) poly(r, {{PX + k, Y + v.s(1)}, {PX + PW + v.s(4), Y - v.s(8)}, {PX + PW, Y - v.s(3)}, {PX + k, Y + v.s(4)}}, white);
+            Style ns;
+            ns.em = v.s(40), ns.color = ready ? white : kFaint;
+            label(ui, PX + v.s(36), Y + v.s(56), "USE THESE", ns);
+            text_right(ui, FontFace::Wide, v.s(11), PX + PW - v.s(34), Y + v.s(48), std::to_string(all) + (all == 1 ? " GROUP" : " GROUPS"), ready ? Color{255, 225, 210} : kFaint);
+            hits_.add({PX, Y, PW, H}, kHitButton, n + kMixUse);
+        }
+        ui.text_face(FontFace::Wide, v.s(16), v.x(44), v.y(1054 + sy_), "{Cross} Tick    {Circle} Shuffle    {Start} Use these    {Triangle} Back", Color{214, 210, 206});
     }
 
     void custom_action(App& app, const CustomRow& row, int h, bool cross) {
@@ -2013,13 +2430,12 @@ private:
                 picker_sound(app, "cancel");
                 return;
             }
-            const int from = custom_.opponent_cars;
-            custom_.opponent_cars = (from + (h < 0 ? kOcCount - 1 : 1)) % kOcCount;
-            if (from == 0) { // (the lineup as chosen, for Any again)
-                any_lineup_.emplace();
-                for (int k = 0; k < OpponentGrid::kMaxCars; ++k) (*any_lineup_)[size_t(k)] = {grid_.car(k).car, grid_.car(k).paint};
-            }
-            apply_opponent_cars(app);
+            const int to = (custom_.opponent_cars + (h < 0 ? kOcCount - 1 : 1)) % kOcCount;
+            if (cross && (custom_.opponent_cars == kOcCustom || to == kOcCustom)) return open_mix(app); // (its page: it is set there)
+            keep_any_lineup();
+            custom_.opponent_cars = to;
+            if (to == kOcCustom) custom_.mix = mix_start();
+            apply_opponent_cars(app, true);
             break;
         }
         case CRow::TimeOfDay: {
@@ -2115,10 +2531,12 @@ private:
     std::array<std::string, 4>& slot_keys() { return custom_.by_theme ? custom_.theme_slots : custom_.class_slots; }
     const std::array<std::string, 4>& slot_keys() const { return custom_.by_theme ? custom_.theme_slots : custom_.class_slots; }
     std::string group_of(int car) const {
-        const game::CarClassEntry* e = race_entry(car);
-        return e ? game::group_key(*e, custom_.by_theme) : std::string();
+        return size_t(car) < cars_.size() ? group_of_label(cars_[size_t(car)].label) : std::string();
     }
-    std::string group_of_label(const std::string& label) const { return game::group_key(label, custom_.by_theme); }
+    // (a mod's road car: its mod's group when that is in a slot, else its road class's)
+    std::string group_of_label(const std::string& label) const {
+        return game::group_key_in(label, {slot_keys().begin(), slot_keys().end()}, custom_.by_theme);
+    }
     // The player's car's group ("" none: no multiclass).
     std::string my_class() const { return group_of(custom_.car); }
     // The slots as the race has them: each a group with cars (else ""), once; the player's group in its slot.
@@ -2187,7 +2605,8 @@ private:
         for (int i = 0; i < int(cars_.size()); ++i) {
             const PickerCar& c = cars_[size_t(i)];
             if (i == custom_.car || c.garage >= 0 || !c.arcade.empty()) continue;
-            if (group_of(i) == id) out.push_back(i);
+            const game::CarClassEntry* e = race_entry(i);
+            if (e && (game::is_mod_key(id) ? game::in_group(*e, id) : group_of(i) == id)) out.push_back(i);
         }
         return out;
     }
@@ -2352,7 +2771,7 @@ private:
                 return;
             }
         }
-        apply_opponent_cars(app);
+        apply_opponent_cars(app, true);
         picker_sound(app, "cursor");
         remember(app);
     }
@@ -3776,7 +4195,8 @@ private:
                    : custom_.opponent_cars == kOcClass      ? "Every opponent races a car of your car's class" + class_note()
                    : custom_.opponent_cars == kOcTheme      ? "Every opponent races a car of your car's theme" + class_note()
                    : custom_.opponent_cars == kOcClassTheme ? "Every opponent races a car of your car's class and theme" + class_note()
-                                                            : "Every opponent races your car's model";
+                   : custom_.opponent_cars == kOcModel      ? std::string("Every opponent races your car's model")
+                                                            : "{Cross}: the classes and mods to race against. Now: " + mix_names(custom_.mix);
         if (row.kind == CRow::Classes)
             return multiclass_on() ? "A multiclass race: your position and gaps count your class only"
                                    : "One class, or up to four in one race ({Cross})";
@@ -3833,7 +4253,12 @@ private:
         case CRow::Laps: return std::to_string(custom_.laps);
         case CRow::Gearbox: return custom_.manual ? "Manual" : "Automatic";
         case CRow::Order: return custom_.fastest_first ? "Fastest first" : "As listed";
-        case CRow::Opponents: return multiclass_on() ? "By class" : kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)];
+        case CRow::Opponents:
+            if (!multiclass_on() && custom_.opponent_cars == kOcCustom) {
+                const size_t n = mix_groups(custom_.mix).size();
+                return "Custom: " + std::to_string(n) + (n == 1 ? " group" : " groups");
+            }
+            return multiclass_on() ? "By class" : kOpponentCarNames[std::clamp(custom_.opponent_cars, 0, kOcCount - 1)];
         case CRow::Balance: return custom_.bop ? "On" : "Off";
         case CRow::Classes: return classes_summary();
         case CRow::TimeOfDay:
@@ -4027,7 +4452,7 @@ private:
                     ui.fill(nx, Y + v.s(16), yw, v.s(18), white);
                     ui.text_face(FontFace::Wide, v.s(10), nx + v.s(6), Y + v.s(30), "YOU", kRed);
                 }
-                ui.text_face(FontFace::Wide, v.s(10), X + v.s(212), Y + v.s(54), upper(car_facts(lbl, false)), on ? white : kDim);
+                ui.text_face(FontFace::Wide, v.s(10), X + v.s(212), Y + v.s(54), fit_text(FontFace::Wide, v.s(10), upper(car_facts(lbl, false)), v.s(290)), on ? white : kDim);
                 if (on) {
                     const std::string go = Ui::expand_prompts("{Cross}") + " CHANGE CAR \xe2\x80\xba";
                     ui.text_face(FontFace::Wide, v.s(10), X + v.s(212), Y + v.s(68), go, white);
@@ -5383,7 +5808,7 @@ private:
             if (s.start && champ_at_ >= 0) start_champ_round(app);
             return;
         }
-        if (has_custom_ && (s.page == "custom" || s.page == "drivers" || s.page == "tires" || s.page == "weekend" || s.page == "classes" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
+        if (has_custom_ && (s.page == "custom" || s.page == "drivers" || s.page == "tires" || s.page == "weekend" || s.page == "classes" || s.page == "mix" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
             run_custom_script(app, s);
             return;
         }
@@ -5455,10 +5880,14 @@ private:
             }
             apply_opponent_cars(app);
         }
+        if (!s.ogroups.empty())
+            for (const std::string_view g : split(s.ogroups, '+')) custom_.mix.groups.emplace_back(g);
+        if (s.mix_even >= 0) custom_.mix.even = s.mix_even != 0;
         if (s.ocars >= 0) {
             custom_.opponent_cars = std::clamp(s.ocars, 0, kOcCount - 1);
-            apply_opponent_cars(app);
+            apply_opponent_cars(app, true);
         }
+        if (s.page == "mix") open_mix(app); // (tests: the Choose opponents page)
         if (!s.save.empty()) save_race(app, s.save);
         if (s.naming) via_pad_ = s.naming == 2, begin_naming(app); // (tests: the name box; 2 with the game's keys, as a pad's)
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
@@ -5513,6 +5942,7 @@ private:
         bool controlled_tires = true;
         int wear_mode = 0; // (ours: race::WearMode)
         int opponent_cars = 0; // (ours: Opponents vehicle, kOpponentCarKeys: any car, the player's car's class, theme, both, model)
+        game::OpponentMix mix; // (Race Edition: Custom's opponents: the classes and mods they are from)
         bool bop = true;       // (Race Edition: each car's balance of performance in its class, game/race_classes.h)
         // (Race Edition: a multiclass race, race/multiclass.h: up to four groups, race classes or themes (`by_theme`), in four
         // slots each; the player in its car's, `my_slot` the slot its group takes when no slot has it)
@@ -5528,9 +5958,9 @@ private:
     };
     // Race Edition: class and theme are the cars' Race Edition flags (game/race_classes.h); a car without them (a mod car
     // without a class) goes by GT3's class letter for Same class, and by Any for Same theme.
-    static constexpr int kOcAny = 0, kOcClass = 1, kOcTheme = 2, kOcClassTheme = 3, kOcModel = 4, kOcCount = 5;
-    static constexpr const char* kOpponentCarKeys[] = {"any", "class", "theme", "class_theme", "model"};
-    static constexpr const char* kOpponentCarNames[] = {"Any", "Same class", "Same theme", "Class & theme", "Same model"};
+    static constexpr int kOcAny = 0, kOcClass = 1, kOcTheme = 2, kOcClassTheme = 3, kOcModel = 4, kOcCustom = 5, kOcCount = 6;
+    static constexpr const char* kOpponentCarKeys[] = {"any", "class", "theme", "class_theme", "model", "custom"};
+    static constexpr const char* kOpponentCarNames[] = {"Any", "Same class", "Same theme", "Class & theme", "Same model", "Custom"};
     // The lineup as chosen before Opponents vehicle last left Any (back as it was when it returns to Any).
     std::optional<std::array<std::pair<int, int>, OpponentGrid::kMaxCars>> any_lineup_;
     bool has_custom_ = false; // (a disc without the arcade's races has none)

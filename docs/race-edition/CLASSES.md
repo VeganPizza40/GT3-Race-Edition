@@ -9,8 +9,9 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 
 ## How classes work
 
-- **Data, not code.** Both flags live in one text file (`classes.ini`), so membership, names and balance change without a rebuild. A mod car joins with two lines in its own `.ini` (`class =`, `theme =`). Without them it joins by itself: a race car with GT2, GTE or GTLM in its name joins GT2 / GTS, one with GT3, LMGT3, GTD, R8 LMS or C8.R joins GT3 (not a GT3 Cup car), GT500 and GT300 likewise, unless far off its power to weight; one with JGTC in its name, id or tag joins GT500 or GT300, whichever is nearer in power to weight; one whose own name says no series takes it from the mod it came in (all the cars of a mod "NASCAR"; "GT3" there is the game's name); else its donor's race class while its power to weight is within 20% of that class's, else the class of its kind (road, race, rally) nearest in power to weight, with GT3 in GT500's place from 2006 on, today's GT300 cars too; no balance (`class_for_added_car`).
-- **Classes for added cars only.** IndyCar / CART, Historic F1, IMSA GTO / Trans-Am, NASCAR, Super Touring and One-Make Cups have none of the game's own cars. A class without cars is not shown, so each appears with the first mod car in it. The words that lead there, on race and rally cars only: `series_class` in `src/game/race_classes.cpp`. "GT3R" says nothing (often the game's name).
+- **Data, not code.** Both flags live in one text file (`classes.ini`), so membership, names and balance change without a rebuild. The race and rally classes are the game's own cars' alone.
+- **A mod's cars are a class, and a theme, of their own,** named after the mod (id `mod:<the mod's folder>`), and a group of the car list's makers. Its road cars are in a road class as well: the one its `.ini` names (`class =`, `theme =`), else the road class nearest in power to weight; `class = none` keeps one out. No balance (`class_for_added_car`). A line in the player's own `classes.ini` still puts any car in any class.
+- **Racing a mod against the game's classes:** the Quick race's **Opponents' cars: Custom** fills the grid from any ticked classes and mods (`src/game/opponent_mix.h`); the multiclass groups can be mods too.
 - **Road classes by pace.** Every car was timed in headless AI races (three laps after a standing start, best lap) on Trial Mountain, Laguna Seca and Midfield (rally cars: Tahiti, Smokey Mountain, Trial Mountain). Road cars were ranked by their mean lap against the median road car and cut into classes of the sizes the power-to-weight draft had: 37 of the 123 road cars moved (the RX-7 RZ and NSX-R up to Road S, the Elise and Spoon Civic down to Road A...).
 - **Balance of performance (BoP), a light touch.** Ballast (at most 40 kg) and a power limit or boost (92–104%) per car bring it toward its class's median lap; two rounds of test races set them. Cars within 0.4% of the median run as built. The Quick race's **Balance (BoP)** row turns it off. Measured lap spread (fastest car to slowest / middle half of the class), before → after:
 
@@ -57,7 +58,6 @@ A race can filter on either flag or both: "Road A" (every car that fast), "JDM S
 | Race | **GT500** | 13 | 1.7–2.4 | JGTC GT500 2000 + GT3's LM race cars |
 | Race | **GT2 / GTS** | 8 | 1.7–2.9 | FIA GT / ALMS GTS |
 | Race | **GT2 / GTS B** | 3 | — | GT2 / GTS cars off that class's pace |
-| Race | **GT3** | 0 | 2.1–2.4 | today's GT3 race cars: added (mod) cars only, hidden while there are none; the Maserati MC20 GT2 (mod) by its own line, at their pace |
 | Race | **GT300** | 3 | 3.3–3.9 | JGTC GT300 |
 | Race | **Touring Cars** | 6 | 2.2–2.3 | DTM 2000 / ITC / V8 Supercars |
 | Race | **Classic Racers** | 4 | 2.0–5.2 | GT40s, Cobra, Stratos |

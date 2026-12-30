@@ -566,8 +566,7 @@ void choose_arcade_class(const ModCarDef& def, float weight_kg, float ps, ModCar
 // What Race Edition's classes ask of the car (game::class_for_added_car). No category given: its donor's kind.
 void choose_race_class(const ModCarDef& def, float weight_kg, float ps, ModCar& m) {
     m.race.class_id = def.race_class, m.race.theme_id = def.theme;
-    m.race.name = def.name, m.race.pack = def.mod;
-    m.race.jgtc = game::mentions_jgtc(def.name) || game::mentions_jgtc(def.label) || game::mentions_jgtc(def.tag);
+    m.race.pack = def.mod;
     m.race.donor = def.donor_named.empty() ? def.donor : def.donor_named; // (one found for it says nothing of its class)
     m.race.concept_car = def.concept_car;
     m.race.category = def.category ? int(*def.category) : -1;
@@ -1414,6 +1413,15 @@ void load_mod_maker_file(CarDatabase& db, const std::string& file, const std::st
     m.id = to_lower(base.substr(0, base.size() - 4));
     m.name = get("name");
     m.region = to_lower(get("region"));
+    if (m.region.empty()) { // (GT4 Revisited's key, a country's code: the dealer region it would be in)
+        static const std::pair<const char*, const char*> kCountries[] = {
+            {"jp", "jp"}, {"kr", "jp"}, {"cn", "jp"}, {"my", "jp"}, {"us", "us"}, {"usa", "us"}, {"ca", "us"}, {"de", "gr"}, {"ger", "gr"}, {"at", "gr"},
+            {"fr", "fr"}, {"mc", "fr"}, {"it", "it"}, {"es", "it"}, {"gb", "uk"}, {"uk", "uk"}, {"be", "bel"}, {"se", "bel"}, {"nl", "bel"}, {"dk", "bel"}, {"au", "aus"}, {"nz", "aus"}};
+        const std::string country = to_lower(get("country"));
+        for (const auto& [code, in] : kCountries)
+            if (country == code) m.region = in;
+        if (m.region.empty() && !country.empty()) m.region = "uk"; // (GT3 has no page for the others)
+    }
     m.description = get("description");
     m.icon = mod_path(file, get("icon"));
     m.background = mod_path(file, get("background"));

@@ -106,6 +106,9 @@ DriverSide country_driver_side(std::string_view maker_country) {
 }
 
 bool CarDatabase::load(const Vfs& vfs, std::optional<std::string> suffix) {
+    std::vector<std::pair<std::string, std::string>> titles; // (what Race Edition calls each mod's class)
+    for (const ModInfo& m : vfs.mods()) titles.emplace_back(m.id, m.made ? "" : m.name.empty() ? m.id : m.name);
+    game::set_mod_titles(std::move(titles));
     // The reader serves mods/.cars and the region file.
     return load([&](const std::string& p) { return vfs.read(p); }, std::move(suffix));
 }

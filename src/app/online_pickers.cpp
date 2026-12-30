@@ -840,8 +840,10 @@ constexpr Grid kClassGrid{3, 2, 200, 116, 8, 50};
 constexpr Grid kRaceGrid{4, 3, 148, 76, 6, 50}; // (Race Edition: the race classes and themes)
 const Grid& view_grid(int view) { return view == CarPicker::kMakers ? kMakerGrid : view == CarPicker::kClasses ? kClassGrid : kRaceGrid; }
 // The tiles' stripes by a class's group: road, race, rally, one-make, open; other (no class, the garage).
-constexpr Color kTones[] = {{86, 156, 232}, {226, 74, 64}, {236, 150, 48}, {96, 190, 110}, {170, 120, 220}, {120, 124, 136}};
+constexpr Color kTones[] = {{86, 156, 232}, {226, 74, 64}, {236, 150, 48}, {96, 190, 110}, {170, 120, 220}, {120, 124, 136}, {176, 110, 235}};
+constexpr int kModTone = 6; // (a mod's cars)
 int group_tone(const std::string& group) {
+    if (group == "mod") return kModTone;
     const char* g[] = {"road", "race", "rally", "one-make", "open"};
     for (int k = 0; k < 5; ++k)
         if (group == g[k]) return k;
@@ -932,7 +934,24 @@ void CarPicker::step_view(int d) {
 // Race Edition's pages (game/race_classes.h): the race classes in the classes file's order, or the themes then the race
 // series (a race car's theme is its series); each tile's line under the name its group, or the classes its cars are in.
 // The cars as on the maker page (no arcade class cars); cars without a class, then the garage, last.
+// The mods' cars, first on the makers', race classes' and themes' pages: a tile a mod, by its title.
+void CarPicker::build_mod_groups(const std::function<bool(size_t)>& listed) {
+    const game::RaceClasses& rc = game::race_classes();
+    std::map<std::string, std::vector<int>> by;
+    for (size_t i = 0; i < cars_->size(); ++i) {
+        const PickerCar& c = (*cars_)[i];
+        if (c.garage >= 0 || !c.arcade.empty() || !listed(i)) continue;
+        if (const game::CarClassEntry* e = rc.car(c.label); e && !e->pack.empty()) by[e->pack].push_back(int(i));
+    }
+    const size_t first = groups_.size();
+    for (auto& [id, cars] : by) groups_.push_back({"", game::group_name(id), std::move(cars), -1, -1, "Mod", kModTone});
+    std::stable_sort(groups_.begin() + ptrdiff_t(first), groups_.end(), [](const Group& a, const Group& b) {
+        return a.cars.size() != b.cars.size() ? a.cars.size() > b.cars.size() : a.title < b.title; // (the packs, then the single cars)
+    });
+}
+
 void CarPicker::build_race_groups(const std::function<bool(size_t)>& listed) {
+    build_mod_groups(listed);
     const game::RaceClasses& rc = game::race_classes();
     std::map<std::string, std::vector<int>> by;
     std::vector<int> none, garage;
@@ -943,7 +962,8 @@ void CarPicker::build_race_groups(const std::function<bool(size_t)>& listed) {
         if (!c.arcade.empty()) continue;
         const game::CarClassEntry* e = rc.car(c.label);
         if (!e) { none.push_back(int(i)); continue; }
-        by[view_ == kRaceClasses ? e->class_id : e->theme_id].push_back(int(i));
+        const std::string& key = view_ == kRaceClasses ? e->class_id : e->theme_id;
+        if (!game::is_mod_key(key)) by[key].push_back(int(i)); // (a mod's: above)
     }
     auto add = [&](const std::string& key, const std::string& title, const std::string& sub, int tone) {
         auto it = by.find(key);
@@ -989,7 +1009,7 @@ void CarPicker::build_race_groups(const std::function<bool(size_t)>& listed) {
         for (const game::RaceClass& k : rc.classes()) add(k.id, k.name, "Race series", group_tone(k.group));
     }
     for (auto& [key, cars] : by) none.insert(none.end(), cars.begin(), cars.end()); // (a theme the file does not name)
-    if (!none.empty()) groups_.push_back({"", "No class", std::move(none), -1, -1, "Mod cars and others", 5});
+    if (!none.empty()) groups_.push_back({"", "No class", std::move(none), -1, -1, "Other cars", 5});
     if (!garage.empty()) groups_.push_back({"", "Garage", std::move(garage), -1, -1, "GT Mode", 5});
 }
 
@@ -1019,9 +1039,11 @@ void CarPicker::build_groups(App& app) {
     // By maker_key(): the database spells some makers two ways ("CHEVROLET" with and without
     // a trailing space).
     std::map<std::string, std::pair<std::string, std::vector<int>>> by_maker;
+    build_mod_groups(listed);
     for (size_t i = 0; i < cars_->size(); ++i) {
         const PickerCar& c = (*cars_)[i];
         if (c.garage >= 0 || !c.arcade.empty() || !listed(i)) continue; // arcade cars: the class page
+        if (const game::CarClassEntry* e = game::race_classes().car(c.label); e && !e->pack.empty()) continue; // (its mod's tile)
         std::string maker = ascii(c.maker);
         while (!maker.empty() && maker.back() == ' ') maker.pop_back();
         if (maker.empty()) maker = "OTHER";
@@ -1041,9 +1063,10 @@ void CarPicker::build_groups(App& app) {
 void CarPicker::regroup(App& app) {
     build_groups(app);
     bool found = false;
-    for (size_t g = 0; g < groups_.size() && !found; ++g)
-        for (size_t k = 0; k < groups_[g].cars.size() && !found; ++k)
-            if (groups_[g].cars[k] == car_) group_ = int(g), pos_ = int(k), found = true;
+    for (const bool mods : {false, true}) // (a mod's road car: in its class or theme before its mod)
+        for (size_t g = 0; g < groups_.size() && !found; ++g)
+            for (size_t k = 0; k < groups_[g].cars.size() && !found && (groups_[g].tone == kModTone) == mods; ++k)
+                if (groups_[g].cars[k] == car_) group_ = int(g), pos_ = int(k), found = true;
     if (!found) {
         in_group_ = false;
         group_ = std::clamp(group_, 0, std::max(0, int(groups_.size()) - 1));
@@ -1385,7 +1408,7 @@ void CarPicker::render_groups(App& app, Ui& ui) {
         hits_.add({x, y, gr.w, gr.h}, kTile, i);
         std::string count = std::to_string(g.cars.size()) + (g.cars.size() == 1 ? " car" : " cars");
         if (g.tone >= 0) { // Race Edition's race class / theme: a stripe of its group, its name, the line under it, the count
-            const Color tone = kTones[std::clamp(g.tone, 0, 5)];
+            const Color tone = kTones[std::clamp(g.tone, 0, kModTone)];
             ui.fill_round(x + 6, y + 8, 4, gr.h - 16, 2, f ? tone : Color{tone.r, tone.g, tone.b, 150});
             const std::string t = Ui::clip(g.title, gr.w - 22);
             const float tw = Ui::text_width(t, 2);
@@ -2119,6 +2142,7 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     const int cols = std::max(4, int((X1 - X0 + gap) / 290));
     const float tw = (X1 - X0 - gap * float(cols - 1)) / float(cols);
     auto section = [&](const Group& g) -> std::string {
+        if (g.tone == kModTone) return "YOUR MODS";
         if (view_ == kMakers) return g.maker.empty() ? "GT MODE GARAGE" : g.region >= 0 ? upper_ascii(art_->region_name(app, g.region)) : "OTHER MAKERS";
         if (view_ == kRaceClasses) {
             static const char* const kKinds[] = {"ROAD", "RACE", "RALLY", "ONE-MAKE", "OPEN", "OTHER"};
@@ -2178,13 +2202,21 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
         const std::string count = std::to_string(g.cars.size()) + (g.cars.size() == 1 ? " CAR" : " CARS");
         const Color white{255, 255, 255};
         if (g.tone >= 0) { // a race class or theme: its group's stripe, its name, the line under it, the count
-            const Color tone = kTones[std::clamp(g.tone, 0, 5)];
+            const Color tone = kTones[std::clamp(g.tone, 0, kModTone)];
             poly(r, {{X + v.s(16), Y + v.s(18)}, {X + v.s(22), Y + v.s(18)}, {X + v.s(18), H + Y - v.s(18)}, {X + v.s(12), Y + H - v.s(18)}},
                  f ? white : tone);
             Style ns;
             ns.em = v.s(28), ns.color = f ? white : kCream;
-            label(ui, X + v.s(34), Y + v.s(48), fit(ns, g.title, W - v.s(48)), ns);
-            if (!g.sub.empty()) ui.text_face(FontFace::Body, v.s(16), X + v.s(34), Y + v.s(76), g.sub, f ? white : kDim);
+            const bool mod = g.tone == kModTone;
+            std::string first = g.title, second; // (a mod's title: on two lines when it needs them)
+            while (mod && text_w(ns, first) > W - v.s(48)) {
+                const size_t p = first.rfind(' ');
+                if (p == std::string::npos || p == 0) break;
+                second = first.substr(p + 1) + (second.empty() ? "" : " " + second), first.resize(p);
+            }
+            label(ui, X + v.s(34), Y + v.s(second.empty() ? 48 : 42), fit(ns, first, W - v.s(48)), ns);
+            if (!second.empty()) label(ui, X + v.s(34), Y + v.s(74), fit(ns, second, W - v.s(48)), ns);
+            else if (!g.sub.empty() && !mod) ui.text_face(FontFace::Body, v.s(16), X + v.s(34), Y + v.s(76), g.sub, f ? white : kDim);
             ui.text_face(FontFace::Wide, v.s(10), X + v.s(34), Y + v.s(108), count, f ? white : kDim);
         } else {
             bool drawn = false;

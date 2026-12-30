@@ -13,8 +13,11 @@ namespace gt3r::race_screen {
 
 namespace {
 
-// A car's group key: its Race Edition class, or its theme in a race by themes (game::group_key); a car without one, "".
-std::string class_key(const std::string& label, bool themes) { return game::group_key(label, themes); }
+// A car's group key among the race's: its Race Edition class, or its theme in a race by themes, or its mod
+// (game::group_key_in); a car without one, "".
+std::string class_key(const std::string& label, const std::vector<std::string>& groups, bool themes) {
+    return game::group_key_in(label, groups, themes);
+}
 
 } // namespace
 
@@ -23,9 +26,9 @@ void RaceScreen::setup_multiclass(const RaceField& f) {
     for (PassingOrder& p : class_passing_) p.reset();
     if (race_classes_.size() < 2) return;
     const bool themes = game::is_theme_key(race_classes_.front());
-    std::vector<std::string> keys{class_key(car_.label, themes)};
-    for (int k = 0; k < f.opponents(); ++k) keys.push_back(class_key(f.opponent_label(k), themes));
-    if (split_race_) keys.push_back(class_key(launch_source2_ ? launch_source2_->label : preset_.car2, themes));
+    std::vector<std::string> keys{class_key(car_.label, race_classes_, themes)};
+    for (int k = 0; k < f.opponents(); ++k) keys.push_back(class_key(f.opponent_label(k), race_classes_, themes));
+    if (split_race_) keys.push_back(class_key(launch_source2_ ? launch_source2_->label : preset_.car2, race_classes_, themes));
     std::vector<std::string> names;
     for (const std::string& c : race_classes_) {
         std::string n = game::group_name(c); // ("Road A (performance)": "Road A", short on the HUD)

@@ -3,18 +3,22 @@
 
 #include "test_framework.h"
 
+#include "game/opponent_mix.h"
 #include "game/race_classes.h"
 #include "sim/exact/race_record.h"
 
+#include <algorithm>
+#include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace gt3r;
 namespace ex = gt3r::sim::exact;
 
 TEST(race_classes_builtin) {
     const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
-    CHECK(rc.classes().size() == 31); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
+    CHECK(rc.classes().size() == 24); // (Group B, the BMW 320i Cup and Formula Gran Turismo: GT4 cars only)
     CHECK(rc.themes().size() == 12);
     CHECK(rc.car_count() >= 230); // 188 cars and their copies
     std::set<std::string> used;
@@ -69,97 +73,89 @@ TEST(race_record_balance) {
     CHECK(!y.entries[0].has_bop());
 }
 
-// A mod car's class: its own, else its donor's while its power to weight fits, else the nearest of its kind.
+// A mod car's class: a race or rally car's is its mod's own, a road car has a road class too.
 TEST(race_classes_added_car) {
     const game::RaceClasses rc = game::RaceClasses::parse(game::builtin_race_classes());
     game::AddedCar c;
-    auto is = [&](const char* id, const char* theme) {
+    auto is = [&](const char* id, const char* theme, const char* pack) {
         const auto e = game::class_for_added_car(rc, c);
-        const bool ok = e && e->class_id == id && e->theme_id == theme && e->ballast_kg == 0 && e->power_pm == 1000;
+        const bool ok = e && e->class_id == id && e->theme_id == theme && e->pack == pack && e->ballast_kg == 0 && e->power_pm == 1000;
         if (!ok) std::printf("  %s, %s (not %s, %s)\n", e ? e->class_id.c_str() : "none", e ? e->theme_id.c_str() : "", id, theme);
         return ok;
     };
-    c.donor = "arta_nsx_00", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2004;
-    CHECK(is("gt500", "gt500"));
-    c.year = 2019; // (since GT3 began)
-    CHECK(is("gt3", "gt3"));
-    struct Named {
-        const char *name, *id;
-        float k;
-        int year;
-    };
-    // (names of mods on gtmods.site, all made from the NSX)
-    for (const Named& n : std::initializer_list<Named>{{"911 GT3 R rennsport '23", "gt3", 2.11f, 2023}, {"720S GT3 '19", "gt3", 2.23f, 2019},
-             {"TF Sport Covette C8R", "gt3", 2.33f, 2024}, {"Corvette C8.R GT3", "gt3", 2.3f, 2024}, {"992 LMGT3 Manthey", "gt3", 2.2f, 2024},
-             {"R8 LMS Evo", "gt3", 2.11f, 2020}, {"Corvette C8.R GTLM", "gt2_gts", 2.4f, 2020}, {"M3 GT2 (E92)", "gt2_gts", 2.4f, 2009},
-             {"911 GT3 Cup '11", "other_cups", 2.67f, 2011},
-             {"850i (GT3R)", "gt500", 2.3f, 1991}, {"300ZX GT500", "gt500", 2.2f, 1994}, {"NSX GT300", "gt500", 2.2f, 2000},
-             {"Mustang Turbo IMSA GTO '89", "imsa_gto", 1.76f, 1989}, {"Cutlass Supreme Trans-Am '92", "imsa_gto", 1.9f, 1992},
-             {"S60R BTCC", "super_touring", 3.47f, 2003}, {"156 STCC", "super_touring", 3.2f, 2001}, {"Lumina NASCAR", "nascar", 2.1f, 1990},
-             {"Abt Audi TT-R Touring Car", "touring_cars", 2.3f, 2002}, {"Commodore VT V8 Supercar", "touring_cars", 2.2f, 1999},
-             {"Reynard CART '01", "indycar", 0.8f, 2001}, {"V8 IndyCar", "indycar", 1.0f, 2011}, {"R8C Le Mans '99", "le_mans_prototypes_gt1", 1.48f, 1999},
-             {"LMP01 Evo", "le_mans_prototypes_gt1", 1.48f, 2003}, {"McLaren F1 GTR '95", "le_mans_prototypes_gt1", 1.7f, 1995},
-             {"Espace F1", "unlimited", 1.6f, 1995}, {"P34 F1 '76", "historic_f1", 1.2f, 1976}, {"Excel X3 Cup Car", "other_cups", 9.0f, 1995},
-             {"Fusca Copa", "other_cups", 4.65f, 1977}}) {
-        c.name = n.name, c.kg_per_ps = n.k, c.year = n.year;
-        CHECK(is(n.id, n.id));
-    }
-    // (the series a mod is named after says it of its cars whose own names name none)
-    c.name = "Lumina No. 51 Mello Yello", c.pack = "NASCAR", c.kg_per_ps = 2.56f, c.year = 1990;
-    CHECK(is("nascar", "nascar"));
-    c.name = "Impala SS No. 39 U.S. Army", c.pack = "nascar-mod-pack", c.kg_per_ps = 1.85f, c.year = 2010;
-    CHECK(is("nascar", "nascar"));
-    c.name = "720S GT3 '19", c.kg_per_ps = 2.23f, c.year = 2019;
-    CHECK(is("gt3", "gt3"));
-    c.name = "Lumina", c.pack = "gt3-car-pack", c.kg_per_ps = 2.56f, c.year = 1990; // (the game's name)
-    CHECK(is("gt500", "gt500"));
+    c.donor = "arta_nsx_00", c.pack = "gt-pack", c.category = 1, c.kg_per_ps = 2.2f, c.year = 2019;
+    CHECK(is("mod:gt-pack", "mod:gt-pack", "mod:gt-pack"));
+    c.class_id = "gt500"; // (the game's race classes are its own cars')
+    CHECK(is("mod:gt-pack", "mod:gt-pack", "mod:gt-pack"));
+    c.class_id.clear(), c.category = 2;
+    CHECK(is("mod:gt-pack", "mod:gt-pack", "mod:gt-pack"));
+    c.category = -1; // (its donor's kind)
+    CHECK(is("mod:gt-pack", "mod:gt-pack", "mod:gt-pack"));
     c.pack.clear();
-    c.name = "312/67", c.donor = "mclaren_mp4_5b", c.kg_per_ps = 1.33f, c.year = 1967; // (made from a Formula car)
-    CHECK(is("historic_f1", "historic_f1"));
-    c.donor = "arta_nsx_00", c.kg_per_ps = 2.2f, c.year = 2019;
-    CHECK(game::mentions_jgtc("Supra (JGTC) '99") && game::mentions_jgtc("silvia_jgtc99") && !game::mentions_jgtc("JGT Supra"));
-    c.jgtc = true; // (GT500 or GT300, whatever else it says and is made from)
-    CHECK(is("gt500", "gt500"));
-    c.kg_per_ps = 1.4f;
-    CHECK(is("gt500", "gt500"));
-    c.year = 1999;
-    c.kg_per_ps = 3.6f, c.donor = "viper_gtsr_oreca_00";
-    CHECK(is("gt300", "gt300"));
-    c.name = "Silvia GT300", c.kg_per_ps = 2.8f; // (the class it names, when it could be)
-    CHECK(is("gt300", "gt300"));
-    c.jgtc = false, c.kg_per_ps = 2.2f, c.donor = "arta_nsx_00";
-    c.name = "911 GT3", c.category = 0; // (a road car's name says nothing)
-    CHECK(game::class_for_added_car(rc, c)->class_id != "gt3");
-    c.name = "NSX GT300", c.category = 1; // (too quick for it)
-    CHECK(is("gt500", "gt500"));
-    c.name.clear();
-    c.kg_per_ps = 4.0f; // (slower than its donor's class)
-    CHECK(is("gt300", "gt300"));
-    c.kg_per_ps = 0.7f, c.year = 2019;
-    CHECK(is("formula_gt", "formula_gt"));
-    c.kg_per_ps = 2.2f, c.year = 2004, c.category = -1; // (its donor's kind)
-    CHECK(is("gt500", "gt500"));
-    c.category = 0, c.kg_per_ps = 6.6f;
-    CHECK(game::class_for_added_car(rc, c)->class_id == "road_c");
-    c = {.donor = "rx7_rz_00", .category = 0, .kg_per_ps = 4.6f};
-    CHECK(is("road_a", "jdm_sports"));
-    c.concept_car = true;
-    CHECK(is("road_a", "concept_cars"));
-    c.class_id = "road_x", c.theme_id = "tuner";
-    CHECK(is("road_x", "tuner"));
-    c.class_id = "none";
     CHECK(!game::class_for_added_car(rc, c));
-    // The classes for added cars only: none of the game's own cars are in them, so no list shows them.
-    for (const char* id : {"indycar", "historic_f1", "imsa_gto", "nascar", "super_touring", "other_cups"}) {
-        CHECK(rc.find_class(id));
-        CHECK(game::builtin_race_classes().find(std::string(" = ") + id + ",") == std::string_view::npos);
-    }
-    // The game's classes have them, until the next database's.
-    game::set_added_cars({{"a_mod_car", {.donor = "rx7_rz_00", .kg_per_ps = 4.6f}}, {"rx7_rz_00", {.class_id = "road_d"}}});
-    CHECK(game::race_classes().car("a_mod_car") && game::race_classes().car("a_mod_car")->class_id == "road_a");
-    CHECK(game::race_classes().car("rx7_rz_00")->class_id == "road_s"); // (a listed car's own line)
-    game::set_added_cars({{"maserati_gt2_marcvds", {.name = "Maserati MC20 GT2", .donor = "impreza_lm_race_00", .category = 1, .year = 2024, .kg_per_ps = 2.61f}}});
-    CHECK(game::race_classes().car("maserati_gt2_marcvds")->class_id == "gt3"); // (a mod car's, whatever its name)
+    c.pack = "gt-pack", c.category = 0, c.kg_per_ps = 6.6f; // (a road car made from a race car)
+    CHECK(game::class_for_added_car(rc, c)->class_id == "road_c");
+    c = {.donor = "rx7_rz_00", .pack = "p", .category = 0, .kg_per_ps = 4.6f};
+    CHECK(is("road_a", "jdm_sports", "mod:p"));
+    c.concept_car = true;
+    CHECK(is("road_a", "concept_cars", "mod:p"));
+    c.class_id = "road_x", c.theme_id = "tuner";
+    CHECK(is("road_x", "tuner", "mod:p"));
+    c.class_id = "none";
+    CHECK(is("mod:p", "mod:p", "mod:p"));
+
+    // The game's classes have them, named after their mods, until the next database's.
+    game::set_mod_titles({{"p", "My Pack"}, {"made", ""}});
+    game::set_added_cars({{"a_mod_car", {.donor = "rx7_rz_00", .pack = "p", .category = 0, .kg_per_ps = 4.6f}},
+                          {"a_mod_racer", {.donor = "arta_nsx_00", .pack = "p", .category = 1, .kg_per_ps = 2.2f}},
+                          {"rx7_rz_00", {.class_id = "road_d", .pack = "made"}}});
+    const game::RaceClasses& all = game::race_classes();
+    CHECK(all.car("a_mod_car") && all.car("a_mod_car")->class_id == "road_a" && all.car("a_mod_car")->pack == "mod:p");
+    CHECK(all.car("rx7_rz_00")->class_id == "road_s" && all.car("rx7_rz_00")->pack.empty()); // (a listed car's own line)
+    CHECK(all.classes().size() == rc.classes().size() + 1 && all.find_class("mod:p") && all.find_class("mod:p")->group == "mod");
+    CHECK(game::group_name("mod:p") == "My Pack" && game::group_name("theme:mod:p") == "My Pack");
+    CHECK(game::is_mod_key("mod:p") && game::is_mod_key("theme:mod:p") && !game::is_mod_key("road_a"));
+    // In a race between groups a mod's road car is its mod's when that races, else its road class's.
+    CHECK(game::group_key_in("a_mod_car", {"road_a", "gt500"}, false) == "road_a");
+    CHECK(game::group_key_in("a_mod_car", {"road_a", "mod:p"}, false) == "mod:p");
+    CHECK(game::group_key_in("a_mod_car", {"theme:mod:p"}, true) == "theme:mod:p");
+    CHECK(game::in_group(*all.car("a_mod_car"), "mod:p") && game::in_group(*all.car("a_mod_car"), "road_a"));
+    CHECK(!game::in_group(*all.car("a_mod_racer"), "gt500"));
+    // The classes mod cars shared before.
+    CHECK(game::is_dropped_group("gt3") && game::is_dropped_group("theme:nascar") && !game::is_dropped_group("gt500"));
     game::set_added_cars({});
-    CHECK(!game::race_classes().car("a_mod_car"));
+    game::set_mod_titles({});
+    CHECK(!game::race_classes().car("a_mod_car") && !game::race_classes().find_class("mod:p"));
+}
+
+// Opponents from chosen groups (Quick race's Custom): the shares, no repeats before a group is used up, the same again.
+TEST(opponent_mix) {
+    auto counts = [](const std::vector<int>& cars, int places, bool even) {
+        std::vector<int> n(cars.size(), 0);
+        for (int g : game::share_places(cars, places, even)) ++n[size_t(g)];
+        return n;
+    };
+    CHECK((counts({13, 1, 1, 1}, 31, false) == std::vector<int>{25, 2, 2, 2}));
+    CHECK((counts({13, 1, 1, 1}, 31, true) == std::vector<int>{8, 8, 8, 7}));
+    CHECK((counts({1, 13, 0}, 2, false) == std::vector<int>{1, 1, 0})); // (each a place first)
+    CHECK((counts({1, 13, 5}, 1, false) == std::vector<int>{0, 1, 0}));
+    CHECK(game::share_places({0, 0}, 5, false).empty() && game::share_places({}, 5, true).empty());
+    std::vector<std::vector<int>> groups(2);
+    for (int i = 0; i < 13; ++i) groups[0].push_back(i);
+    for (int i = 10; i < 30; ++i) groups[1].push_back(i); // (three cars in both)
+    for (u32 seed = 0; seed < 40; ++seed) {
+        const auto cars = game::mix_opponents(groups, 20, 31, true, seed);
+        CHECK(cars.size() == 31);
+        std::map<int, int> used;
+        for (int k = 0; k < 20; ++k) ++used[cars[size_t(k)].car];
+        CHECK(used.size() == 20); // (10 of each, no car twice)
+        for (const game::MixedCar& c : cars) CHECK(std::count(groups[size_t(c.group)].begin(), groups[size_t(c.group)].end(), c.car) == 1);
+    }
+    auto labels = [&](u32 seed) {
+        std::vector<int> v;
+        for (const auto& c : game::mix_opponents(groups, 24, 31, true, seed)) v.push_back(c.car);
+        return v;
+    };
+    CHECK(labels(3) == labels(3) && labels(3) != labels(4));
+    CHECK(game::mix_opponents({{}, {}}, 5, 5, false, 1).empty());
 }

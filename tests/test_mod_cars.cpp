@@ -332,6 +332,10 @@ TEST(modcar_texts_game_text) {
         CHECK(db->mod_makers()[0].name == disc_maker);
         CHECK(db->mod_makers()[0].description == "\x81\xC0 Paris");
     }
+    // GT4 Revisited's files name a country for the region.
+    CHECK(write_file(maker_file, "[maker]\nname = GT Pack\ncountry = FR\n"));
+    data::load_mod_maker_file(*db, maker_file, "test");
+    CHECK(!db->mod_makers().empty() && db->mod_makers().back().name == "GT Pack" && db->mod_makers().back().region == "fr");
 }
 
 namespace {

@@ -1058,13 +1058,15 @@ private:
         // (the player's group first; a multiclass race's others: its classes, or themes with Race by, game::group_key)
         const bool multi = cfg.get(section, "multiclass").value_or("off") == "on";
         const bool themes = multi && cfg.get(section, "multi_by").value_or("class") == "theme";
-        const std::string mine = game::group_key(cfg.get(section, "car").value_or(""), themes);
+        std::vector<std::string> chosen;
+        for (int k = 1; multi && k <= 4; ++k) chosen.push_back(cfg.get(section, (themes ? "theme" : "class") + std::to_string(k)).value_or(""));
+        const std::string mine = game::group_key_in(cfg.get(section, "car").value_or(""), chosen, themes);
         if (!mine.empty()) r.classes.push_back(game::group_name(mine));
         if (multi && !mine.empty()) { // (as the Classes page has them: the player's group takes my_slot when no slot has it)
             std::array<std::string, 4> slot{};
             for (int k = 0; k < 4; ++k) {
                 const std::string g = cfg.get(section, (themes ? "theme" : "class") + std::to_string(k + 1)).value_or("");
-                const bool known = themes ? game::is_theme_key(g) : game::race_classes().find_class(g) != nullptr;
+                const bool known = themes ? game::is_theme_key(g) && !game::is_dropped_group(g) : game::race_classes().find_class(g) != nullptr;
                 if (known && std::find(slot.begin(), slot.end(), g) == slot.end()) slot[size_t(k)] = g;
             }
             if (std::find(slot.begin(), slot.end(), mine) == slot.end())
@@ -1118,7 +1120,10 @@ private:
         const std::string car = cfg.get("quickrace_custom", "car").value_or(cfg.get("quickrace", "car").value_or(""));
         car_name_ = car_name(car), car_class_.clear(), car_spec_.clear();
         if (const game::CarClassEntry* ce = game::race_classes().car(car))
-            if (const game::RaceClass* k = game::race_classes().find_class(ce->class_id)) car_class_ = k->name;
+            if (const game::RaceClass* k = game::race_classes().find_class(ce->class_id)) {
+                car_class_ = k->name;
+                if (car_class_.size() > 26) car_class_ = car_class_.substr(0, 24) + "..."; // (a mod's title, clear of the tabs)
+            }
         if (db_ok_)
             if (const data::Car* c = db_.car(car)) {
                 const data::CarDatabase::Summary sm = db_.summarize(*c);
@@ -1731,7 +1736,11 @@ private:
         float x = v.x(rr.x + col(950));
         const float y = v.y(rr.y + 24);
         // (the player's class, then "+N" for a multiclass race's others: two names overran the laps column)
-        if (!classes.empty()) x += chip(ui, x, y, classes[0], true, alpha) + v.s(5);
+        if (!classes.empty()) {
+            std::string first = classes[0];
+            if (const size_t n = classes.size() > 1 ? 9 : 15; first.size() > 23) first = first.substr(0, first.find_last_not_of(' ', n) + 1) + "..."; // (a mod's title, clear of the laps)
+            x += chip(ui, x, y, first, true, alpha) + v.s(5);
+        }
         if (classes.size() > 1) x += chip(ui, x, y, "+" + std::to_string(classes.size() - 1), false, alpha) + v.s(5);
         ui.text_face(FontFace::Title, v.s(19), x + v.s(2), v.y(rr.y + 41), "x" + std::to_string(cars), with_alpha(kInk, alpha));
     }

@@ -768,7 +768,7 @@ std::vector<ExactCarSource> RaceScreen::balanced_opponent_sources() {
         cars.insert(cars.end(), src.begin(), src.end());
         if (split_race_) cars.push_back(launch_source2_.value_or(ExactCarSource{preset_.car2}));
         std::vector<std::string> keys;
-        for (const ExactCarSource& c : cars) keys.push_back(game::group_key(c.label, true));
+        for (const ExactCarSource& c : cars) keys.push_back(game::group_key_in(c.label, race_classes_, true));
         theme_bop_ = theme_balance(db_, *exact_data_, cars, keys);
         for (size_t i = 0; i < src.size(); ++i) src[i].ballast_kg = theme_bop_[i + 1].first, src[i].power_pm = theme_bop_[i + 1].second;
     } else {

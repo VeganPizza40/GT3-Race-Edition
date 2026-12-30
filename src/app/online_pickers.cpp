@@ -1,6 +1,7 @@
 // The online lobby's car and course pickers (see online_pickers.h).
 
 #include "app/online_pickers.h"
+#include "app/menu_data.h"
 #include "race/time_of_day.h"
 
 #include "app/app.h"
@@ -227,12 +228,15 @@ PickerArt::~PickerArt() {
 void PickerArt::load(App& app) {
     if (loaded_) return;
     loaded_ = true;
-    art_ = std::make_unique<Art>();
-    if (!app.vfs()) return;
-    Art& a = *art_;
-    menu::flow::FileReader read = menu::flow::vfs_reader(*app.vfs());
-    std::string lang = app.language();
-    if (!app.vfs()->exists("menu/" + lang + "/arcade1.pmb")) lang = text::language_code(app.vfs()->region().default_language());
+    if (app.vfs()) art_ = std::static_pointer_cast<Art>(menu_data(app)->art);
+    if (!art_) art_ = std::make_shared<Art>();
+}
+
+std::shared_ptr<void> PickerArt::read(Vfs& vfs, std::string lang) {
+    auto art = std::make_shared<Art>();
+    Art& a = *art;
+    menu::flow::FileReader read = menu::flow::vfs_reader(vfs);
+    if (!vfs.exists("menu/" + lang + "/arcade1.pmb")) lang = text::language_code(vfs.region().default_language());
     auto ref_of = [](int scene, const menu::Element& e) {
         Ref r;
         r.scene = scene;
@@ -286,12 +290,11 @@ void PickerArt::load(App& app) {
         else if (ends(e.name, "_logo")) a.course_logos[e.name.substr(0, e.name.size() - 5)] = r;
         else others[e.name] = r;
     });
-    const data::CarDatabase* mods = game::mod_menu::database(read);
-    if (mods)
-        for (const data::ModCourse& c : mods->mod_courses()) a.mod_stills[c.label] = c.picture;
-    if (mods)
-        for (const data::ModCar& c : mods->mod_cars())
+    if (data::CarDatabase db; db.load(vfs)) {
+        for (const data::ModCourse& c : db.mod_courses()) a.mod_stills[c.label] = c.picture;
+        for (const data::ModCar& c : db.mod_cars())
             if (!c.icon.empty()) a.mod_car_icons[c.label] = c.icon;
+    }
     for (const auto& [name, r] : others)
         if (a.course_icons.count(name) || a.mod_stills.count(name)) a.course_maps[name] = r;
     // The title screen's GT3 logo (its 400 x 250 element), for the courses without a picture of their own.
@@ -342,10 +345,11 @@ void PickerArt::load(App& app) {
     page("gt_mode", "ts/ts", [&](const menu::Element& e, const Ref& r) {
         if (std::fabs(e.w - 300) < 1 && std::fabs(e.h - 100) < 1) a.tuner_logos.emplace(maker_key(e.name), r);
     });
-    a.previews_ok = a.previews.load(*app.vfs());
+    a.previews_ok = a.previews.load(vfs);
     LOG_INFO("online pickers: %zu car icons, %zu maker logos, %zu course icons, %zu course stills",
              a.car_icons.size(), a.makers.size(), a.course_icons.size(),
              a.previews_ok ? a.previews.entries().size() : size_t(0));
+    return art;
 }
 
 SDL_Texture* PickerArt::texture(App& app, int scene, int image) {

@@ -389,7 +389,7 @@ private:
     // The cars' files read for the build in hand, each once (two cars of one model; the menus' files); null: not there.
     std::shared_ptr<const Bytes> read_once(App& app, const std::string& path) const;
     mutable std::map<std::string, std::shared_ptr<const Bytes>> read_files_;
-    gtm1::SharedBuilds shared_builds_; // what the cars of the build in hand share (race::CarBuild::shared)
+    mutable gtm1::SharedBuilds shared_builds_; // what the cars of the build in hand share (race::CarBuild::shared)
     // Flying start (physics §9.1, 9.4: licence tests and time trials with the event's
     // distance and speed): the race's AI drives the player's car until the first line crossing.
     bool flying_runup() const { return !race_mode_ && tt_start_.flying() && track_ && !track_->lap_started(); }
@@ -858,6 +858,16 @@ private:
     // (RaceField::create) with it drawn between practice laps, from 0.4 s into the load.
     std::unique_ptr<RaceField> create_field_shown(App& app, const FieldConfig& cfg, std::string* err);
     void render_practice(App& app, Ui& ui);
+    // From Start Race to the grid the same screen, kept moving: shown from the race's first frame (begin_load_screen), and
+    // during a piece of the load too, which runs on a thread meanwhile (load_shown: its GPU uploads follow on this one).
+    enum class LoadStep { None, Track, Cars, Practice, Grid };
+    LoadStep load_step_ = LoadStep::None;
+    u64 load_drawn_ns_ = 0;
+    void begin_load_screen(App& app);
+    void draw_load_screen(App& app); // at most 30 times a second
+    void load_shown(App& app, const std::function<void()>& work);
+    bool own_load_screen() const; // the races this screen is for
+    void draw_load_backdrop(Ui& ui);
     std::unique_ptr<PickerArt> load_art_;
     sim::exact::PaceProgress load_p_{};
     std::string load_name_, load_car_;
@@ -878,6 +888,12 @@ private:
     std::string set_tires_name() const;
     // The plan of the tyres on the player's car now: qualifying's set while it is fitted, else the race's.
     const race::TirePlan& fitted_plan() const { return qual_fitted_ ? qual_plan_ : player_plan_; }
+    // The race's spec for the session under way: qualifying's has Realistic wear (qual_wear_).
+    race::RaceSpec session_spec() const {
+        race::RaceSpec s = race_spec_;
+        if (qual_wear_) s.mode = race::WearMode::Realistic;
+        return s;
+    }
     void fit_tires(App& app); // the player's car built on fitted_plan()
 
     // Results (screen_race_results.cpp)
@@ -1107,6 +1123,21 @@ private:
     std::optional<sim::exact::Conductor> solo_conductor() const;
     bool build_exact_solo(App& app);
     void load_opponent_cars(App& app, const RaceField& f);
+    struct OpponentLook {
+        std::string model;
+        int paint = 0;
+        CarBodyMod bm;
+        std::string mod_car; // a mod car's label: its own tyre sizes and track place the wheels
+        race::KeptModels<CarVisual>::Key key;
+    };
+    OpponentLook opponent_look(App& app, int i, const std::string& label, const std::string& model, int paint);
+    std::shared_ptr<CarVisual> build_opponent(App& app, const OpponentLook& o, std::mutex& disc) const;
+    void dress_opponent(CarVisual& v) const;
+    // Built while the CPU drivers practise (create_field_shown), taken by load_opponent_cars.
+    class AheadOpponents;
+    std::shared_ptr<AheadOpponents> ahead_opponents_;
+    void start_opponents_ahead(App& app);
+    bool pump_opponents_ahead();
     void build_player_visual(App& app, const std::string& model, ByteSpan car_file);
     void load_player_engines(App& app, bool force = false);
     // Photo mode's cars (screen_race_photo.cpp): every car at full detail while it is open, then
@@ -1430,6 +1461,7 @@ private:
     int sport_grid_top_ = 0;                // its first row shown
     bool sport_grid_follow_ = true;         // kept on the player's row until scrolled
     int qual_tire_ = -1;                    // SETTINGS' qualifying set (-1: the softest)
+    bool qual_wear_ = false; // qualifying is on, with a wear rate that is not the race's
     bool qual_fitted_ = false;              // the car is on it (qualifying)
     race::TirePlan qual_plan_;              // the set it is on then, as a plan
     std::vector<race::TirePlan> leaning_plans_;

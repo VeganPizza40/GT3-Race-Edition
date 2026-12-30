@@ -270,6 +270,7 @@ play needs a newer version ([Updates](#online)). A release package says how to s
 | `gt3r.log` | this session's log, for bug reports (Settings → Disc & saves → **Show the log**); after a crash it ends with why the game closed. Your home folder shows as `~` and your user name as `<user>`; it stops at a few MB |
 | `gt3r.prev.log` | the session before this one's log (the one that crashed, once you start the game again) |
 | `vulkan_pipelines.cache` | the graphics driver's compiled shaders, so races start sooner (safe to delete; `cache/` under a launcher) |
+| `car_levels/` | the lighter copies of detailed mod cars, made the first time each is raced (up to 1 GB, the oldest go first; safe to delete; in `cache/` under a launcher) |
 
 ### Your music
 

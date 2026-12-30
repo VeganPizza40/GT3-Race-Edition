@@ -14,6 +14,7 @@
 
 #include "gt4/gt4_cars.h"
 #include "gt4/gt4_courses.h"
+#include "app/menu_data.h"
 #include "app/app.h"
 #include "app/home_scene.h"
 #include "app/online_pickers.h"
@@ -290,6 +291,7 @@ public:
             place_cursor(false);
         }
         content_ = app.content_revision();
+        if (loaded_ && db_ok_ && !intro_) warm_menu_data(app); // (the settings pages' data, on a thread)
         if (!loaded_ || now - last_tick_ > 250) resume(app); // first frame, or back from another screen
         if (edit_in_ >= 0 && !intro_ && edit_in_-- == 0) return activate(app, true);
         last_tick_ = now;

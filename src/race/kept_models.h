@@ -36,6 +36,7 @@ public:
     void keep(Map models, const std::shared_ptr<const void>& paints, const std::shared_ptr<const void>& pack) {
         models_ = std::move(models), paints_ = paints, pack_ = pack;
     }
+    bool has(const Key& k) const { return models_.count(k) != 0; }
     void clear() { *this = KeptModels(); }
 
 private:

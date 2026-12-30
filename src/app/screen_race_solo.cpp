@@ -41,7 +41,7 @@ bool RaceScreen::build_exact_solo(App& app) {
         cfg.pace_ai = to_lower(app.config().get("race", "ai").value_or("pace")) != "gt3";
         cfg.no_rubber_band = race_no_rubber_band_;
         cfg.tire_wear = race_tire_wear_;
-        cfg.tire_scrub_in = race_spec_.mode == race::WearMode::Original;
+        cfg.tire_scrub_in = session_spec().mode == race::WearMode::Original;
         cfg.opponent_sources = balanced_opponent_sources(); // (the race's cars, balance of performance and all)
         cfg.grid_by_power = field_grid_by_power_;
         cfg.grid_hp = app.vfs() && language_units(app.vfs()->language()).power_hp;
@@ -80,7 +80,8 @@ bool RaceScreen::build_exact_solo(App& app) {
     }
     cfg.exact = std::move(o);
     std::string err;
-    solo_field_ = RaceField::create(*track_, db_, cfg, &err);
+    start_opponents_ahead(app);
+    solo_field_ = create_field_shown(app, cfg, &err); // (the loading screen while the CPU drivers practise)
     if (solo_field_) setup_multiclass(*solo_field_); // (Race Edition)
     if (!solo_field_) {
         if (replaying_ || demo_) {

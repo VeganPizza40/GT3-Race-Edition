@@ -393,7 +393,7 @@ private:
             return;
         }
         data_ = std::make_shared<game::GtData>();
-        if (!data_->load(menu::flow::vfs_reader(*app.vfs()))) LOG_WARN("Event creator: GT Mode data: %s", data_->error().c_str());
+        if (!data_->load(*app.vfs())) LOG_WARN("Event creator: GT Mode data: %s", data_->error().c_str());
         for (const data::Car& c : db_.cars()) {
             const std::string model = db_.model_of(c);
             if (model.empty() || !app.vfs()->exists("cars/day/" + model)) continue; // as the race screen lists them

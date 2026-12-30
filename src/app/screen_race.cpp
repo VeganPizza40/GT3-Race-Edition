@@ -295,6 +295,12 @@ void RaceScreen::render(App& app, Ui& ui) {
 // menu hands it over covered, so the screen is black while it loads, and the frames our
 // blocking load took are caught up.
 void RaceScreen::render_loading(App& app, Ui& ui) {
+    if (own_load_screen()) { // (Race Edition: the load screen's own ground, not black)
+        loading_drawn_ = true;
+        if (load_step_ != LoadStep::None) render_practice(app, ui);
+        else draw_load_backdrop(ui);
+        return;
+    }
     SDL_Renderer* r = app.renderer();
     if (!loading_.valid() && !loading_own_) { // nothing handed over: black, with the Fadeout's square
         loading_own_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 640, 448);
@@ -405,6 +411,7 @@ void RaceScreen::init(App& app) {
     }
     course_sel_ = std::max(0, find_course(preset_.course.empty() ? "trialmt" : preset_.course));
     car_sel_ = std::max(0, find_car(preset_.car.empty() ? "r34_gtr_v_99" : preset_.car));
+    begin_load_screen(app);
     controls_.config().automatic = !preset_.manual;
     // Title Options menu ([options]): Race BGM and 1P vibration.
     music_on_ = preset_.music && menu::flow::option_value(&app.config(), "race_bgm") != "off";
@@ -473,6 +480,7 @@ void RaceScreen::begin(App& app) {
         return;
     }
     if (preset_.have && !courses_.empty() && !cars_.empty()) start(app);
+    load_step_ = LoadStep::None;
     if (editor_ && stage_ == Stage::Drive) start_camera_editor(app);
     if (preset_.scene && !editor_ && stage_ == Stage::Drive) start_scene(app);
     if ((from_menu_ || online_) && stage_ != Stage::Drive) { // (it says why, then back to the menus)

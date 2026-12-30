@@ -107,6 +107,9 @@ struct PaintInfo {
 // The disc art the lobby and the pickers draw, uploaded on first use.
 class PickerArt {
 public:
+    // The disc's pictures, read (not uploaded): any thread; one set serves every PickerArt (app/menu_data.h).
+    static std::shared_ptr<void> read(Vfs& vfs, std::string lang);
+
     PickerArt();
     ~PickerArt();
     PickerArt(const PickerArt&) = delete;
@@ -149,7 +152,7 @@ private:
     SDL_Texture* mod_car_icon(App& app, const std::string& car);
 
     bool loaded_ = false;
-    std::unique_ptr<Art> art_;
+    std::shared_ptr<Art> art_; // (the disc's: every screen's the same, read once)
     std::map<std::pair<int, int>, SDL_Texture*> textures_;
     std::map<std::string, SDL_Texture*> stills_;
     std::map<std::string, SDL_Texture*> mod_icons_; // mod cars' strip pictures, by label

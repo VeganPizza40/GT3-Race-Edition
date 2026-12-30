@@ -7,7 +7,12 @@
 #include "app/sport_look.h"
 #include "game/race_classes.h"
 
+#include "render/deferred_uploads.h"
+#include <atomic>
 #include <chrono>
+#include <exception>
+#include <system_error>
+#include <thread>
 
 namespace gt3r::race_screen {
 
@@ -785,15 +790,17 @@ void RaceScreen::draw_sport_replay_bar(Ui& ui) {
 // a load that is over within 0.4 s shows none.
 std::unique_ptr<RaceField> RaceScreen::create_field_shown(App& app, const FieldConfig& cfg, std::string* err) {
     const u64 t0 = SDL_GetTicksNS();
-    u64 last = 0;
+    const bool loading = load_step_ != LoadStep::None; // (the race's own load: shown from its start)
     load_car_ = cfg.exact.player.car.label;
     load_p_ = {};
+    if (loading) load_step_ = LoadStep::Practice;
     sim::exact::set_pace_progress([&](const sim::exact::PaceProgress& p) {
+        pump_opponents_ahead();
         const u64 now = SDL_GetTicksNS();
-        if (now - t0 < 400'000'000ull) return;
+        if (!loading && now - t0 < 400'000'000ull) return;
         const bool new_car = p.entry != load_p_.entry || p.done != load_p_.done;
-        if (!new_car && now - last < 33'000'000ull) return; // (about 30 frames a second)
-        last = now;
+        if (!new_car && now - load_drawn_ns_ < 33'000'000ull) return; // (about 30 frames a second)
+        load_drawn_ns_ = now;
         if (new_car) {
             const std::string l = p.entry >= 0 ? race::building_car_label(p.entry) : std::string();
             load_name_ = !l.empty() ? car_display_name(l) : p.entry >= 0 ? "car " + std::to_string(p.entry + 1) : std::string();
@@ -801,24 +808,85 @@ std::unique_ptr<RaceField> RaceScreen::create_field_shown(App& app, const FieldC
         load_p_ = p;
         app.draw_interim([&](Ui& ui) { render_practice(app, ui); });
     });
+    struct Unhook {
+        ~Unhook() { sim::exact::set_pace_progress(nullptr); }
+    } unhook;
     std::unique_ptr<RaceField> f = RaceField::create(*track_, db_, cfg, err);
-    sim::exact::set_pace_progress(nullptr);
+    if (!f) return f;
+    // The opponents' models still being built (screen_race_setup.cpp).
+    if (loading) load_step_ = LoadStep::Grid;
+    while (pump_opponents_ahead()) {
+        if (loading || SDL_GetTicksNS() - t0 >= 400'000'000ull) draw_load_screen(app);
+        SDL_Delay(2);
+    }
     return f;
+}
+
+bool RaceScreen::own_load_screen() const { return from_menu_ && !online_ && !replaying_ && launch_.request.page == "quickrace" && (custom_race() || split_race_ || day_); }
+
+// The course and car are known (init): the screen is up before any of the load.
+void RaceScreen::begin_load_screen(App& app) {
+    if (!own_load_screen() || courses_.empty() || cars_.empty()) return;
+    course_name_ = courses_[size_t(course_sel_)].name, course_label_for_dirt_ = courses_[size_t(course_sel_)].label;
+    load_car_ = launch_.request.car;
+    load_p_ = {}, load_name_.clear();
+    load_step_ = LoadStep::Track, load_drawn_ns_ = 0;
+    draw_load_screen(app);
+}
+
+void RaceScreen::draw_load_screen(App& app) {
+    const u64 now = SDL_GetTicksNS();
+    if (now - load_drawn_ns_ < 33'000'000ull) return;
+    load_drawn_ns_ = now;
+    app.draw_interim([&](Ui& ui) { render_practice(app, ui); });
+}
+
+void RaceScreen::load_shown(App& app, const std::function<void()>& work) {
+    if (load_step_ == LoadStep::None) return work();
+    render::DeferredUploads uploads;
+    std::exception_ptr failed;
+    std::atomic<bool> done{false};
+    std::thread thread;
+    try {
+        thread = std::thread([&] {
+            render::DeferredUploads::Scope scope(uploads);
+            try {
+                work();
+            } catch (...) {
+                failed = std::current_exception();
+            }
+            done = true;
+        });
+    } catch (const std::system_error&) { // (no thread to give)
+        return work();
+    }
+    while (!done) {
+        draw_load_screen(app);
+        SDL_Delay(2);
+    }
+    thread.join();
+    if (failed) std::rethrow_exception(failed);
+    uploads.run();
+}
+
+// Dark, warmer at the top left.
+void RaceScreen::draw_load_backdrop(Ui& ui) {
+    const float W = ui.width(), H = ui.height();
+    ui.fill(0, 0, W, H, Color{6, 4, 4, 255});
+    quad(ui.renderer(), 0, 0, W, H, Color{48, 20, 12, 255}, Color{14, 8, 8, 255}, Color{6, 4, 4, 255}, Color{18, 9, 8, 255});
 }
 
 void RaceScreen::render_practice(App& app, Ui& ui) {
     SDL_Renderer* r = ui.renderer();
     float ex = 0, ey = 0;
     const View v = fit_view(ui, &ex, &ey);
-    const float W = ui.width(), H = ui.height();
-    // the backdrop: dark, warmer at the top left
-    ui.fill(0, 0, W, H, Color{6, 4, 4, 255});
-    quad(r, 0, 0, W, H, Color{48, 20, 12, 255}, Color{14, 8, 8, 255}, Color{6, 4, 4, 255}, Color{18, 9, 8, 255});
+    draw_load_backdrop(ui);
     const sim::exact::PaceProgress& p = load_p_;
     const std::string course = sport_course();
-    std::string sub = replaying_ ? "Replay" : "Race";
+    std::string sub = replaying_ ? "Replay" : day_ ? "Track Day" : session_name().empty() ? "Race" : session_name();
     if (race_laps_ > 0) sub += " \xc2\xb7 " + std::to_string(race_laps_) + (race_laps_ == 1 ? " lap" : " laps");
-    if (p.cars > 0) sub += " \xc2\xb7 " + std::to_string(p.cars) + " cars";
+    const int field = p.cars > 0 ? p.cars : race_opponents_.empty() ? 0 : int(race_opponents_.size()) + (split_race_ ? 2 : 1);
+    if (field > 0) sub += " \xc2\xb7 " + std::to_string(field) + " cars";
     heading(ui, v, upper(course.empty() ? std::string("Loading") : course), sub, 1);
     const Color kGlass{18, 14, 15, 196};
     if (!load_art_) load_art_ = std::make_unique<PickerArt>();
@@ -855,10 +923,12 @@ void RaceScreen::render_practice(App& app, Ui& ui) {
     }
     // the load's steps
     {
-        const float X = v.x(960), Y = v.y(300), w = v.s(900), row = v.s(69);
-        const char* steps[3] = {"Course and cars loaded", "CPU drivers practising", replaying_ ? "To the replay" : "To the grid"};
-        const int cur = p.done < p.total || p.total == 0 ? 1 : 2;
-        for (int i = 0; i < 3; ++i) {
+        const float X = v.x(960), Y = v.y(300), w = v.s(900), row = v.s(66);
+        const char* steps[4] = {"Track", "Cars", "CPU drivers practising", replaying_ ? "To the replay" : day_ ? "To the track" : "To the grid"};
+        const bool practised = p.done >= p.total && p.total > 0;
+        const int cur = load_step_ == LoadStep::Track ? 0 : load_step_ == LoadStep::Cars ? 1
+                        : load_step_ == LoadStep::Grid || practised ? 3 : 2;
+        for (int i = 0; i < 4; ++i) {
             const float y = Y + row * float(i);
             ui.fill(X, y + row - 1, w, 1, kLine);
             const float cx = X + v.s(16), cy = y + row / 2;

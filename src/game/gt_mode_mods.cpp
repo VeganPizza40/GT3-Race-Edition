@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <optional>
 #include <set>
@@ -633,18 +634,24 @@ MblFile& gt_flow() {
     return f;
 }
 
+// The plans below (this one, the events' and the wheels') are one set for the program, and GtData is loaded on a thread
+// of its own too (app/menu_data.h).
+std::recursive_mutex g_patches;
+
 } // namespace
 
 void install_mod_menu_patches() {
     menu::flow::MenuPatches& mp = menu::flow::menu_patches();
     mp.flow = [](const std::string& set, const menu::flow::FileReader& read, MblFile& mbl) {
         if (set != "gt_mode") return;
+        std::lock_guard lock(g_patches);
         patch_gt_flow(read, mbl);
         patch_event_flow(read, mbl);
         patch_wheel_flow(read, mbl);
         gt_flow() = mbl;
     };
     mp.layout = [](const std::string& set, int pmb, const menu::flow::FileReader& read, MenuScene& scene) {
+        std::lock_guard lock(g_patches);
         if (set == "gt_mode") {
             patch_dealer_layout(read, pmb, scene);
             patch_gt_layout(read, scene, &gt_flow());
@@ -656,6 +663,9 @@ void install_mod_menu_patches() {
     };
 }
 
-void forget_mod_menu_plan() { plan() = Plan{}; }
+void forget_mod_menu_plan() {
+    std::lock_guard lock(g_patches);
+    plan() = Plan{};
+}
 
 } // namespace gt3r::game

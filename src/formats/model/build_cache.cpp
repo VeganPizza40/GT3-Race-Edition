@@ -1,5 +1,6 @@
 #include "formats/model/build_cache.h"
 #include "base/texel_hash.h"
+#include "formats/model/level_store.h"
 #include "formats/model/simplify.h"
 
 namespace gt3r::gtm1 {
@@ -74,8 +75,9 @@ std::vector<std::vector<scene::Mesh>> BuildCache::lighter(const std::vector<scen
         for (const scene::Primitive& p : m.primitives) sums.push_back(u64(p.first_index) << 32 | p.index_count);
         sums.push_back(m.primitives.size());
     }
+    const std::array<u64, 2> hash = content_hash(sums.data(), sums.size() * sizeof(u64));
     std::vector<std::vector<scene::Mesh>> out =
-        shared_->lighter.get(content_hash(sums.data(), sums.size() * sizeof(u64)), [&] { return simplify::levels(meshes); });
+        shared_->lighter.get(hash, [&] { return level_store::get(hash, [&] { return simplify::levels(meshes); }); });
     for (std::vector<scene::Mesh>& level : out)
         for (size_t i = 0; i < level.size(); ++i) {
             scene::Mesh& to = level[i];

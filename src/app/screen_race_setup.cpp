@@ -18,9 +18,12 @@
 #include "sim/exact/race_flow.h"
 #include "sim/exact/race_record.h"
 
+#include <condition_variable>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <mutex>
+#include <system_error>
 #include <thread>
 
 namespace gt3r::race_screen {
@@ -190,7 +193,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
         car_visual_.reset();
         drop_vehicle();
         track_.reset();
-        track_ = make_track(*app.vfs(), *course, ce.label);
+        load_shown(app, [&] { track_ = make_track(*app.vfs(), *course, ce.label); });
         // The road under a point, for view mode 1's procedural cameras (none off the road or on a wall).
         camera_.set_ground([this](float x, float z, float y) -> std::optional<float> {
             if (!track_) return std::nullopt;
@@ -203,7 +206,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
             ahead->uploads.run();
             LOG_INFO("Race: course %s built ahead by the menus", ce.label.c_str());
         } else {
-            course_scene_ = std::make_unique<CourseScene>(*app.gpu(), *course, ce.label, preset_.sheen);
+            load_shown(app, [&] { course_scene_ = std::make_unique<CourseScene>(*app.gpu(), *course, ce.label, preset_.sheen); });
         }
         for (race::SceneryFade& f : scenery_fades_) f.reset();
         // The brake parts inside the race cars' wheels (loaded before every race).
@@ -225,7 +228,8 @@ void RaceScreen::start(App& app, const Replay* replay) {
         if (event_paint_id_ != 0xFFFFFFFFu)
             if (int k = colors_.index_of(paint_key(db_, ca.label, model), event_paint_id_); k >= 0) preset_.paint = k;
         // (An attract demo's own car is built once its colour is drawn: load_opponent_cars.)
-        if (!draw_player_paint_) build_player_visual(app, model, *car_file);
+        load_step_ = LoadStep::Cars;
+        if (!draw_player_paint_) load_shown(app, [&] { build_player_visual(app, model, *car_file); });
         course_name_ = ce.name;
         // The start title shows the course table's name as it is: licence sections have their
         // own ("Grand Valley Test Section"), and a course without one shows no title.
@@ -438,6 +442,7 @@ void RaceScreen::start(App& app, const Replay* replay) {
     else if (!replay && preset_.prerace)
         open_prerace_menu(app);
     if (preset_.demo && !replay) start_demo();
+    load_step_ = LoadStep::None;
     LOG_INFO("Race: loaded in %.0f ms",
              double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()));
     if (debug_) {
@@ -781,10 +786,9 @@ std::vector<ExactCarSource> RaceScreen::balanced_opponent_sources() {
 bool RaceScreen::build_vehicle(App& app) {
     // The car files read for this build, and what its cars shared, are let go with it.
     struct LetGo {
-        std::map<std::string, std::shared_ptr<const Bytes>>& files;
-        gtm1::SharedBuilds& shared;
-        ~LetGo() { files.clear(), shared.clear(); }
-    } let_go{read_files_, shared_builds_};
+        RaceScreen& r;
+        ~LetGo() { r.ahead_opponents_.reset(), r.read_files_.clear(), r.shared_builds_.clear(); } // (its threads use both)
+    } let_go{*this};
     drop_vehicle();
     if (!load_program_data(app)) {
         kept_opponents_.clear(); // (no race to build them for)
@@ -802,7 +806,7 @@ bool RaceScreen::build_vehicle(App& app) {
             race_no_rubber_band_ ||
             game::career_no_rubber_band(launch_.request.mode, launch_.request.expert_catch_up);
         cfg.tire_wear = race_tire_wear_;
-        cfg.tire_scrub_in = race_spec_.mode == race::WearMode::Original;
+        cfg.tire_scrub_in = session_spec().mode == race::WearMode::Original;
         cfg.opponent_sources = balanced_opponent_sources();
         cfg.player_slot = race_player_slot_;
         // The event's start (standing / rolling), car count and time limit.
@@ -913,6 +917,7 @@ bool RaceScreen::build_vehicle(App& app) {
         }
         cfg.exact = std::move(o);
         std::string err;
+        start_opponents_ahead(app);
         field_ = create_field_shown(app, cfg, &err); // (the loading screen while the CPU drivers practise)
         if (field_) setup_multiclass(*field_); // (Race Edition)
         if (!field_) {
@@ -1079,6 +1084,182 @@ void RaceScreen::bind_camera_car(CameraRig& cam, std::optional<const CarVisual*>
     if (v) cam.set_car_mounts(v->mounts()); // the driver's eye and the chase point of that car (issue 249)
 }
 
+// An opponent's model and paint, its mod body and the key its model is shared and kept by.
+RaceScreen::OpponentLook RaceScreen::opponent_look(App& app, int i, const std::string& label, const std::string& model, int paint) {
+    OpponentLook o;
+    o.model = model;
+    o.paint = paint;
+    if (online_ && size_t(i) < net_.paint.size())
+        LOG_INFO("Online: %s's %s in paint %d (chosen %d)", net_.names[size_t(i)].c_str(), o.model.c_str(), o.paint,
+                 net_.paint[size_t(i)]);
+    // A mod car's own body (glTF, or the stretched donor shell) and rim, as the player's
+    // car gets them; disc cars have none.
+    std::string base = db_.car(label) ? label : "";
+    if (base.empty())
+        if (const data::CarVariant* cv = db_.variant(label)) base = cv->car;
+    if (db_.mod_car(base)) o.bm = body_mod_for_car(db_, base, o.paint, car_scene()), o.mod_car = base;
+    // Online: another player's garage car on its fitted wheels (a mod wheel's when installed here; else its own). The
+    // fitted wheel is the garage's (OnlineCar::wheel, never a mod car's own), so it goes on all four, as its owner sees
+    // it, even when it is the car's own front rim.
+    if (online_ && size_t(i) < net_.wheel.size() && !net_.wheel[size_t(i)].empty()) {
+        const bool here = app.vfs()->exists("wheel/" + net_.wheel[size_t(i)]);
+        if (here) o.bm.fit_wheel(net_.wheel[size_t(i)]);
+        LOG_INFO("Online: %s's car on wheels %s%s", net_.names[size_t(i)].c_str(), net_.wheel[size_t(i)].c_str(),
+                 here ? "" : " (not here: its own)");
+    }
+    read_rear_rims(app, o.bm);
+    read_turning_rims(app, o.bm);
+    o.key = {(o.mod_car.empty() ? o.model : base) + (o.bm.wheel.empty() ? "" : "/" + o.bm.wheel) +
+                 (o.bm.own_rear_wheel() ? "/rear:" + o.bm.wheel_rear : ""),
+             o.paint};
+    return o;
+}
+
+// Its model, on any thread: the disc is read by one builder at a time (`disc`). Null when it cannot be built; a car or
+// wheel file that cannot be read throws.
+std::shared_ptr<CarVisual> RaceScreen::build_opponent(App& app, const OpponentLook& o, std::mutex& disc) const {
+    const auto in_turn = [&disc](std::function<std::optional<Bytes>()> read) -> std::function<std::optional<Bytes>()> {
+        if (!read) return read;
+        return [&disc, read = std::move(read)] {
+            std::lock_guard lock(disc);
+            return read();
+        };
+    };
+    std::shared_ptr<const Bytes> f, wf;
+    {
+        std::lock_guard lock(disc);
+        f = read_car(app, o.model);
+        if (!o.bm.wheel.empty()) wf = read_once(app, "wheel/" + o.bm.wheel);
+    }
+    if (!f || f->empty()) return nullptr;
+    try {
+        WheelSpec ws;
+        // (A mod car shares its donor's model: the model's disc car has the donor's tyres and track.)
+        if (auto w = o.mod_car.empty() ? wheel_spec_from_database(db_, o.model) : wheel_spec_for_car(db_, o.mod_car)) ws = *w;
+        std::unique_lock lock(disc);
+        const ShowroomFiles sh = read_showroom(app, o.model, wf ? o.bm.wheel : "");
+        lock.unlock();
+        return std::make_shared<CarVisual>(*app.gpu(), *f, o.model, ws, o.paint, wf ? ByteSpan(*wf) : ByteSpan{}, o.bm,
+                                           sh.car_span(), sh.wheel_span(), in_turn(sh.stand_in), in_turn(sh.tyre),
+                                           race::CarBuild{&shared_builds_, false});
+    } catch (const std::exception& e) {
+        LOG_WARN("Race: opponent model %s: %s", o.model.c_str(), e.what());
+    } catch (...) { // (parallel_for's work must not throw)
+        LOG_WARN("Race: opponent model %s: unknown error", o.model.c_str());
+    }
+    return nullptr;
+}
+
+void RaceScreen::dress_opponent(CarVisual& v) const {
+    v.set_full_detail(full_car_detail_);
+    if (brake_parts_) v.set_brake_parts(*brake_parts_);
+}
+
+// The opponents' models built on their own threads while the CPU drivers practise. Which car a model is for is known
+// before the race is (its label and the colour the grid gives it); one the race then wants otherwise is built after it, as
+// all were. Finished models wait for this thread to upload them (pump), only a few at a time: their textures are large.
+class RaceScreen::AheadOpponents {
+public:
+    AheadOpponents(RaceScreen& race, App& app, std::vector<OpponentLook> looks) : race_(race), app_(app), looks_(std::move(looks)) {
+        made_.resize(looks_.size()), uploads_.resize(looks_.size());
+        const unsigned n = std::min<unsigned>(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u), unsigned(looks_.size()));
+        try {
+            for (unsigned i = 0; i < n; ++i) pool_.emplace_back([this] { work(); });
+        } catch (const std::system_error&) { // (fewer threads, or none: load_opponent_cars builds the rest)
+            if (pool_.empty()) finished_ = looks_.size();
+        }
+    }
+    ~AheadOpponents() {
+        {
+            std::lock_guard lock(m_);
+            stop_ = true;
+        }
+        room_.notify_all();
+        for (std::thread& t : pool_) t.join();
+    }
+    // Uploads a finished model, if there is one. False once all are done.
+    bool pump() {
+        std::unique_lock lock(m_);
+        if (ready_.empty()) return finished_ < looks_.size();
+        const size_t k = ready_.front();
+        ready_.pop_front();
+        lock.unlock();
+        try {
+            uploads_[k].run();
+            race_.dress_opponent(*made_[k]);
+            done_[looks_[k].key] = std::move(made_[k]);
+        } catch (const std::exception& e) {
+            LOG_WARN("Race: opponent model %s: %s", looks_[k].model.c_str(), e.what());
+        }
+        made_[k].reset();
+        lock.lock();
+        ++finished_;
+        lock.unlock();
+        room_.notify_one();
+        return true;
+    }
+    race::KeptModels<CarVisual>::Map take() { return std::exchange(done_, {}); }
+
+private:
+    void work() {
+        std::unique_lock lock(m_);
+        for (;;) {
+            room_.wait(lock, [&] { return stop_ || next_ == looks_.size() || ready_.size() < 4; });
+            if (stop_ || next_ == looks_.size()) return;
+            const size_t k = next_++;
+            lock.unlock();
+            std::shared_ptr<CarVisual> v;
+            try {
+                render::DeferredUploads::Scope scope(uploads_[k]);
+                v = race_.build_opponent(app_, looks_[k], disc_);
+            } catch (...) { // (load_opponent_cars tries again, and says what is wrong)
+            }
+            lock.lock();
+            if (v) made_[k] = std::move(v), ready_.push_back(k);
+            else ++finished_;
+        }
+    }
+
+    RaceScreen& race_;
+    App& app_;
+    const std::vector<OpponentLook> looks_;
+    std::vector<std::shared_ptr<CarVisual>> made_;
+    std::vector<render::DeferredUploads> uploads_;
+    race::KeptModels<CarVisual>::Map done_; // (the main thread's)
+    std::mutex m_, disc_;
+    std::condition_variable room_;
+    std::deque<size_t> ready_;
+    size_t next_ = 0, finished_ = 0;
+    bool stop_ = false;
+    std::vector<std::thread> pool_;
+};
+
+void RaceScreen::start_opponents_ahead(App& app) {
+    ahead_opponents_.reset();
+    if (online_ || !app.gpu() || race_opponents_.empty()) return;
+    const std::shared_ptr<const race::CustomPaints> custom = race::custom_paints();
+    std::vector<OpponentLook> looks;
+    std::set<race::KeptModels<CarVisual>::Key> seen;
+    for (size_t i = 0; i < race_opponents_.size(); ++i) {
+        const std::string& label = race_opponents_[i];
+        const data::CarVariant* cv = db_.car(label) ? nullptr : db_.variant(label);
+        const data::Car* c = db_.car(cv ? cv->car : label);
+        const std::string model = c ? db_.model_of(*c) : std::string();
+        if (model.empty()) continue;
+        const int chosen = i < race_opponent_paints_.size() ? race_opponent_paints_[i] : -1;
+        const std::string key = paint_key(db_, label, model);
+        const bool one = colors_.id_at(key, 1) == 0xFFFFFFFFu && !custom->at(key, chosen); // (the one colour it has)
+        if (!one && chosen < 0) continue; // (drawn with the race)
+        OpponentLook o = opponent_look(app, int(i), label, model, one ? 0 : chosen);
+        if (kept_opponents_.has(o.key) || !seen.insert(o.key).second) continue;
+        looks.push_back(std::move(o));
+    }
+    if (!looks.empty()) ahead_opponents_ = std::make_shared<AheadOpponents>(*this, app, std::move(looks));
+}
+
+// Whether there is more to come of them (nothing to do: false).
+bool RaceScreen::pump_opponents_ahead() { return ahead_opponents_ && ahead_opponents_->pump(); }
+
 // The opponents' cars as drawn and heard (a race's field, a free practice's): their paints (the event's entry ids, else the
 // game's draw), models and engine notes.
 void RaceScreen::load_opponent_cars(App& app, const RaceField& f) {
@@ -1147,44 +1328,11 @@ void RaceScreen::load_opponent_cars(App& app, const RaceField& f) {
             if (const std::shared_ptr<const Bytes> cf = read_car(app, player_model); cf && !cf->empty())
                 build_player_visual(app, player_model, *cf);
     }
-    // Each opponent's model and paint, its mod body and the key its model is shared and kept by.
-    struct Opponent {
-        std::string model;
-        int paint = 0;
-        CarBodyMod bm;
-        std::string mod_car; // a mod car's label: its own tyre sizes and track place the wheels
-        race::KeptModels<CarVisual>::Key key;
-    };
-    std::vector<Opponent> opponents;
+    std::vector<OpponentLook> opponents;
     std::set<race::KeptModels<CarVisual>::Key> keys;
     for (int i = 0; i < f.opponents(); ++i) {
-        Opponent& o = opponents.emplace_back();
-        o.model = f.opponent_model(i);
-        o.paint = std::max(0, paints[size_t(i) + 1]);
-        if (online_ && size_t(i) < net_.paint.size())
-            LOG_INFO("Online: %s's %s in paint %d (chosen %d)", net_.names[size_t(i)].c_str(), o.model.c_str(),
-                     o.paint, net_.paint[size_t(i)]);
-        // A mod car's own body (glTF, or the stretched donor shell) and rim, as the player's
-        // car gets them; disc cars have none.
-        std::string l = f.opponent_label(i), base = db_.car(l) ? l : "";
-        if (base.empty())
-            if (const data::CarVariant* cv = db_.variant(l)) base = cv->car;
-        if (db_.mod_car(base)) o.bm = body_mod_for_car(db_, base, o.paint, car_scene()), o.mod_car = base;
-        // Online: another player's garage car on its fitted wheels (a mod wheel's when installed here; else its own). The
-        // fitted wheel is the garage's (OnlineCar::wheel, never a mod car's own), so it goes on all four, as its owner sees
-        // it, even when it is the car's own front rim.
-        if (online_ && size_t(i) < net_.wheel.size() && !net_.wheel[size_t(i)].empty()) {
-            const bool here = app.vfs()->exists("wheel/" + net_.wheel[size_t(i)]);
-            if (here) o.bm.fit_wheel(net_.wheel[size_t(i)]);
-            LOG_INFO("Online: %s's car on wheels %s%s", net_.names[size_t(i)].c_str(), net_.wheel[size_t(i)].c_str(),
-                     here ? "" : " (not here: its own)");
-        }
-        read_rear_rims(app, o.bm);
-        read_turning_rims(app, o.bm);
-        o.key = {(o.mod_car.empty() ? o.model : base) + (o.bm.wheel.empty() ? "" : "/" + o.bm.wheel) +
-                     (o.bm.own_rear_wheel() ? "/rear:" + o.bm.wheel_rear : ""),
-                 o.paint};
-        keys.insert(o.key);
+        opponents.push_back(opponent_look(app, i, f.opponent_label(i), f.opponent_model(i), std::max(0, paints[size_t(i) + 1])));
+        keys.insert(opponents.back().key);
     }
     // The last build's models this field draws again (the others let go before any is built), each starting its looks
     // afresh, as a new model would.
@@ -1192,55 +1340,29 @@ void RaceScreen::load_opponent_cars(App& app, const RaceField& f) {
     std::map<std::pair<std::string, int>, std::shared_ptr<CarVisual>> by_model = kept_opponents_.take(custom, pack, keys);
     for (const auto& [key, v] : by_model)
         if (v) v->reset_looks();
+    if (ahead_opponents_) // (and those built while the CPU drivers practised)
+        for (auto& [key, v] : ahead_opponents_->take())
+            if (keys.count(key) && !by_model[key]) by_model[key] = v;
     // The models not kept are built on as many threads as there are cores (0, not known: one), at most five, a group of
     // that many at a time: each group's uploads, left for this thread (render::DeferredUploads), run before the next
     // starts, so only a group's textures wait for them. The disc is read by one builder at a time (a mod's files come
     // from its archive).
     const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 5u);
-    std::vector<const Opponent*> todo;
+    std::vector<const OpponentLook*> todo;
     std::set<race::KeptModels<CarVisual>::Key> queued;
-    for (const Opponent& o : opponents)
+    for (const OpponentLook& o : opponents)
         if (!by_model[o.key] && queued.insert(o.key).second) todo.push_back(&o);
     std::vector<std::shared_ptr<CarVisual>> built(todo.size());
     std::vector<render::DeferredUploads> uploads(todo.size());
     std::mutex disc;
     std::exception_ptr failed; // (a car or wheel file that cannot be read fails the race's start)
-    const auto in_turn = [&disc](std::function<std::optional<Bytes>()> read) -> std::function<std::optional<Bytes>()> {
-        if (!read) return read;
-        return [&disc, read = std::move(read)] {
-            std::lock_guard lock(disc);
-            return read();
-        };
-    };
     auto build = [&](size_t k) {
-        const Opponent& o = *todo[k];
         render::DeferredUploads::Scope scope(uploads[k]);
-        std::shared_ptr<const Bytes> f, wf;
         try {
-            std::lock_guard lock(disc);
-            f = read_car(app, o.model);
-            if (!o.bm.wheel.empty()) wf = read_once(app, "wheel/" + o.bm.wheel);
+            built[k] = build_opponent(app, *todo[k], disc);
         } catch (...) {
             std::lock_guard lock(disc);
             failed = std::current_exception();
-            return;
-        }
-        if (!f || f->empty()) return;
-        try {
-            WheelSpec ws;
-            // (A mod car shares its donor's model: the model's disc car has the donor's tyres and track.)
-            if (auto w = o.mod_car.empty() ? wheel_spec_from_database(db_, o.model) : wheel_spec_for_car(db_, o.mod_car))
-                ws = *w;
-            std::unique_lock lock(disc);
-            const ShowroomFiles sh = read_showroom(app, o.model, wf ? o.bm.wheel : "");
-            lock.unlock();
-            built[k] = std::make_shared<CarVisual>(*app.gpu(), *f, o.model, ws, o.paint, wf ? ByteSpan(*wf) : ByteSpan{},
-                                                   o.bm, sh.car_span(), sh.wheel_span(), in_turn(sh.stand_in),
-                                                   in_turn(sh.tyre), race::CarBuild{&shared_builds_, false});
-        } catch (const std::exception& e) {
-            LOG_WARN("Race: opponent model %s: %s", o.model.c_str(), e.what());
-        } catch (...) { // (parallel_for's work must not throw)
-            LOG_WARN("Race: opponent model %s: unknown error", o.model.c_str());
         }
     };
     for (size_t first = 0; first < todo.size(); first += threads) {
@@ -1252,14 +1374,13 @@ void RaceScreen::load_opponent_cars(App& app, const RaceField& f) {
             try {
                 uploads[k].run();
                 std::shared_ptr<CarVisual>& v = by_model[todo[k]->key] = std::move(built[k]);
-                v->set_full_detail(full_car_detail_);
-                if (brake_parts_) v->set_brake_parts(*brake_parts_);
+                dress_opponent(*v);
             } catch (const std::exception& e) {
                 LOG_WARN("Race: opponent model %s: %s", todo[k]->model.c_str(), e.what());
             }
         }
     }
-    for (const Opponent& o : opponents) opp_visuals_.push_back(by_model[o.key]);
+    for (const OpponentLook& o : opponents) opp_visuals_.push_back(by_model[o.key]);
     kept_opponents_.keep(std::move(by_model), custom, pack);
     // Engine notes of the opponents (the sound bank their fitted parts pick) and their extra sounds.
     std::vector<OpponentEngines::Car> sounds;

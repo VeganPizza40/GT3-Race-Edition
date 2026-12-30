@@ -38,8 +38,11 @@ void RaceScreen::start_free_run(App& app) {
         qual_plan_.start = qual_stage();
         qual_fitted_ = true;
         LOG_INFO("Race: qualifying on %s", race::tire_choice_name(qual_plan_.start).c_str());
-        fit_tires(app);
     }
+    // Qualifying is a run for lap time: Realistic wear whatever the race's rate, so no CPU driver saves its tires in it.
+    qual_wear_ = qualifying && race_tire_wear_ == 1 && race_spec_.mode != race::WearMode::Realistic;
+    if (qual_wear_) LOG_INFO("Race: qualifying with Realistic tire wear");
+    if (qual_fitted_ || qual_wear_) set_tire_sources(courses_[size_t(course_sel_)].label); // (restart() builds the cars)
     free_run_ = true;
     quick_ = prerace_ = false;
     race_mode_ = false;
@@ -72,10 +75,10 @@ void RaceScreen::end_free_run(App& app) {
     }
     free_run_ = false;
     race_mode_ = true;
-    if (qual_fitted_) { // (qualifying's set off: the race's plan)
-        qual_fitted_ = false;
-        fit_tires(app);
-        player_tires_changed_ = false;
+    if (qual_fitted_ || qual_wear_) { // (qualifying's set and wear off: the race's plan; restart() builds the cars)
+        if (qual_fitted_) player_tires_changed_ = false;
+        qual_fitted_ = qual_wear_ = false;
+        set_tire_sources(courses_[size_t(course_sel_)].label);
     }
     restart();
     open_prerace_menu(app);
@@ -410,8 +413,10 @@ void RaceScreen::update_quick_menu(App& app, double dt) {
     const std::string& a = choice.item;
     const QmAction act = quick_menu_action(choice.action);
     if (choice.page == "root" && act != QmAction::Option && act != QmAction::Records && act != QmAction::Logger) {
+        // (Race Edition's SETTING opens over the same race: it goes on, where stopping and starting it again built it twice)
+        const bool stays = act == QmAction::Setting && sport_menus() && !(concept_menus() && launch_.request.car_parts);
         if (preview_) stop_preview(app);
-        stop_backdrop(app, act != QmAction::Start); // the race behind the menu (START builds the run's race itself)
+        if (!stays) stop_backdrop(app, act != QmAction::Start); // the race behind the menu (START builds the run's race itself)
     }
     if (choice.page != "root") { // yes/no dialogs (the popup has closed itself)
         if (choice.page == "exit_sure" && act == QmAction::Exit) { // "Retire from championship?" Yes
@@ -732,13 +737,14 @@ void RaceScreen::fit_tires(App& app) {
 // Ours (Quick race's custom race): the player's and the opponents' cars on their tire plans, each set tuned for the race's
 // wear rate (with tire wear); a car without a plan, or without its sets, on its own tires.
 void RaceScreen::set_tire_sources(const std::string& course) {
+    const race::RaceSpec spec = session_spec();
     auto source = [&](const std::string& label, const race::TirePlan& plan) -> std::optional<ExactCarSource> {
         if (plan.start < 0) return std::nullopt;
         std::optional<ExactCarSource> src = car_source_on_tires(db_, label, plan.start, course);
         if (src) {
             src->stop_tires = race::stop_tire_parts(db_, label, plan);
             if (race_tire_wear_ == 1) {
-                const race::PlanTuning t = race::plan_tuning(db_, label, plan, race_spec_);
+                const race::PlanTuning t = race::plan_tuning(db_, label, plan, spec);
                 src->tire_tune = t.tune, src->stay_out_lap = t.stay_out_lap;
                 LOG_INFO("Race: %s's tires: wear x%.2f, grip x%.2f, floor %.2f; stays out from lap %d", label.c_str(),
                          double(t.tune[0].wear), double(t.tune[0].grip), double(t.tune[0].floor), int(t.stay_out_lap));

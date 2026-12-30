@@ -952,7 +952,7 @@ private:
             return;
         }
         auto data = std::make_shared<game::GtData>();
-        if (!data->load(menu::flow::vfs_reader(*app.vfs()))) {
+        if (!data->load(*app.vfs())) {
             error_ = data->error();
             return;
         }

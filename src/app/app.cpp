@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/mod_shop.h"
+#include "app/menu_data.h"
 #include "base/edition.h"
 #include "game/race_classes.h"
 #include "base/hitch.h"
@@ -18,6 +19,7 @@
 #include "gt3r_version.h"
 #include "formats/png_reader.h"
 #include "formats/png_writer.h"
+#include "formats/model/level_store.h"
 #include "formats/texture_pack.h"
 #include "game/gt_mode.h"
 #include "game/gt_mode_menu.h"
@@ -270,6 +272,7 @@ bool App::init(int argc, char** argv) {
     const std::string cache = platform::cache_dir(data_dir_);
     if (cache != data_dir_) SDL_CreateDirectory(cache.c_str());
     gpu_opts.pipeline_cache = cache + "vulkan_pipelines.cache";
+    level_store::set_folder(cache + "car_levels/"); // (heavy mod cars' lighter copies)
     show_fps_ = to_lower(config_.get("video", "show_fps").value_or("off")) == "on";
     gamma_ = render::parse_gamma(config_.get("video", "gamma").value_or(""));
     // [video] render_scale = auto | 0.5..4.0 | <lines>p (auto: native on desktop, capped on mobile)
@@ -496,7 +499,8 @@ void App::apply_language() {
     if (!vfs_) return;
     if (const char* env = std::getenv("GT3R_LANG"); env && *env)
         if (std::optional<Language> l = text::language_from_code(env); l && has_menus(*l)) {
-            vfs_->set_language(*l);
+            forget_menu_data();
+    vfs_->set_language(*l);
             return;
         }
     const std::optional<Language> want = text::language_from_code(config_.get("gt3menu", language_key()).value_or(""));
@@ -511,6 +515,7 @@ void App::set_language(const std::string& code) {
     config_.set("gt3menu", language_key(), code);
     save_config();
     if (vfs_->language() == *l) return;
+    forget_menu_data();
     vfs_->set_language(*l);
     game::close_gt_mode(); // its data follows the language (units, money, names)
 }
@@ -528,6 +533,7 @@ void App::apply_mod_guard() {
 
 void App::rescan_mods() {
     if (!vfs_) return;
+    forget_menu_data();
     vfs_->scan_mods(mods_dir(), &config_);
     apply_mod_guard();
     gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true); // (the mods' GT4 courses made so far)
@@ -549,7 +555,7 @@ void App::set_gt4_disc(const std::string& path) {
     save_config();
     if (!vfs_) return;
     gt4_prebuild_.reset();
-    race::forget_course_ahead(); // (its thread reads through the Vfs)
+    forget_menu_data(), race::forget_course_ahead(); // (their threads read through the Vfs)
     gt4::attach(*vfs_, path, data_dir_ + "gt4", true);
     vfs_->set_made_mod(gt4::kCarsModId, path.empty() ? std::string() : gt4::cars_folder(data_dir_ + "gt4"));
     rescan_mods(); // the course lists are made again with the mods
@@ -566,7 +572,7 @@ void App::poll_gt4() {
     }
     if (!vfs_ || !gt4_prebuild_ || !gt4_prebuild_->ready() || screens_.size() != 1 || !screens_.back()->update_prompts()) return;
     gt4_prebuild_->take();
-    race::forget_course_ahead(); // (its thread reads through the Vfs; the Prebuild's only the GT3 disc under it)
+    forget_menu_data(), race::forget_course_ahead(); // (their threads read through the Vfs; the Prebuild's only the GT3 disc under it)
     gt4::attach(*vfs_, gt4_disc(), data_dir_ + "gt4", true);
     vfs_->set_made_mod(gt4::kCarsModId, gt4::cars_folder(data_dir_ + "gt4"));
     rescan_mods();
@@ -578,6 +584,7 @@ void App::set_mod_enabled(const std::string& id, bool enabled) {
     config_.set(vfs_->mods_section(), id, enabled ? "on" : "off"); // this disc's choice
     save_config();
     mod_guard_.turned(id, enabled);
+    forget_menu_data();
     vfs_->set_mod_enabled(id, enabled);
     apply_mod_shaders();
     texture_pack::set_pack(vfs_->textures());
@@ -1018,6 +1025,7 @@ void App::close_disc() {
     race::set_custom_paints(nullptr);
     race::forget_program_data();
     race::forget_course_ahead(); // its thread reads this disc and uses the GPU context
+    forget_menu_data();
     vfs_.reset();
     apply_mod_shaders(); // (none without a disc)
     disc_.reset();

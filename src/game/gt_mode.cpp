@@ -338,7 +338,11 @@ const std::map<std::string, std::string>& GtData::name_entry_chars(const std::st
     return kNone;
 }
 
-bool GtData::load(const Reader& read) {
+bool GtData::load(const Vfs& vfs) {
+    return load([&vfs](const std::string& p) { return vfs.read(p); }, &vfs);
+}
+
+bool GtData::load(const Reader& read, const Vfs* vfs) {
     try {
         // The disc's regional data set and the game's language (disc/region.h): the database
         // and game config; the units, money and names.
@@ -348,7 +352,7 @@ bool GtData::load(const Reader& read) {
         language = language_of(read);
         units = language_units(language);
         money_scale = gt3r::money_scale(language);
-        if (!db.load(read, std::string(rd.db_suffix()))) {
+        if (!(vfs ? db.load(*vfs) : db.load(read, std::string(rd.db_suffix())))) {
             error_ = db.player_error();
             return false;
         }

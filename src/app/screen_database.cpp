@@ -160,7 +160,7 @@ private:
         // The GT Mode data (the region's database and game config): prices and the events' rules as
         // the game has them, through the same rules as the dealers and races (GtMode).
         auto data = std::make_shared<game::GtData>();
-        if (!data->load(menu::flow::vfs_reader(*app.vfs()))) {
+        if (!data->load(*app.vfs())) {
             error_ = data->error();
             return;
         }

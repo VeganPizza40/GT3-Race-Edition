@@ -35,6 +35,9 @@
 #include <vector>
 
 namespace gt3r {
+class Vfs;
+}
+namespace gt3r {
 struct CoreImage;
 }
 
@@ -61,7 +64,8 @@ public:
     using Reader = std::function<std::optional<Bytes>(const std::string&)>;
     // Loads the disc region's data set (disc/region.h: database/paramdb<suffix>.db + strings,
     // the game config), database/carcolor.db and menu/gt_mode.mbl. Returns false with error().
-    bool load(const Reader& read);
+    bool load(const Reader& read) { return load(read, nullptr); }
+    bool load(const Vfs& vfs); // (its cars from the shared list: CarDatabase::load)
     const std::string& error() const { return error_; }
 
     data::CarDatabase db;
@@ -179,6 +183,7 @@ private:
     std::string name_language_ = "US";
     race::CarColors colors_;
     std::map<u32, std::pair<std::string, std::string>> color_names_; // id -> {the language's, the first}
+    bool load(const Reader& read, const Vfs* vfs);
     std::string error_;
 };
 

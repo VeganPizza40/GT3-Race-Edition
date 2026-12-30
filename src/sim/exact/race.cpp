@@ -15,6 +15,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <tuple>
 #include <atomic>
 #include <condition_variable>
 #include <exception>
@@ -920,9 +921,21 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         if (std::getenv("GT3R_PACE_LOG")) std::fprintf(stderr, "pace: road 0x%016llx, %d passes\n", (unsigned long long)course_->road_hash, passes);
         const char* line = std::getenv("GT3R_PACE_LINE"); // (dev: 0 = the main line as it is)
         const bool own = !(line && line[0] == '0');
-        sh->path = pace_path(course_->ai, course_->road.walls, F(float(2.3 * (clear ? std::atof(clear) : 1.0))),
-                             own ? course_->query.get() : nullptr, F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash))),
-                             passes, rev3 ? course_nudges(course_->road_hash) : std::vector<PaceNudge>());
+        const F off_walls = F(float(2.3 * (clear ? std::atof(clear) : 1.0)));
+        const F margin = F(float(edge ? std::atof(edge) : course_->pace_edge > 0 ? course_->pace_edge : course_edge(course_->file_hash)));
+        // The last race's line, kept while its course is (a rebuild of a race would work out the same one again).
+        static std::mutex kept_m;
+        static std::weak_ptr<const RaceCourse> kept_course;
+        static std::tuple<u32, u32, bool, int, bool> kept_how;
+        static PacePath kept_path;
+        const std::tuple<u32, u32, bool, int, bool> how{off_walls.bits, margin.bits, own, passes, rev3};
+        std::lock_guard<std::mutex> lock(kept_m);
+        if (kept_course.lock() != course_ || kept_how != how) {
+            kept_path = pace_path(course_->ai, course_->road.walls, off_walls, own ? course_->query.get() : nullptr, margin, passes,
+                                  rev3 ? course_nudges(course_->road_hash) : std::vector<PaceNudge>());
+            kept_course = course_, kept_how = how;
+        }
+        sh->path = kept_path;
     }
     if (!sh->path.ok()) return;
     if (const char* f = std::getenv("GT3R_PACE_PATH"))

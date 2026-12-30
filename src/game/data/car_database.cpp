@@ -105,12 +105,56 @@ DriverSide country_driver_side(std::string_view maker_country) {
     return country_drives_on_left(maker_country) ? DriverSide::Right : DriverSide::Left;
 }
 
+namespace {
+
+struct SharedDatabase {
+    std::mutex mutex;
+    std::shared_ptr<const CarDatabase> db;
+    std::string key;
+    std::weak_ptr<const Vfs> vfs;
+};
+SharedDatabase g_shared;
+
+// All a database is made of: the set, the language, the mods' names and each of their files with its time.
+std::string shared_key(const Vfs& vfs, const std::optional<std::string>& suffix,
+                       const std::vector<std::pair<std::string, std::string>>& titles) {
+    std::string key = suffix.value_or("?") + "\n";
+    for (const char* file : {Vfs::kLanguageFile, Vfs::kModCarsList})
+        if (const std::optional<Bytes> b = vfs.read(file)) key.append(b->begin(), b->end()), key += "\n";
+    std::string times;
+    for (std::string_view line : split(key, '\n'))
+        if (const size_t tab = line.find('\t'); tab != std::string_view::npos)
+            times += std::to_string(host_file_mtime(std::string(line.substr(tab + 1))).value_or(0)) + " ";
+    for (const auto& [id, title] : titles) times += id + "=" + title + "\n";
+    return key + times;
+}
+
+} // namespace
+
 bool CarDatabase::load(const Vfs& vfs, std::optional<std::string> suffix) {
     std::vector<std::pair<std::string, std::string>> titles; // (what Race Edition calls each mod's class)
     for (const ModInfo& m : vfs.mods()) titles.emplace_back(m.id, m.made ? "" : m.name.empty() ? m.id : m.name);
-    game::set_mod_titles(std::move(titles));
-    // The reader serves mods/.cars and the region file.
-    return load([&](const std::string& p) { return vfs.read(p); }, std::move(suffix));
+    const std::string key = shared_key(vfs, suffix, titles);
+    std::lock_guard lock(g_shared.mutex);
+    if (!g_shared.db || g_shared.key != key || g_shared.vfs.lock().get() != &vfs) {
+        game::set_mod_titles(std::move(titles));
+        g_shared.db.reset();
+        auto db = std::make_shared<CarDatabase>();
+        // The reader serves mods/.cars and the region file.
+        if (!db->load([&](const std::string& p) { return vfs.read(p); }, std::move(suffix)) || vfs.weak_from_this().expired()) {
+            *this = std::move(*db); // (not kept: an error, or a Vfs that cannot be told from another)
+            return error_.empty();
+        }
+        g_shared.db = std::move(db), g_shared.key = key, g_shared.vfs = vfs.weak_from_this();
+    }
+    *this = *g_shared.db;
+    shared_ = g_shared.db;
+    return true;
+}
+
+void CarDatabase::forget_shared() {
+    std::lock_guard lock(g_shared.mutex);
+    g_shared.db.reset(), g_shared.key.clear(), g_shared.vfs.reset();
 }
 
 bool CarDatabase::load(const Volume& vol, std::optional<std::string> suffix) {

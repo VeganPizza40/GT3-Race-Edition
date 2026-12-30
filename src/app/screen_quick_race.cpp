@@ -50,6 +50,7 @@
 #include "race/tire_strategy.h"
 #include "app/app.h"
 #include "app/gt_mode_titles.h"
+#include "app/menu_data.h"
 #include "app/online_pickers.h"
 #include "app/opponent_grid.h"
 #include "app/screen_race.h"
@@ -577,13 +578,17 @@ private:
             error_ = "No disc loaded";
             return;
         }
+        const struct Timed {
+            u64 t0 = SDL_GetTicksNS();
+            ~Timed() { LOG_INFO("Quick race: page opened in %.0f ms", double(SDL_GetTicksNS() - t0) / 1e6); }
+        } timed;
         if (!db_.load(*app.vfs())) {
             error_ = db_.player_error();
             return;
         }
         car_picker_.set_database(db_);
-        auto data = std::make_shared<game::GtData>();
-        if (!data->load(menu::flow::vfs_reader(*app.vfs()))) LOG_WARN("Quick race: GT mode data: %s", data->error().c_str());
+        const std::shared_ptr<const MenuData> menus = menu_data(app);
+        const std::shared_ptr<const game::GtData> data = menus->gt ? menus->gt : std::make_shared<const game::GtData>();
         gt_ = std::make_unique<game::GtMode>(data);
         concept_ = data->game == GameKind::Concept;
         power_hp_ = app.vfs() && language_units(app.vfs()->language()).power_hp;
@@ -667,7 +672,7 @@ private:
     // Every event, by category: the GT Mode leagues in their menus' order, the licence tests,
     // the machine tests, then arcade mode's single race classes and time trials.
     void build_events(App& app, const game::GtData& data) {
-        std::map<std::string, std::string> titles = game_menu_titles(*app.vfs(), app.language());
+        std::map<std::string, std::string> titles = menu_data(app)->titles;
         add_mod_event_titles(titles, data.catalog, data.db); // (mod events: their own titles)
         const game::Catalog& cat = data.catalog;
         auto playable = [&](const std::string& code) {
@@ -1380,8 +1385,11 @@ private:
         custom_.manual2 = cfg.get(section, "gearbox2").value_or("at") == "mt";
         for (int p = 0; p < 2; ++p)
             custom_.aids[size_t(p)] = std::clamp(std::atoi(cfg.get(section, "aids" + std::to_string(p + 1)).value_or("-1").c_str()), -1, 2);
-        for (const std::string_view g : split(cfg.get(section, "opponent_groups").value_or(""), '|'))
-            if (!trim(g).empty()) custom_.mix.groups.emplace_back(trim(g));
+        const std::string groups = cfg.get(section, "opponent_groups").value_or(""); // (split's pieces look into it)
+        for (const std::string_view g : split(groups, '|')) {
+            const std::string_view k = trim(g); // (one with control characters: written by a build that kept freed memory)
+            if (!k.empty() && std::none_of(k.begin(), k.end(), [](char c) { return u8(c) < 0x20; })) custom_.mix.groups.emplace_back(k);
+        }
         custom_.mix.even = cfg.get(section, "opponent_share").value_or("cars") == "even";
         custom_.mix.seed = u32(std::max(0, std::atoi(cfg.get(section, "opponent_mix").value_or("0").c_str())));
         grid_.set_players(custom_.players);

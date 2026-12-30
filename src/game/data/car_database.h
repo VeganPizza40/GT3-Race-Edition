@@ -390,7 +390,11 @@ class CarDatabase {
 public:
     using Reader = std::function<std::optional<Bytes>(const std::string&)>;
     bool load(const Reader& read, std::optional<std::string> suffix = std::nullopt);
+    // From `vfs`, read once for every screen: while nothing it is made of changes (the disc, its language, the mods' files)
+    // the next loads take the last one's data. Any thread.
     bool load(const Vfs& vfs, std::optional<std::string> suffix = std::nullopt);
+    // The mods were read again or the disc is closing: the next load reads everything afresh.
+    static void forget_shared();
     bool load(const Volume& vol, std::optional<std::string> suffix = std::nullopt);
     const std::string& error() const { return error_; }
     // The player's message for a failed load: "This disc's car database isn't supported yet" when the database is there but
@@ -545,6 +549,7 @@ private:
     mutable std::vector<std::string> mod_car_warnings_;
     std::string error_;
     bool unsupported_ = false;
+    std::shared_ptr<const CarDatabase> shared_; // (what this is a copy of: its records are in that one's memory)
 };
 
 } // namespace gt3r::data

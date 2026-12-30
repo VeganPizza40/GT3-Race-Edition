@@ -107,6 +107,14 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     passes 154 -> 155, off the road as before. One race's mean lap can be 1 s out by chance (a pile-up 4), so use several grids.
     Most hits still: Opera Paris (GT Pack 15 -> 20). Not listed: Super Speedway, Motegi's oval and west course, Beginner Course, Motorland (nothing worth it). Loading: Trial
     Mountain 26 -> 30 s, La Sarthe 32 -> 52 (13 distinct cars). Dirt, ice and snow are GT3's own driver's.
+- **Rules 7** (2026-12-31): *no pass for a gap that only closes under braking.* A car a little quicker than the one ahead (the
+    player, say) fell away from it: into a corner the gap closes because the car ahead brakes first, it took that for being faster, pulled
+    out from 0.6 to 1 s back and lost 0.2 to 0.4 s, at the same corners every lap. Now one it is catching must be 2 m/s slower than its own
+    plan *at that car's place*, within 20 m, and not just given up on (`PaceShared::same_spot`). And in a corner, not yet beside it and no
+    nearer for 0.7 s, it goes back to the line rather than round on the outside.
+    *Results:* the same car behind itself slowed 1 to 2 %, Tsukuba: 20 to 24 m behind (median) against 35 to 39. Seattle, 32 GT Pack cars, five
+    grids: mean lap -0.7 s, wall hits 25 -> 22, passes 101 -> 87. Hong Kong, Laguna, Rome, Trial Mountain (two grids): laps and wall hits level,
+    contact 3 to 13 % less, passes 1 to 15 % fewer. Tried: the first rule alone (Seattle's walls 36); giving up at once in any corner (passes 67) or by any wall (40).
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

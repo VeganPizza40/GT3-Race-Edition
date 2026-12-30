@@ -104,6 +104,7 @@ struct PaceShared {
     std::vector<u8> level; // each car's level (StartEntry::pace_level)
     bool full_grid = false; // the cars start on places of their own (StartEntry::place)
     bool wall_guard = false; // (from pace_rev 5) cars steer off a wall coming up on where they are, not on their line's distance from it
+    bool same_spot = false; // (from pace_rev 7) a car passes only one slower than it at the same place, and gives up in a corner sooner
     F skill = F(1.0f); // the race's speeds as a share of the learned limit
 };
 

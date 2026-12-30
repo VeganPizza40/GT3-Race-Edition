@@ -908,6 +908,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     auto sh = std::make_shared<PaceShared>();
     sh->full_grid = full_grid_;
     sh->wall_guard = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 5; });
+    sh->same_spot = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 7; });
     {
         const char* clear = std::getenv("GT3R_PACE_CLEAR");
         const char* edge = std::getenv("GT3R_PACE_EDGE");

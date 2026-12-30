@@ -697,8 +697,15 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // through in its tow). A car of its own pace counts too, after 2 s in its tow.
     // Or catching it fast (a straight's speed): pulled out to whichever side has room, so it goes by on the straight
     // instead of lifting behind.
+    // (from pace_rev 7: faster at the same place on the road. Into a corner the gap closes because the car ahead brakes first,
+    // and a car that pulled out for that lost 0.2 to 0.4 s a time, every lap at the same corners, and fell away from it.)
+    const auto faster_there = [&] {
+        const size_t q = path.wrap(s64(i0) + ee::to_int(a_ds / kStep));
+        return a_ds < F(20.0f) && kZero <= st.stuck && cars[size_t(ahead)].speed + F(2.0f) < sh.cars[me]->v[q] * sh.skill;
+    };
     const F closing = 0 <= ahead ? c.speed - cars[size_t(ahead)].speed : kZero;
-    const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < (lapping ? F(4.0f) : F(2.5f));
+    const bool catching = 0 <= ahead && F(2.0f) < closing && (a_ds - F(7.0f)) / closing < (lapping ? F(4.0f) : F(2.5f)) &&
+                          (!sh.same_spot || lapping || faster_there());
     // (a car being lapped starts no pass of its own)
     if (!lapped && st.rejoin == 0 && st.pass_car < 0 && 0 <= ahead && (all[size_t(ahead)].pass_car < 0 || lapping) &&
         (catching || ((held || close) && wait < st.stuck && a_ds < (lapping ? F(18.0f) : F(12.0f)) && cars[size_t(ahead)].speed <= c.speed + F(0.5f)))) {
@@ -737,7 +744,9 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
         // (gaining: closer than it has yet been; not gaining for 4 s, or 20 m back: given up)
         if (on && ds < st.pass_best - F(0.3f)) st.pass_best = ds, st.pass_t = kZero;
         else st.pass_t = st.pass_t + c.dt;
-        const bool give_up = !on || F(20.0f) < ds || (F(4.0f) < st.pass_t && F(3.0f) < ds);
+        // (from pace_rev 7: in a corner, not yet beside it and no nearer for 0.7 s: back to the line, not round it on the outside)
+        const bool lost = sh.same_spot && !lapping && F(0.01f) < ee::abs(path.p[i0].kappa) && F(7.0f) < ds && F(0.7f) < st.pass_t;
+        const bool give_up = !on || lost || F(20.0f) < ds || (F(4.0f) < st.pass_t && F(3.0f) < ds);
         if (on && ds < F(-7.0f)) st.pass_car = -1, st.pass_side = 0, st.fr = kZero; // (by: back to the line)
         else if (give_up) st.pass_car = -1, st.pass_side = 0, st.stuck = lapping ? F(-0.5f) : F(-2.0f);
         else {

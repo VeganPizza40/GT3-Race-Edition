@@ -16,6 +16,13 @@ export GT3R_DATA_DIR="$APP/data"
 # Adreno (Turnip): draw without tiled rendering, about 13% faster on an Adreno 650. (It does not stop the GPU hangs seen there.)
 export TU_DEBUG="${TU_DEBUG:+$TU_DEBUG,}sysmem"
 
+# A GPU hang (seen now and then on an Adreno 650) closes the game under Vulkan, unless the kernel keeps its graphics
+# context (msm.context_keepalive); OpenGL ES, slower, was seen to recover without that.
+case "$(cat /sys/module/msm/parameters/context_keepalive 2>/dev/null)" in
+  Y|1) GLES= ;;
+  *) GLES=--gles ;;
+esac
+
 if [ -z "$GT3_DISC" ]; then
   for f in "/storage/roms/ps2/Gran Turismo 3"*.chd "/storage/roms/ps2/Gran Turismo 3"*.iso; do
     [ -f "$f" ] && { GT3_DISC=$f; break; }
@@ -26,4 +33,4 @@ type set_kill >/dev/null 2>&1 && set_kill set "gt3r"
 
 cd "$APP" || exit 1
 # Without a disc image the game opens on its own setup page. The Home button goes back to EmulationStation.
-exec ./gt3r ${GT3_DISC:+"$GT3_DISC"} --guide-quits "$@" >> "$LOG" 2>&1
+exec ./gt3r ${GT3_DISC:+"$GT3_DISC"} --guide-quits $GLES "$@" >> "$LOG" 2>&1

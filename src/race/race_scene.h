@@ -188,6 +188,8 @@ struct CarLook {
     const WheelView* wheels = nullptr;
     WheelTrack* wheel_track = nullptr;
     bool focus = false;
+    // How many pixels a metre across the view fills one metre from the eye (body_level).
+    float pixels = 2000;
     // Showroom rims ([video] showroom_wheels): blurred by turned copies and their filter mask (ours). Off: the modelled rim
     // drawn once, unturned (the ghost car: its screen-door share (DrawItem::fade) and the copies' MSAA samples don't mix).
     bool spin_copies = true;
@@ -233,6 +235,8 @@ public:
     int lod_count() const { return lods_; }
     // [video] full_car_detail = on: LOD 0 (the full-detail body, wheels and textures) at any distance.
     void set_full_detail(bool on) { full_detail_ = on; }
+    // Photo mode: a heavy mod car as its file has it at any size on screen (body_level is not asked).
+    void set_whole(bool on) { whole_ = on; }
     // The GTCI lamp lists (headlamps, tail and brake lamps) in the model frame, and the
     // model frame -> world for a state (the body as drawn).
     const CarLampSet& lamps() const { return lamps_; }
@@ -255,7 +259,7 @@ private:
     // `wheel_fx`: the wheels' brake parts and spin blurs (not for the wet road's mirrored car,
     // whose wheels GT3 draws as its farthest level).
     void add_body_items(std::vector<render::DrawItem>& items, const sim::VehicleState& s, const sim::VehicleSetup& setup,
-                        const CarLook& look, const render::Mat4& pre, int lod, bool wheel_fx) const;
+                        const CarLook& look, const render::Mat4& pre, int lod, int level, bool wheel_fx) const;
     // What one wheel shows this frame (race/wheel_fx.h).
     struct WheelLook {
         bool parts = false;     // the rotor and caliper
@@ -337,6 +341,12 @@ private:
     render::GpuContext* ctx_ = nullptr;
     bool shadow_set_ = false;
     bool full_detail_ = false;
+    bool whole_ = false;
+    bool own_body_ = false;                 // a glTF body: LOD 0 and body_levels_ lighter copies, not the car file's LODs
+    int body_levels_ = 0;
+    std::array<int, 4> rim_levels_{}, turning_levels_{}; // the rims' (LODs kLighterRim on)
+    static constexpr int kLighterRim = 8;   // (past any car file's LODs: gtm1_lod_count)
+    int level_at(const sim::VehicleState& s, const render::Vec3& eye, const CarLook& look) const;
     int lods_ = 1;
 };
 
@@ -350,6 +360,10 @@ render::Mat4 car_matrix(const sim::VehicleState& s);
 // The car LOD at `dist` metres from the camera for a model with `lods` levels: 0 under 30 m, 1 under
 // 80 m, else 2, at most lods - 1; 0 at any distance with `full_detail` ([video] full_car_detail = on).
 int car_lod(float dist, int lods, bool full_detail = false);
+
+// Which copy of a heavy mod car to draw (formats/model/simplify.h; 0 the car as its file has it): the lightest one whose
+// surface is off by less than a pixel at `dist` metres, `pixels` being how many a metre fills one metre away.
+int body_level(float dist, float pixels);
 
 // The car callback's values for a state (gtm1::RunParams::callback; RacePS2Base's frame, 0x1A9B00 on Tokyo-Geneva
 // Europe): ids 1-4 the flaps, 0.5 + 0.5 x (physics §8.8); id 5 the steering, 0.5 + 0.5 steer / lock (0.5 straight

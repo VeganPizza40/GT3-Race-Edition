@@ -1,5 +1,6 @@
 #include "formats/model/build_cache.h"
 #include "base/texel_hash.h"
+#include "formats/model/simplify.h"
 
 namespace gt3r::gtm1 {
 
@@ -62,6 +63,31 @@ void BuildCache::colour_cut(scene::Texture& t, bool wrap_u, bool wrap_v) {
             return t.rgba;
         });
     if (!made) t.rgba = texels;
+}
+
+std::vector<std::vector<scene::Mesh>> BuildCache::lighter(const std::vector<scene::Mesh>& meshes) {
+    std::vector<u64> sums;
+    for (const scene::Mesh& m : meshes) {
+        for (const std::array<u64, 2>& h : {content_hash(m.vertices.data(), m.vertices.size() * sizeof(scene::Vertex)),
+                                            content_hash(m.indices.data(), m.indices.size() * sizeof(u32))})
+            sums.insert(sums.end(), {h[0], h[1]});
+        for (const scene::Primitive& p : m.primitives) sums.push_back(u64(p.first_index) << 32 | p.index_count);
+        sums.push_back(m.primitives.size());
+    }
+    std::vector<std::vector<scene::Mesh>> out =
+        shared_->lighter.get(content_hash(sums.data(), sums.size() * sizeof(u64)), [&] { return simplify::levels(meshes); });
+    for (std::vector<scene::Mesh>& level : out)
+        for (size_t i = 0; i < level.size(); ++i) {
+            scene::Mesh& to = level[i];
+            to.name = meshes[i].name, to.node = meshes[i].node, to.transform = meshes[i].transform;
+            for (size_t k = 0; k < to.primitives.size(); ++k) {
+                const u32 first = to.primitives[k].first_index, count = to.primitives[k].index_count;
+                to.primitives[k] = meshes[i].primitives[k];
+                to.primitives[k].first_index = first, to.primitives[k].index_count = count;
+            }
+            std::erase_if(to.primitives, [](const scene::Primitive& p) { return p.index_count == 0; });
+        }
+    return out;
 }
 
 const std::optional<Bytes>& BuildCache::stand_in(const std::function<std::optional<Bytes>()>& read) {

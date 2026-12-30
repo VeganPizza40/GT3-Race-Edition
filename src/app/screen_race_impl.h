@@ -1207,6 +1207,10 @@ private:
     std::optional<BrakeParts> brake_parts_;
     WheelEnv wheel_env_;
     const WheelView* wheel_view_ = nullptr;
+    // The view being collected: its width in pixels (0: not known, taken as wide), and CarLook::pixels from it.
+    float view_px_ = 0, car_pixels_ = 2000;
+    // The pixels across `rect` (UI units) as View3D renders it.
+    static float pixels_across(App& app, const SDL_FRect& rect);
     mutable std::deque<WheelTrack> wheel_tracks_;
     WheelTrack ghost_wheel_track_;
     bool env_cube_on_ = true; // [video] car_reflections

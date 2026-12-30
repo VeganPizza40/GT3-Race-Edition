@@ -56,7 +56,11 @@ public:
     // By the hash of the texels before colouring (and the size, the wrapping).
     Once<std::tuple<u64, u64, u32, u32, bool, bool>, scene::Texels> cuts;
 
-    void clear() { wheels.clear(), small_sets.clear(), cuts.clear(); }
+    // A heavy model's lighter copies (formats/model/simplify.h), by its geometry's hash: cars that differ in their paint
+    // share them.
+    Once<std::array<u64, 2>, std::vector<std::vector<scene::Mesh>>> lighter;
+
+    void clear() { wheels.clear(), small_sets.clear(), cuts.clear(), lighter.clear(); }
 };
 
 // What the builds of one car would otherwise work out again: parsed models, decoded packets and texture sets and the
@@ -82,6 +86,8 @@ public:
                     bool use_pack, const ComputedPaint* computed, const texture_pack::Pack* livery, bool gs_mip_levels);
     // colour_cut_texels
     void colour_cut(scene::Texture& t, bool wrap_u, bool wrap_v);
+    // simplify::levels(meshes), with the state of the primitives of `meshes`; those with no triangles left are gone.
+    std::vector<std::vector<scene::Mesh>> lighter(const std::vector<scene::Mesh>& meshes);
     // `read()`, the first time
     const std::optional<Bytes>& stand_in(const std::function<std::optional<Bytes>()>& read);
 

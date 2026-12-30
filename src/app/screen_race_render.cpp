@@ -124,6 +124,7 @@ void RaceScreen::draw_mirror(App& app, Ui& ui, const SDL_FRect& frame, const ren
     TyreSmoke::View sv = smoke_view(cam, mr.w / mr.h, 2.0f * std::atan(t));
     sv.forward = {cam_view.at(2, 0), cam_view.at(2, 1), cam_view.at(2, 2)}; // the mirror looks back
     sv.far_m = 120;
+    view_px_ = pixels_across(app, mr);
     // (Not the own car: it would fill the view.)
     collect_items(eye, {cam_view.at(0, 0), cam_view.at(0, 1), cam_view.at(0, 2)}, p2, !p2, sv,
                   half ? ItemsView::SplitMirror : ItemsView::Mirror, p2 ? 1 : 0);
@@ -306,6 +307,7 @@ CarLook RaceScreen::car_look(const sim::VehicleState& s, bool player, size_t slo
         for (float& l : look.light_scale) l *= k;
         look.reflection *= 0.2126f * tl.sky[0] + 0.7152f * tl.sky[1] + 0.0722f * tl.sky[2];
     }
+    look.pixels = car_pixels_;
     if (wheel_view_) {
         // The camera's car: the player's, or a replay's followed opponent (slot 2 + i).
         const bool followed_player = !(field_ && replay_focus_ >= 0);
@@ -315,6 +317,17 @@ CarLook RaceScreen::car_look(const sim::VehicleState& s, bool player, size_t slo
         look.focus = followed_player ? slot == 0 : slot == 2 + size_t(replay_focus_);
     }
     return look;
+}
+
+float RaceScreen::pixels_across(App& app, const SDL_FRect& rect) {
+    float sx = 1;
+    int lw = 0, lh = 0;
+    SDL_RendererLogicalPresentation mode;
+    SDL_FRect lr;
+    if (SDL_GetRenderLogicalPresentation(app.renderer(), &lw, &lh, &mode) && lw > 0 &&
+        SDL_GetRenderLogicalPresentationRect(app.renderer(), &lr))
+        sx = lr.w / float(lw);
+    return rect.w * sx * std::max(app.gpu()->render_scale(), 0.25f);
 }
 
 // The view a smoke pass is culled for: the camera's direction and projection x scale.
@@ -336,6 +349,8 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
                                 : view == ItemsView::Mirror      ? SceneryView::Mirror
                                 : view == ItemsView::SplitMirror ? SceneryView::SplitMirror
                                                                  : SceneryView::Main;
+    // (smoke_v.proj_x: one over the tangent of half the view's width)
+    car_pixels_ = std::max(200.0f, (smoke_v.proj_x > 0 ? smoke_v.proj_x : 1.0f) * 0.5f * (view_px_ > 0 ? view_px_ : 2560.0f));
     item_lights_.clear();
     if (tod_.active() && shadows_on_) { // (ours: the headlamp pools fade in with the time of day, rebuilt in eighths)
         const int level = int(std::lround(std::clamp(tod_look().lamps, 0.0f, 1.0f) * 8.0f));
@@ -962,6 +977,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
             const WheelView wv{camera_.view(), camera_.projection(box.w / box.h), eye, true, wheel_env_};
             wheel_view_ = &wv;
             spark_pass_ = true, spark_view_ = camera_.view();
+            view_px_ = pixels_across(app, box);
             collect_items(eye, cam_right(camera_), !camera_.hides_car() && !camera_.body_blocks_view(), true,
                           smoke_view(camera_, box.w / box.h * CameraRig::kPixelAspect, camera_.fovy()));
             spark_pass_ = false;
@@ -1112,6 +1128,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
     const WheelView wv{camera_.view(), camera_.projection(rect.w / rect.h), eye, !split && spin_blur_on(), wheel_env_};
     wheel_view_ = &wv;
     spark_pass_ = !split, spark_view_ = camera_.view(); // (the split-screen halves draw none)
+    view_px_ = pixels_across(app, rect);
     collect_items(eye, cam_right(camera_), own_car, true,
                   smoke_view(camera_, rect.w / rect.h * CameraRig::kPixelAspect, camera_.fovy()), split ? ItemsView::Split : ItemsView::Main);
     if (own_car && followed_player && car_fade < 1) // (drawn translucent)
@@ -1186,6 +1203,7 @@ void RaceScreen::render_drive(App& app, Ui& ui) {
         render::Vec3 eye2 = camera2_.eye();
         const WheelView wv2{camera2_.view(), camera2_.projection(rect2.w / rect2.h), eye2, false, wheel_env_};
         wheel_view_ = &wv2;
+        view_px_ = pixels_across(app, rect2);
         collect_items(eye2, cam_right(camera2_), true, !camera2_.hides_car() && !camera2_.body_blocks_view(), // in-car: own car not drawn
                       smoke_view(camera2_, rect2.w / rect2.h * CameraRig::kPixelAspect, camera2_.fovy()), ItemsView::Split,
                       1);
@@ -1391,11 +1409,13 @@ size_t RaceScreen::add_wet_road(const render::Vec3& eye, const render::Mat4& vie
                                 const render::Frustum& fr, const render::DrawOptions& o) {
     wet_items_.clear();
     std::vector<WetRoad::Car> cars;
+    CarLook wet_look; // (blurred: half the pixels will do)
+    wet_look.pixels = 0.5f * car_pixels_;
     auto add = [&](const CarVisual* v, const sim::VehicleState& s, const sim::VehicleSetup& su, size_t idx) {
         if (!v) return;
         render::Mat4 mir;
         if (!CarVisual::road_mirror(s, mir)) return;
-        if (wet_.params().cars) v->add_mirror_items(wet_items_, s, su, eye);
+        if (wet_.params().cars) v->add_mirror_items(wet_items_, s, su, eye, wet_look);
         if (!v->lamps().empty()) cars.push_back({&v->lamps(), v->body_matrix(s, su), mir, brake_lamps_.factor(idx), brake_lamps_.now(idx)});
     };
     add(car_visual_.get(), render_state_, vehicle_->setup(), 0);

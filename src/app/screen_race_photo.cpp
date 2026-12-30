@@ -189,9 +189,9 @@ void RaceScreen::close_photo() {
 // flag on each model: nothing is built again); off, the detail as set.
 void RaceScreen::photo_car_models(bool on) {
     const bool full = on || full_car_detail_;
-    if (car_visual_) car_visual_->set_full_detail(full);
+    if (car_visual_) car_visual_->set_full_detail(full), car_visual_->set_whole(on);
     for (const std::shared_ptr<CarVisual>& v : opp_visuals_)
-        if (v) v->set_full_detail(full);
+        if (v) v->set_full_detail(full), v->set_whole(on);
 }
 
 float RaceScreen::photo_focus_distance() const {

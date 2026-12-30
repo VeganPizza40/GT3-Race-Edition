@@ -3,6 +3,7 @@
 #include "formats/model/build_cache.h"
 #include "formats/model/gltf.h"
 #include "formats/model/livery_transfer.h"
+#include "formats/model/simplify.h"
 
 #include "formats/model/rim_light.h"
 #include "formats/model/tyre_model.h"
@@ -448,8 +449,9 @@ namespace {
 // Mod cars: stretch the borrowed body, then (with a glTF body) put the mod's
 // body in place of the car file's, at every LOD the file has. `loaded`: the mod's body, read on first use and kept for
 // a second model (the brake body: `lit`, which keeps the body's lit brake lenses in place of the unlit ones, scene::kBrakeLit).
+// `lighter`: CarModelOptions::lighter_body, with the cache its copies come from.
 void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& name, std::optional<scene::Model>& loaded,
-                    bool lit = false) {
+                    bool lit = false, gtm1::BuildCache* lighter = nullptr) {
     if (mod.fit) fit_body(m, *mod.fit);
     if (!mod.glb) return;
     if (!loaded) {
@@ -478,8 +480,14 @@ void apply_body_mod(scene::Model& m, const CarBodyMod& mod, const std::string& n
     const int tex0 = int(m.textures.size());
     for (const scene::Texture& t : own.textures) m.textures.push_back(t);
     m.meshes = std::move(kept);
+    std::vector<std::vector<scene::Mesh>> levels;
+    if (lighter) {
+        lods = {0};
+        if (simplify::triangles(own.meshes) >= simplify::kHeavy) levels = lighter->lighter(own.meshes);
+        for (size_t k = 0; k < levels.size(); ++k) lods.push_back(int(k) + 1);
+    }
     for (int lod : lods)
-        for (const scene::Mesh& src : own.meshes) {
+        for (const scene::Mesh& src : lighter && lod > 0 ? levels[size_t(lod) - 1] : own.meshes) {
             scene::Mesh mesh = src;
             mesh.lod = lod;
             const u32 drop = lit ? scene::kBrakeUnlit : scene::kBrakeLit;
@@ -773,7 +781,7 @@ scene::Model load_car_model(ByteSpan data, const CarModelOptions& opt_in, const 
         gtm1::MorphDraws md;
         scene::Model m = car_lod(f, g, opt, opt.lod, name, morphs ? &md : nullptr, opt.clut_sets, cache, opt.brake_body);
         auto complete = [&](scene::Model& x, bool lit = false) {
-            if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit);
+            if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit, opt.lighter_body ? &cache : nullptr);
             carry_livery(x);
             x.compute_bounds();
         };
@@ -806,7 +814,7 @@ scene::Model load_car_model(ByteSpan data, const CarModelOptions& opt_in, const 
         }
     }
     auto complete = [&](scene::Model& x, bool lit = false) {
-        if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit);
+        if (opt.body_mod.active()) apply_body_mod(x, opt.body_mod, name, own_body, lit, opt.lighter_body ? &cache : nullptr);
         carry_livery(x);
         x.compute_bounds();
     };

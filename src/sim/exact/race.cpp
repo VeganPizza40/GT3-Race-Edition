@@ -444,6 +444,73 @@ std::vector<PacePush> course_pushes(u64 road_hash) {
     }
 }
 
+#include "sim/exact/pace_corners.inc"
+
+// The corners of other courses to try faster, since pace_rev 6 (pace_corners.inc, found by GT3R_PACE_SURVEY). GT3R_PACE_CORNERS
+// (dev): "from,to,by,ease;..." in their place ("0": none).
+std::vector<PacePush> course_corners(u64 road_hash) {
+    std::vector<PacePush> out;
+    if (const char* e = std::getenv("GT3R_PACE_CORNERS")) {
+        PacePush g{};
+        for (const char* p = e; *p; p = *p ? p + 1 : p) {
+            if (std::sscanf(p, "%d,%d,%f,%f", &g.from, &g.to, &g.by, &g.ease) == 4) out.push_back(g);
+            while (*p && *p != ';') ++p;
+        }
+        return out;
+    }
+    for (const PaceCorners& c : kPaceCorners)
+        if (c.road == road_hash) out.push_back({c.from, c.to, float(c.by) / 100.0f, float(c.by - 100) / float(c.by) * float(c.pack) / 100.0f});
+    return out;
+}
+
+// Trying corners faster, several at once: each judged by its own stretch, from 100 m before it to 400 m after (over the start
+// line: the second lap's part of it), so those tried together lie apart.
+struct CornerTrial {
+    PacePush g;
+    size_t from = 0, to = 0; // (path points; to may lie past the lap)
+    int steps = 0, base = 0; // (this trial's two laps, and the best plan's)
+    int first = 0;           // (the plan's before any corner was tried)
+    int off = 0, base_off = 0; // (points with a side's wheels off the road, there and 100 m on)
+    bool taken = false;
+    CornerTrial(const PacePush& p, size_t n) : g(p), from(size_t(std::max(0, p.from - 100) / 2)), to(std::min(size_t(p.to + 400) / 2, from + n - 1)) {}
+    bool overlaps(const CornerTrial& o, size_t n) const {
+        const auto hit = [](size_t a, size_t b, size_t c, size_t d) { return a <= d && c <= b; };
+        return hit(from, to, o.from, o.to) || hit(from + n, to + n, o.from, o.to) || hit(from, to, o.from + n, o.to + n);
+    }
+    void step(size_t at, int lap, size_t n) { steps += (from <= at && at < to) || (lap == 1 && at + n < to); }
+};
+// The corners of a plan (dev, GT3R_PACE_SURVEY): the stretch round each low point of the cornering speeds.
+std::vector<PacePush> plan_corners(const PacePath& path, const PaceProfile& prof) {
+    const int n = int(path.p.size());
+    std::vector<float> v(size_t(n), 0.0f);
+    for (int i = 0; i < n; ++i) v[size_t(i)] = prof.v[size_t(i)].host();
+    std::vector<PacePush> out;
+    for (int i = 0; i < n; ++i) {
+        bool low = true;
+        for (int d = 1; d <= 15 && low; ++d) low = v[size_t(i)] <= v[path.wrap(i + d)] && v[size_t(i)] < v[path.wrap(i - d)] + (d > 1 ? 0.0f : 1e-6f);
+        if (!low) continue;
+        // (a dip of 1 m/s or more on both sides before a lower one)
+        const auto rises = [&](int dir) {
+            for (int d = 1; d < 200; ++d) {
+                const float x = v[path.wrap(i + dir * d)];
+                if (x > v[size_t(i)] + 1.0f) return true;
+                if (x < v[size_t(i)]) return false;
+            }
+            return false;
+        };
+        if (!rises(1) || !rises(-1)) continue;
+        const auto reach = [&](int dir) {
+            int d = 0;
+            while (d < 40 && v[path.wrap(i + dir * (d + 1))] < v[size_t(i)] * 1.10f) ++d;
+            return d;
+        };
+        const int a = std::max(0, i - std::max(4, reach(-1))), b = std::min(n - 1, i + std::max(4, reach(1)));
+        if (!out.empty() && a * 2 <= out.back().to) out.back().to = std::max(out.back().to, a * 2 - 2);
+        out.push_back({!out.empty() ? std::max(a * 2, out.back().to + 2) : a * 2, b * 2, 1.0f, 0.0f});
+    }
+    return out;
+}
+
 RaceSetup practice_setup(const RaceSetup& s, size_t i) {
     RaceSetup ps = s;
     StartEntry e = s.entries[i];
@@ -522,6 +589,7 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
     pace_speeds(path, *prof, top);
     sh->cars = {prof};
     ps.pace = sh;
+    if (std::getenv("GT3R_PACE_SURVEY")) ps.laps = 99;
     ExactRace pr(ps);
     PaceCar* st = pr.pace_car(0);
     if (!st) return prof;
@@ -559,9 +627,25 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
     };
     std::vector<Section> sections;
     for (const PacePush& g : pushes) sections.push_back({size_t(g.from - 100) / 2, size_t(g.to + 400) / 2});
+    // Since pace_rev 6, a course's corners tried faster together (course_corners): first each at its full share, then those turned down
+    // at half of it; last the plan with all that were kept, which has to be the quicker over the whole laps too.
+    static const bool survey = std::getenv("GT3R_PACE_SURVEY") != nullptr;
+    std::vector<CornerTrial> corners;
+    if (s.entries[i].pace_rev >= 6 && !survey && pushes.empty() && (!pace_sharp(car) || sharp == 0))
+        for (const PacePush& g : course_corners(pr.course().road_hash)) corners.emplace_back(g, n);
+    std::vector<size_t> batch;      // (the corners in this trial)
+    std::vector<u8> tried(corners.size(), 0); // (rounds tried)
+    bool again = false;             // (the check to be driven once more, with fewer)
+    int checks = 0;
+    int phase = 0;                  // (0 not begun, 1 trying, 2 the last check, 3 done)
+    PaceProfile before;             // (the plan before any)
+    int trial_steps = 0, best_steps = 0, trial_off = 0, best_off = 0;
+    std::vector<u8> off_at(n, 0), best_off_at(n, 0);
     static const bool log = std::getenv("GT3R_PACE_LOG") != nullptr;
     const int most = std::getenv("GT3R_PACE_LAPS") ? std::atoi(std::getenv("GT3R_PACE_LAPS")) : 12;
-    for (u32 k = 0; k < 60u * 60u * 60u; ++k) {
+    // (since pace_rev 6 up to three hours of driving, not one, so a four-minute lap's trials finish; not the Nordschleife's, too slow to load)
+    const u32 longest = 60u * 60u * 60u * (survey ? 8 : s.entries[i].pace_rev >= 6 && path.p.size() < 8000 ? 3 : 1);
+    for (u32 k = 0; k < longest; ++k) {
         pr.step(pads);
         if (lap_now) lap_now->store(done + 1, std::memory_order_relaxed);
         const Car& c = pr.cars()[0];
@@ -571,6 +655,8 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
             else if (F() < st->used[e.from]) e.in = true;
             if (e.in) ++e.laps[trial_laps];
         }
+        if (trial_laps >= 0 && st->idx >= 0)
+            for (CornerTrial& e : corners) e.step(size_t(st->idx), trial_laps, n);
         if (c.laps == lap) continue;
         lap = c.laps;
         const double secs = (k - lap_start) / 60.0;
@@ -583,6 +669,9 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
         if (trial_laps >= 0) {
             trial_score += secs + 0.02 * over;
             for (s8 h : st->hit) trial_score += h == 2 || h == -2 ? 0.02 : 0.0;
+            trial_steps += int(k - lap_start);
+            for (size_t j = 0; j < st->hit.size(); ++j)
+                if (st->hit[j] == 2 || st->hit[j] == -2) ++off_at[j], ++trial_off;
             std::fill(st->hit.begin(), st->hit.end(), s8(0));
             std::fill(st->seen.begin(), st->seen.end(), u8(0));
             std::fill(st->used.begin(), st->used.end(), F());
@@ -604,14 +693,139 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
                         if (now < ee::min(was - F(0.35f), F(1.5f))) take = false;
                     }
             }
+            // The corners tried: each kept when quicker by a step a lap, no more off the road, and no nearer a wall (as above).
+            const auto off_in = [&](const std::vector<u8>& o, const PacePush& g) {
+                int c = 0;
+                for (int at = g.from; at <= g.to + 100; at += 2) c += o[size_t(at / 2) % n];
+                return c;
+            };
+            if (phase == 1) {
+                take = false;
+                PaceProfile next = best;
+                std::vector<size_t> kept, turned;
+                for (size_t b : batch) {
+                    CornerTrial& e = corners[b];
+                    bool ok = e.steps + 2 <= e.base && off_in(off_at, e.g) <= off_in(best_off_at, e.g);
+                    float near = 99.0f, near_was = 99.0f, moved = 0.0f;
+                    for (int at = e.g.from; at <= e.g.to + 100; at += 2) {
+                        const size_t j = size_t(at / 2) % n;
+                        const PacePoint& q = path.p[j];
+                        for (int side = 0; side < 2; ++side) {
+                            const F now = side == 0 ? q.wall_l - st->ran[j] : q.wall_r + st->ran[j];
+                            const F was = side == 0 ? q.wall_l - best.ran[j] : q.wall_r + best.ran[j];
+                            if (now < ee::min(was - F(0.35f), F(1.5f))) ok = false;
+                            near = std::min(near, now.host()), near_was = std::min(near_was, was.host());
+                        }
+                        moved = std::max(moved, std::fabs((st->ran[j] - best.ran[j]).host()));
+                    }
+                    if (moved > 3.0f) ok = false; // (another way round, not the same corner faster)
+                    if (log)
+                        std::fprintf(stderr, "CORNER car %zu %d-%d v %.1f x%.3f steps %d was %d off %d was %d wall %.2f was %.2f moved %.2f %s\n", i, e.g.from, e.g.to,
+                                     best.v[size_t((e.g.from + e.g.to) / 4) % n].host() * 3.6f, e.g.by, e.steps, e.base, off_in(off_at, e.g), off_in(best_off_at, e.g),
+                                     near, near_was, moved, ok ? "KEPT" : "-");
+                    if (survey) continue;
+                    if (!ok) {
+                        turned.push_back(b);
+                        continue;
+                    }
+                    kept.push_back(b), e.taken = true;
+                    const PaceProfile& t = tops[trial].second;
+                    if (next.ease.empty()) next.ease.assign(n, F());
+                    for (size_t j = size_t(e.g.from / 2); j < n && int(j) * 2 <= e.g.to; ++j) next.scale[j] = t.scale[j], next.ease[j] = t.ease[j];
+                    for (size_t j = size_t(e.g.from / 2); j <= size_t(e.g.to / 2) + 50; ++j) next.ran[j % n] = st->ran[j % n], best_off_at[j % n] = off_at[j % n];
+                }
+                if (!kept.empty()) {
+                    pace_speeds(path, next, top);
+                    best = next;
+                    // (a stretch that shares road with a corner kept is measured anew, unless one turned down lies in it too)
+                    for (CornerTrial& e : corners) {
+                        const auto in = [&](const std::vector<size_t>& of) { return std::any_of(of.begin(), of.end(), [&](size_t b) { return e.overlaps(corners[b], n); }); };
+                        if (in(kept) && !in(turned)) e.base = e.steps;
+                    }
+                }
+            } else if (phase == 2) {
+                take = again = false;
+                if (trial_steps < best_steps && trial_off <= best_off + 2) best.ran = st->ran;
+                else {
+                    // (not together: without those whose stretch is no quicker than at first, or the least of them; twice, then none)
+                    best = before;
+                    CornerTrial* least = nullptr;
+                    bool any = false;
+                    for (CornerTrial& e : corners)
+                        if (e.taken && (!least || e.steps - e.first > least->steps - least->first)) least = &e;
+                    for (CornerTrial& e : corners) {
+                        if (!e.taken) continue;
+                        if (&e == least || e.steps >= e.first) e.taken = false;
+                        any |= e.taken;
+                    }
+                    again = any && ++checks < 3;
+                }
+                if (log) std::fprintf(stderr, "CORNERS car %zu: two laps %d steps, were %d, off %d were %d\n", i, trial_steps, best_steps, trial_off, best_off);
+                phase = again ? 2 : 3;
+            }
             if (take) {
+                best_steps = trial_steps, best_off = trial_off, best_off_at = off_at;
+                for (CornerTrial& e : corners) e.base = e.first = e.steps;
                 trial_best = trial_score, best = tops[trial].second, best.ran = st->ran;
                 for (Section& e : sections) e.best = e.laps[0] + e.laps[1];
             }
             for (Section& e : sections) e.laps[0] = e.laps[1] = 0, e.in = false;
+            for (CornerTrial& e : corners) e.steps = 0;
+            trial_steps = trial_off = 0;
+            std::fill(off_at.begin(), off_at.end(), u8(0));
             if (++trial == tops.size()) {
                 const bool wide = pushed == 0 && best.wide_exit == 0 && trial <= 4;
-                if (!wide && pushed == pushes.size()) break;
+                if (!wide && pushed == pushes.size()) {
+                    if (phase == 0) {
+                        if (survey) {
+                            // (dev: every corner at three shares, each on the plan as it is, which is driven once more to measure it)
+                            for (float by : {1.05f, 1.1f, 1.2f})
+                                for (PacePush g : plan_corners(path, best)) g.by = by, corners.emplace_back(g, n);
+                            tried.assign(corners.size(), 0);
+                            if (!corners.empty()) {
+                                phase = -1;
+                                tops.push_back({0.0, best});
+                                trial_best = 1e30;
+                                *prof = best, trial_laps = 0, trial_score = 0;
+                                continue;
+                            }
+                        }
+                        before = best;
+                    }
+                    if (phase == -1) phase = 0;
+                    if (phase <= 1) {
+                        batch.clear();
+                        for (u8 round = 0; round < (survey ? 1 : 2) && batch.empty(); ++round)
+                            for (size_t b = 0; b < corners.size(); ++b) {
+                                CornerTrial& e = corners[b];
+                                if (tried[b] != round || e.taken) continue;
+                                if (std::any_of(batch.begin(), batch.end(), [&](size_t o) { return corners[o].overlaps(e, n); })) continue;
+                                if (round == 1) e.g.by = 1.0f + (e.g.by - 1.0f) * 0.5f, e.g.ease *= 0.5f;
+                                batch.push_back(b);
+                            }
+                        for (size_t b : batch) ++tried[b];
+                        phase = !batch.empty() ? 1 : !survey && std::any_of(corners.begin(), corners.end(), [](const CornerTrial& e) { return e.taken; }) ? 2 : 3;
+                    }
+                    if (phase == 3) break;
+                    PaceProfile next = best;
+                    if (again) {
+                        next.ease.assign(n, F());
+                        for (const CornerTrial& e : corners)
+                            for (size_t j = size_t(e.g.from / 2); e.taken && j < n && int(j) * 2 <= e.g.to; ++j) next.scale[j] = next.scale[j] * F(e.g.by), next.ease[j] = F(e.g.ease);
+                        pace_speeds(path, next, top);
+                        best = next;
+                    } else if (phase == 1) {
+                        if (next.ease.empty()) next.ease.assign(n, F());
+                        for (size_t b : batch) {
+                            const PacePush& g = corners[b].g;
+                            for (size_t j = size_t(g.from / 2); j < n && int(j) * 2 <= g.to; ++j) next.scale[j] = next.scale[j] * F(g.by), next.ease[j] = F(g.ease);
+                        }
+                        pace_speeds(path, next, top);
+                    }
+                    tops.push_back({0.0, next});
+                    *prof = next, trial_laps = 0, trial_score = 0;
+                    continue;
+                }
                 tops.push_back({0.0, best}); // (last, the best of them running wide onto the long straights)
                 PaceProfile& next = tops.back().second;
                 if (wide) next.wide_exit = 1;
@@ -660,6 +874,7 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
         }
     }
     if (best_score < 1e29) *prof = best;
+    if (std::any_of(corners.begin(), corners.end(), [](const CornerTrial& e) { return e.taken; })) pace_pack_plan(path, *prof, top);
     if (result) *result = trial_best;
     return prof;
 }
@@ -841,6 +1056,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
         for (F& v : p->scale) v = v * share;
         p->brake_scale = p->brake_scale * share;
         pace_speeds(sh->path, *p, cars_[i].p.top_speed);
+        if (!p->pack_v.empty()) pace_pack_plan(sh->path, *p, cars_[i].p.top_speed);
         sh->cars[i] = p;
     }
     if (g_pace_progress && progress.total > 0) progress.entry = -1, progress.lap = 0, g_pace_progress(progress);

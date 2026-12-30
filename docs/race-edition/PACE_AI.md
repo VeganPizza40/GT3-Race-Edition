@@ -90,6 +90,23 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     13 cars: turn 2 GT Pack 111-126 -> 129-139 km/h, the right 77-82 -> 83-90, laps 0.3 to 0.7 s quicker (Cerbera, M3 GTR level;
     formula cars not tried). In a pack at that speed cars ran out of road at the exit (hits there 2 -> 16 a race), so with
     others about they leave 7 % off in turn 2 (`PaceProfile::ease`): 32 cars, 4 grids, median 115 -> 132 and 80 -> 88 km/h, hits 23 -> 25, passes 98 -> 106.
+- **Rules 6** (2026-12-30): *every course's corners tried faster.* What Seattle's pushes did, for the other tarmac courses
+    (`course_corners`, `pace_corners.inc`; not downloaded courses that keep their own line, nor formula cars; Seattle keeps its own list). Corners
+    whose stretches (100 m before to 400 m after) lie apart are tried together, two laps a batch: first at the listed share, those turned down
+    at half of it. One is kept if it is quicker by a step a lap, puts no more wheels off the road, comes no nearer a wall than
+    1.5 m and moves the car 3 m at most (more is another way round, a cut). The plan with all kept must then beat the old one over two whole laps; if not, those
+    no quicker than at first go and it is driven again, twice at most. Practice may take three hours of driving, not one, so La Sarthe's finishes (the
+    Nordschleife's still does not: its plan has no trials or tries, as before; it would load too slowly).
+    *Finding them:* `GT3R_PACE_SURVEY=1 GT3R_PACE_LOG=1 gt3tool ai-bench ...` tries every corner of a course at 5, 10 and 20 % and logs a CORNER line each;
+    ten cars, 68 layouts, listed where the mean gain a car was 12 ms or more. `GT3R_PACE_CORNERS="from,to,by,ease;..."` tries a list.
+    *With others about* a car leaves off 35 % of what it gains at a corner, or all of it (the list's 100) where a field of 32 hit the walls more.
+    A pack's plan (`PaceProfile::pack_v`, `pace_pack_plan`) brakes for that lower speed; taking it off in the corner alone (Seattle's `ease`) left
+    cars braking as late as before: r_seattle 27 hits a race against 14, with the plan 16.
+    *Results:* alone, nine cars (five not in the survey): -0.4 s a lap on average, up to 2.4 (r_seattle). Fields of 32, 3 laps, GT Pack and a mixed one, 68 layouts:
+    mean lap -0.32 s (51 layouts quicker, 11 level, 6 slower by one race each; four of the doubtful ones with four grids: level or quicker), wall hits a race 1.97 -> 2.28,
+    passes 154 -> 155, off the road as before. One race's mean lap can be 1 s out by chance (a pile-up 4), so use several grids.
+    Most hits still: Opera Paris (GT Pack 15 -> 20). Not listed: Super Speedway, Motegi's oval and west course, Beginner Course, Motorland (nothing worth it). Loading: Trial
+    Mountain 26 -> 30 s, La Sarthe 32 -> 52 (13 distinct cars). Dirt, ice and snow are GT3's own driver's.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

@@ -520,6 +520,13 @@ void pace_speeds(const PacePath& path, PaceProfile& prof, F top) {
         }
 }
 
+void pace_pack_plan(const PacePath& path, PaceProfile& prof, F top) {
+    PaceProfile eased = prof;
+    for (size_t i = 0; i < eased.scale.size() && i < prof.ease.size(); ++i) eased.scale[i] = eased.scale[i] * (kOne - prof.ease[i]);
+    pace_speeds(path, eased, top);
+    prof.pack_v = std::move(eased.v);
+}
+
 bool pace_sharp(const Car& c) {
     return (tire_record(c.p, 0, 0).peak_slip + tire_record(c.p, 1, 0).peak_slip) * kHalf < F(0.19f);
 }
@@ -1057,8 +1064,12 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     // (passing beside the line: a little later on the brakes)
     const F atk = 0 <= st.pass_car && kOne < ee::abs(st.off) ? kOne + F(0.02f) : kOne;
     const F give = st.give ? F(0.97f) : kOne; // (letting a car by)
-    F vref = prof.v[ia] * sh.skill * atk * give;
-    if (!prof.ease.empty() && st.seen.empty()) vref = vref * (kOne - prof.ease[ia] * st.crowd);
+    // (with others about, the plan that leaves something off where the corners take all the road)
+    const auto plan = [&](size_t j) {
+        return prof.pack_v.empty() || !st.seen.empty() ? prof.v[j] : prof.v[j] + (prof.pack_v[j] - prof.v[j]) * st.crowd;
+    };
+    F vref = plan(ia) * sh.skill * atk * give;
+    if (!prof.ease.empty() && prof.pack_v.empty() && st.seen.empty()) vref = vref * (kOne - prof.ease[ia] * st.crowd);
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
     // (heading too near a wall and steering alone will not clear it in time, as above: off the throttle a little)
@@ -1086,7 +1097,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
             const size_t j = path.wrap(s64(ia) + k);
             const F ko = path.p[j].kappa * st.off;
             if (kZero < ko) {
-                const F vj = prof.v[j] * sh.skill * wear_v * ee::sqrt(clampf(kOne - ko, F(0.5f), kOne));
+                const F vj = plan(j) * sh.skill * wear_v * ee::sqrt(clampf(kOne - ko, F(0.5f), kOne));
                 const F allow = ee::sqrt(vj * vj + kTwo * dec * dist);
                 if (allow < vref) vref = allow;
             }
@@ -1121,7 +1132,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         if (capv < vref) vref = capv < kZero ? kZero : capv;
     }
     const F ev = vref - v;
-    const F va = prof.v[ia] * sh.skill * wear_v, vb = prof.v[ib] * sh.skill * wear_v;
+    const F va = plan(ia) * sh.skill * wear_v, vb = plan(ib) * sh.skill * wear_v;
     F plan_dec = (va * va - vb * vb) / (kTwo * path.p[ia].len);
     if (plan_dec < kZero) plan_dec = kZero;
     const F dec_max = prof.m.brake * prof.brake_scale * wear * (kOne + prof.m.lat_k * v * v);

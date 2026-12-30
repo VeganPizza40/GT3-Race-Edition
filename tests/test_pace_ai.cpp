@@ -28,6 +28,8 @@ struct Run {
     double best = 0; // the fastest lap of any car (s)
     int walls = 0, laps = 0;
     bool pace = false;
+    double plan = 0; // (the first Pace AI car's plan for a lap, s)
+    int tried = 0;   // (the path points it takes faster since pace_rev 6)
 };
 
 Run race_laguna(bool pace) {
@@ -63,6 +65,11 @@ Run race_laguna(bool pace) {
     if (!field) return out;
     const ex::ExactRace* r = race::exact_race_of(*field);
     out.pace = r->pace() != nullptr;
+    if (out.pace && r->pace()->cars[1]) {
+        const ex::PaceProfile& p = *r->pace()->cars[1];
+        for (size_t i = 0; i < p.v.size(); ++i) out.plan += double(r->pace()->path.p[i].len.host()) / double(p.v[i].host());
+        for (const ex::F& x : p.ease) out.tried += x.host() > 0;
+    }
     std::vector<s16> lap(4, -1);
     std::vector<u32> start(4, 0);
     u32 last_hit[4] = {};
@@ -88,6 +95,16 @@ Run race_laguna(bool pace) {
     return out;
 }
 
+// The rules new races drive by (null: the current ones).
+void set_rules(const char* rev) {
+#ifdef _WIN32
+    _putenv_s("GT3R_PACE_REV", rev ? rev : "");
+#else
+    if (rev) ::setenv("GT3R_PACE_REV", rev, 1);
+    else ::unsetenv("GT3R_PACE_REV");
+#endif
+}
+
 } // namespace
 
 TEST(pace_ai_laguna_field) {
@@ -99,6 +116,20 @@ TEST(pace_ai_laguna_field) {
     CHECK(pace.laps >= 4);
     CHECK(pace.best > 0 && pace.best < gt3.best);
     CHECK(pace.walls <= 1);
+}
+
+// Since pace_rev 6 practice tries a course's corners faster (pace_corners.inc) and keeps those that pay; a race recorded before
+// is driven on the plan it was.
+TEST(pace_ai_tries_corners) {
+    if (!test::test_disc()) SKIP("needs GT3R_DISC");
+    set_rules("5");
+    const Run before = race_laguna(true);
+    set_rules(nullptr);
+    const Run now = race_laguna(true);
+    std::printf("  Laguna, a GT500 car's plan: %.2f s, with its corners tried %.2f s (%d points)\n", before.plan, now.plan, now.tried);
+    CHECK(before.pace && now.pace);
+    CHECK(before.tried == 0 && now.tried > 10);
+    CHECK(now.plan > 0 && now.plan < before.plan - 0.1);
 }
 
 // A nudge moves the line sideways by its curve at its place, and nothing elsewhere.

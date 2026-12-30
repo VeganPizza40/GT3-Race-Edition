@@ -81,6 +81,9 @@ struct PaceProfile {
     // By path point, the share of the plan's speed left off with other cars about (empty: none): where practice found a corner's
     // last few km/h (course_pushes), which take all the road.
     std::vector<F> ease;
+    // Since pace_rev 6: the speeds planned with that left off, the braking for it too (pace_pack_plan; empty: `ease` is taken off
+    // the plan's speed where it is, as at Seattle).
+    std::vector<F> pack_v;
     // Over the plan onto a long straight (pace_drive): 0 never, 1 in practice too (its trials found it quicker), 2 in the race
     // only, untried (before pace_rev 1).
     u8 wide_exit = 2;
@@ -91,6 +94,8 @@ struct PaceProfile {
 // The speeds from the model and scales: each point's cornering speed, then braking back from every point within the grip
 // left over (a friction ellipse), around the lap twice. top: the car's top speed.
 void pace_speeds(const PacePath& path, PaceProfile& prof, F top);
+// Plans `pack_v` from the plan's scales and `ease`.
+void pace_pack_plan(const PacePath& path, PaceProfile& prof, F top);
 
 // The race's Pace AI data, shared by its copies: the path and each car's profile (null: GT3's driver drives that car).
 struct PaceShared {

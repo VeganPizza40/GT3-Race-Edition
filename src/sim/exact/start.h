@@ -122,8 +122,8 @@ struct StartEntry {
     u8 pace_level = 3;
     // Ours: the Pace AI's rules it drives by. 1: the line's tight corners solved again, and practice keeps the car off a kerb
     // that strikes it and its wheels on the road. 2: a car on formula tyres practises with a sharper steering too. 3: a course's own corrections to the line (Seattle).
-    // 4: a downloaded course's own line kept (RaceCourse::pace_given). 5: a car in traffic steers off a wall coming up on it. 0: races
-    // recorded before those.
+    // 4: a downloaded course's own line kept (RaceCourse::pace_given). 5: a car in traffic steers off a wall coming up on it.
+    // 6: practice tries a course's corners faster (pace_corners.inc). 0: races recorded before those.
     u8 pace_rev = 0;
     // Ours: the entry's own starting place in place of a grid slot's (race/full_grid.h): the road file's x, y, z of its nose and
     // the yaw it faces.

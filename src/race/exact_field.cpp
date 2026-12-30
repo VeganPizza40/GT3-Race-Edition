@@ -38,7 +38,7 @@ namespace {
 // The Pace AI's rules a new race drives by (StartEntry::pace_rev); GT3R_PACE_REV=0 (dev): the ones before.
 u8 pace_rev() {
     const char* e = std::getenv("GT3R_PACE_REV");
-    return e ? u8(std::atoi(e)) : 5;
+    return e ? u8(std::atoi(e)) : 6;
 }
 // Ours: the Pace AI's pace at each level (0 Easy .. 3 Professional), as a share of the limit in thousandths: about 8 %, 4 %
 // and 1.5 % slower a lap than Professional with the level's racecraft and mistakes. GT3R_PACE_LEVELS="e,n,h,p" (dev) tries others.

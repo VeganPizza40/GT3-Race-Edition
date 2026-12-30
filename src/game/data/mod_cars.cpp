@@ -431,7 +431,20 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                         if (!n || *n <= 0) return fail("[drivetrain] gears: bad ratio '" + w + "'");
                         d.gears.push_back(float(*n));
                     }
-                    if (d.gears.size() > 7) return fail("[drivetrain] gears: at most 7");
+                    // The game's gearboxes have 7 gears: a car with more keeps its first and its top one, the others spread evenly
+                    // between by ratio, so it accelerates and tops out as it should.
+                    constexpr size_t kMost = 7;
+                    if (d.gears.size() > 16) return fail("[drivetrain] gears: too many");
+                    if (d.gears.size() > kMost) {
+                        if (warnings) warnings->push_back("[drivetrain] gears: " + std::to_string(d.gears.size()) + ", driven as " + std::to_string(kMost));
+                        std::vector<float> g(kMost);
+                        for (size_t i = 0; i < kMost; ++i) {
+                            const float at = float(i) * float(d.gears.size() - 1) / float(kMost - 1);
+                            const size_t k = std::min(size_t(at), d.gears.size() - 2);
+                            g[i] = d.gears[k] * std::pow(d.gears[k + 1] / d.gears[k], at - float(k));
+                        }
+                        d.gears = std::move(g);
+                    }
                 } else if (key == "final_drive") set_f(d.final_drive);
                 else if (key == "reverse") set_f(d.reverse);
                 else known = false;

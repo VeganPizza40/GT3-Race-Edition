@@ -70,6 +70,7 @@ public:
     // The startup update dialog (app/updates.h) may open over this screen: the main menu, the
     // first-run screen and the game's title menu.
     virtual bool update_prompts() const { return false; }
+    virtual bool update_notice() const { return update_prompts(); } // the update dialog now (it holds up the screen under it)
     // A file dropped on the window: true when this screen takes it (the Mods screen takes .zip
     // archives) and gets it as an SDL_EVENT_DROP_FILE; otherwise it opens as a disc image.
     virtual bool takes_dropped_file(const std::string&) const { return false; }

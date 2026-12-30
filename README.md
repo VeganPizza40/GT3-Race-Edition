@@ -92,30 +92,39 @@ fully without it.
 - **Cars:** Le Mans winners such as the Audi R8, DTM and Japanese GT cars, Group B rally cars, the Formula Gran Turismo, and
   road cars from the Dodge Charger to the McLaren SLR
 
-## Potential for Modded Content
+## Mods, and the Mod Shop
+
+![Modern GT3 cars from mods racing at Twin Ring Motegi](pictures/mods-gt3.jpg)
+
+Race cars and tracks made by other players. The **Mod Shop** in the main menu lists them, shows what each one is, and
+installs, updates or removes it without leaving the game.
+
+- The list and the downloads come live from [gtmods.site](https://gtmods.site), the home of sxdot's
+  [GT Mod Manager](https://github.com/sxdot/GT-Mod-Manager), with sxdot's OK. Mods made for GT3 Revisited work, and so do
+  many made for GT4 Revisited.
+- Every mod gets its own class and its own place in the car lists, so you can race a whole pack against itself.
+- **Choose opponents** fills the grid for you. Tick the classes and mods you want to race and it mixes them.
+- The AI practices on modded tracks too, and keeps to the racing line their maker drew.
+
+Mods are made by players, and we don't host or test them. If one doesn't work, you can remove it in **Mod Shop > Installed**.
 
 ![Touring cars at a modded Adelaide street circuit, seen from the trackside](pictures/adelaide-touring.jpg)
 
-*Adelaide test track converted from the GTR2 version by RacerM and KHAN1670, originally by Redcart and Flaux.*
+*Adelaide test track converted from the GTR2 version by RacerM and KHAN1670, originally by Redcart and Flaux. It isn't
+included or being released.*
 
-The game can load tracks that were never in Gran Turismo, like this test version of the Adelaide street circuit. It's only
-here to show what's possible, and isn't included or being released.
-
-- The rebuilt AI learns new tracks far more easily. The original needs its line and speeds tuned by hand, while the new one
-  starts from a basic line, works out its own and practices. At Adelaide, it lapped 14% quicker in the same car and never
-  touched a wall.
-
-If you'd like to make a track, see [Modding](docs/MODDING.md). Only share tracks you have permission to share.
+If you'd like to make a car or track, see [Modding](docs/MODDING.md). Only share work you have permission to share.
 
 ## Also included
 
 - **Race weekends:** practice, qualifying and the race
-- **Championships:** put together your own, with points and standings
+- **Championships:** put together your own, with points and standings for the whole field
 - **Track days:** an open track and open pits, where you can change car, tires and traffic as you go
 - **Time trials:** race against your own best lap
 - **Split screen:** two players, with AI cars
 - **Camera editor:** build your own views, even in the middle of a race
-- **Replays, a car database, a music jukebox and mods**
+- **Car search:** type part of a name, a maker, a class or a mod to find a car
+- **Replays, a car database and a music jukebox**
 
 Online racing isn't ready yet. The menu shows it as coming soon.
 
@@ -176,6 +185,15 @@ them here.
 **Which controllers work?** Most controllers and many wheels work when you plug them in, and so does the keyboard. You can
 change everything in **Settings > Controls**.
 
+**How do I update?** Download the new version and replace the old app with it. Your saves, settings and mods stay. From
+version 1.2, the game tells you when there's a new one.
+
+**Does the game go online?** Only for two things. It asks GitHub for the newest version when it starts, which you can turn
+off in **Settings**, under **Updates**. The Mod Shop reads gtmods.site when you open it.
+
+**A mod doesn't work, or the game won't start with it.** Remove it in **Mod Shop > Installed**. If the game crashed while
+starting, it offers to start with mods off.
+
 **Where are my saves?** On Windows, in `%APPDATA%\GT3RaceEdition`. On a Mac, in `~/Library/Application Support/GT3RaceEdition`.
 
 **I found a problem. Where do I report it?** Open an [issue](../../issues) here and say which car and track you were using.
@@ -203,6 +221,8 @@ For adding your own cars and tracks, see [Modding](docs/MODDING.md).
   this game is built on.
 - **[GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited)**, by Matthew Pulsipher and contributors: the code that
   reads Gran Turismo 4 discs.
+- **[GT Mod Manager](https://github.com/sxdot/GT-Mod-Manager)**, by sxdot: the site the Mod Shop gets its mods from.
+- **mercurious**: the package for ROCKNIX handhelds.
 - Everything else it uses is listed in [third-party notices](THIRD-PARTY-NOTICES.md) and on [GT3 Revisited's own
   page](docs/GT3_REVISITED.md#third-party-components).
 

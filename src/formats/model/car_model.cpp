@@ -284,6 +284,17 @@ scene::Model car_lod(const CarFile& f, const gtm1::Gtm1& g, const CarModelOption
             } catch (const std::exception& e) {
                 rim_error = e.what();
             }
+            // A fitted wheel that cannot be read (a mod's in Gran Turismo 4's own format): the car file's rim, so that one
+            // wheel does not keep a car, and the race it is in, from loading.
+            if (!rim_error.empty() && !fitted.empty() && !src.wheel.empty()) {
+                try {
+                    wheel = load_wheel_model(src.wheel, wo, "wheel");
+                    LOG_WARN("%s: a wheel cannot be read (%s): the car's own rims instead", name.c_str(), rim_error.c_str());
+                    rim = src.wheel, from_menus = showroom;
+                    rim_error.clear();
+                } catch (const std::exception&) {
+                }
+            }
             // A rim with nothing to draw at its full detail (a modified game's wheel that only its other kind of model has):
             // that one stands in at its full detail at every LOD, whatever the showroom wheels setting: the showroom one
             // (a fitted wheel's own menu rim, else the car's), else stand_in_rim. GT3's own race rims draw nothing at the

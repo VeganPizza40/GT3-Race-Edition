@@ -1169,7 +1169,7 @@ SDL_AppResult App::iterate() {
     poll_gt4();
     Screen* top = screens_.empty() ? nullptr : screens_.back().get();
     discord_status().frame(*this, top && top->update_prompts());
-    updates().frame(*this, top && top->update_prompts());
+    updates().frame(*this, top && top->update_notice());
     const bool modal = updates().modal(); // the update dialog takes the input
     TouchLayout touch_layout = modal ? TouchLayout::None : top ? top->touch_layout() : TouchLayout::None;
 #if GT3R_XR
@@ -1691,6 +1691,7 @@ void App::pointer_script() {
             SDL_Event e{};
             e.type = SDL_EVENT_KEY_DOWN;
             e.key.scancode = SDL_GetScancodeFromName(step.c_str() + colon + 1);
+            e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);
             e.key.down = true;
             input_->handle_event(e);
             dispatch(e);

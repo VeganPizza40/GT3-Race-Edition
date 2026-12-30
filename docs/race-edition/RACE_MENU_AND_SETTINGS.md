@@ -28,6 +28,20 @@ own pad works in it as well as the menus'. Not in replays or online.
   race) and returns to the pause menu. Cancel puts back the view they had, asking first when something changed.
 - Settings -> Cameras keeps its own editor and look.
 
+## Car search
+
+Square (or a click on the box) in the car picker, on the groups page and on a group's cars. `CarPicker::find_cars`
+(`online_pickers.cpp`): every word typed must be in the car's name, maker, class or mod, in any order; the results are
+a page of their own. The game's keyboard opens for a controller. Not in the online lobby, where Square switches a car's
+allowed mark. Tests by hand: `GT3R_QUICKRACE="page=cars" GT3R_CAR_SEARCH=<text>`.
+
+## Update notice
+
+`src/app/updates.*`, `net::VersionCheck::start_github` (`edition::kUpdateCheck`, `kReleaseApi`): at startup the game asks
+GitHub for this project's latest release and shows a notice on the home menu, once per release, that opens the
+release's page in the browser. Nothing is downloaded. The request carries `GT3-Race-Edition/<version>` and nothing else.
+Off in Settings, under Updates. `GT3R_RELEASE_API` points it elsewhere (tests: `github_release_answer`).
+
 ## Scrolling the points
 
 - **After a race** (`RaceScreen::draw_sport_results`): results, points and standings with more cars than the panel's nine

@@ -26,6 +26,7 @@
 // and the footer's actions are buttons; the right button goes back.
 
 #include "app/menu_widgets.h"
+#include "app/text_keyboard.h"
 #include "app/online_lobby.h"
 #include "app/ui.h"
 #include "base/edition.h"
@@ -176,6 +177,7 @@ private:
     std::unique_ptr<State> s_;
 };
 
+namespace sport { struct View; }
 class CarPicker {
 public:
     CarPicker();
@@ -191,7 +193,10 @@ public:
     Result update(App& app);
     void render(App& app, Ui& ui);
     void event(const SDL_Event& e) { pointer_.event(e); }
-    bool clickable(float x, float y) const { return hits_.at(x, y) != nullptr; } // Screen::clickable
+    // The same with the search (Gran Turismo 3: Sport's look alone): what is typed goes to its box.
+    void event(App& app, const SDL_Event& e);
+    bool keyboard_open() const { return keyboard_.is_open(); } // (the game's keys: laid out in the 640 x 360 space)
+    bool clickable(float x, float y) const { return keyboard_.is_open() ? keyboard_.clickable(x, y) : hits_.at(x, y) != nullptr; } // Screen::clickable
     // The cars allowed changed (the lobby's rules or course): lists them again.
     void refresh(App& app) {
         if (cars_) regroup(app);
@@ -233,7 +238,7 @@ private:
         std::string sub;          // race class / theme pages: the line under the name ("Road", "Road S-C")
         int tone = -1;            // race class / theme pages: the tile's stripe (a class group, kTones)
     };
-    enum Hit { kTile, kTab, kFilter, kStrip, kStripArrow, kPaint, kGroupsButton, kFooter };
+    enum Hit { kTile, kTab, kFilter, kStrip, kStripArrow, kPaint, kGroupsButton, kFooter, kSearch, kFound };
     enum Footer { kChoose, kBack, kToggleFilter, kSwitchView, kGroups, kSwitchViewBack };
     void build_groups(App& app);
     void build_mod_groups(const std::function<bool(size_t)>& listed);
@@ -253,6 +258,28 @@ private:
     // Gran Turismo 3: Sport's look (set_sport).
     void render_sport_groups(App& app, Ui& ui);
     void render_sport_cars(App& app, Ui& ui);
+    // The search (Square, or a click on its box): every car the pages list whose name, maker, class, theme or mod has all the
+    // words. Its results take the tiles' place while there is something in the box; one opens on the car page, among them.
+    bool can_search() const { return sport_ && (!allowed_ || !lock_label_.empty()); } // (Square is the lobby's switch else)
+    void begin_search(App& app);
+    void end_search(App& app, bool keep);
+    void find_cars();
+    Result update_found(App& app);
+    void open_found(App& app, int i);
+    void render_search_box(Ui& ui, const sport::View& v, float x, float y, float w);
+    void render_found(App& app, Ui& ui, const sport::View& v, float sx, float sy);
+    std::string search_;                // what is in the box
+    bool typing_ = false, via_pad_ = false;
+    TextKeyboard keyboard_;
+    PointerInput key_pointer_;
+    std::vector<std::string> keys_;     // what the search looks in, by car ("": not listed)
+    Group found_;                       // the results
+    int found_sel_ = 0;
+    float found_scroll_ = 0;
+    bool from_search_ = false;          // the car page shows found_, not a group's cars
+    int frame_ = 0;
+    std::string script_;                // (tests, recordings) GT3R_CAR_SEARCH=<text>: typed into the box a letter at a time ("#": the game's keys open)
+    const Group& group() const { return from_search_ ? found_ : groups_[size_t(group_)]; }
     int sport_vertical(int from, int v) const; // the tile a row up or down (the rows break at each heading)
     std::string lock_label_; // lock_filter
     bool unlocked_only_ = false;

@@ -3,6 +3,7 @@
 
 #include "app/app.h"
 #include "app/screen_online.h"
+#include "app/sport_widgets.h"
 #include "base/log.h"
 #include "platform/launcher.h"
 #include "platform/windowless.h"
@@ -66,11 +67,12 @@ void Updates::check_now(App& app) { start(app); }
 
 void Updates::start(App& app) {
     if (!edition::kUpdateCheck) return; // (base/edition.h)
-    std::string server = app.config().get("online", "server").value_or(kDefaultServer);
-    if (server.empty()) server = kDefaultServer;
     state_ = State::Checking;
     error_.clear();
-    check_.start(server, net::this_game_version(), net::this_platform());
+    const char* api = SDL_getenv("GT3R_RELEASE_API"); // (tests: a server of their own, on this computer only)
+    const bool ours = !api || std::string_view(api).rfind("http://127.0.0.1:", 0) != 0;
+    check_.start_github(ours ? edition::kReleaseApi : api, edition::kReleasePages);
+    (void)app;
 }
 
 void Updates::poll(App& app) {
@@ -130,7 +132,7 @@ std::string Updates::status_text() const {
         return "Could not check (" + error_ + ")" + (known() ? "; last known: " + latest_.number() : "");
     default: break;
     }
-    if (!known()) return checked_.empty() ? "Not checked yet" : "The server announces no release";
+    if (!known()) return checked_.empty() ? "Not checked yet" : "GitHub has no release";
     if (launcher_) // the launcher installs releases: only what online play needs
         return required() ? "Update required to play online: version " + min_online_.number() : "Up to date for online play";
     if (required()) return "Update required to play online: version " + latest_.number();
@@ -283,6 +285,21 @@ void Updates::dialog_render(Ui& ui) {
     net::UpdateLinks l = links();
     const bool notes = !launcher_ && !l.notes.empty() && l.notes != l.download; // none under a launcher
 
+    if (!req && !launcher_) { // Race Edition: our menus' look; the release's page opens in the browser
+        using namespace sport;
+        g_pixel = 1.0f / ui_font::pixels_per_unit(ui.renderer());
+        const View v = fit_view(ui);
+        const UiRect d = dialog(ui, v, "Version " + latest_.number() + " is out",
+                                {"You have version " + ours + ". The download page opens in your browser.",
+                                 "You can turn this notice off in Settings, under Updates."},
+                                90);
+        const float bw = 330, by = d.y + d.h - 104;
+        const UiRect get{d.x + d.w - 74 - bw * 2, by, bw, 64}, later{d.x + d.w - 60 - bw, by, bw, 64};
+        button(ui, v, get, "GO TO DOWNLOAD", dialog_.focus != 1, dialog_.focus != 1);
+        button(ui, v, later, "LATER", dialog_.focus == 1, dialog_.focus == 1);
+        dialog_.items[0] = window_rect(v, get), dialog_.items[1] = window_rect(v, later);
+        return;
+    }
     ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 160}); // modal: the screen behind dims
     const float w = std::floor(std::min(ui.width() - 32, touch ? 440.0f : 340.0f));
     const float pad = touch ? 18.0f : 14.0f, bh = touch ? 38.0f : 24.0f, lh = touch ? 28.0f : 16.0f;

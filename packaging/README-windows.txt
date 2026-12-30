@@ -1,4 +1,4 @@
-GT3: RACE EDITION 1.0 for Windows
+GT3: RACE EDITION 1.2 for Windows
 =================================
 
 A race game that plays with the cars, tracks and music from your own copy of
@@ -41,6 +41,20 @@ CONTROLS
 --------
 Most controllers and many wheels work when you plug them in. You can also use
 the keyboard. Everything can be changed in Settings > Controls.
+
+
+MODS
+----
+The Mod Shop in the main menu installs cars and tracks made by other players.
+They come from gtmods.site, the home of sxdot's GT Mod Manager. They are not
+made, hosted or tested by this project. Remove one in Mod Shop > Installed.
+
+
+UPDATING
+--------
+Replace the old app with the new one: your saves, settings and mods stay. The
+game asks GitHub for the newest version when it starts and tells you when there
+is one. You can turn that off in Settings, under Updates.
 
 
 YOUR SAVES

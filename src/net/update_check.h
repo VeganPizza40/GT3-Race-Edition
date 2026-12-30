@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace gt3r::net {
 
@@ -67,6 +68,9 @@ public:
     // that answers without the tag's id (one without games) counts as no answer.
     void start(const std::string& server, const GameVersion& ours, RvPlatform platform, int timeout_ms = 3000,
                std::optional<GameTag> tag = std::nullopt);
+    // Asks GitHub instead: `api` is a repository's ".../releases/latest" (Race Edition, base/edition.h), `pages` what its
+    // release page's address must start with. Over HTTPS (net/web.h); nothing is sent but the request.
+    void start_github(const std::string& api, const std::string& pages);
     bool running() const;
     std::optional<Result> take(); // the answer, once (nullopt while running or when none started)
 
@@ -74,5 +78,9 @@ private:
     struct State;
     std::shared_ptr<State> state_;
 };
+
+// GitHub's answer for a release: its version (tag "v1.2.0") and page; not answered (with an error) when it is none, or its page
+// is not under `pages`.
+VersionCheck::Result parse_github_release(std::string_view json, const std::string& pages);
 
 } // namespace gt3r::net

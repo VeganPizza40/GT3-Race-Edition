@@ -2,8 +2,7 @@
 
 // Race Edition (this fork): a quick-race-only game built on GT3 Revisited. One place for what
 // makes it its own app: its name, its user data folder, its bundle identifier, and the parts of
-// GT3 Revisited it leaves out (the update check asks GT3 Revisited's relay server about GT3
-// Revisited's releases, so it is off here).
+// GT3 Revisited it leaves out.
 
 #include <cstring>
 #include <initializer_list>
@@ -13,7 +12,10 @@ namespace gt3r::edition {
 inline constexpr const char* kName = "GT3: Race Edition"; // (no logo of Sony's: the user, 2026-12-27)
 inline constexpr const char* kDataFolder = "GT3RaceEdition";        // SDL_GetPrefPath's org and app: as it was, for the saves in it
 inline constexpr const char* kBundleId = "io.github.veganpizza40.gt3raceedition";
-inline constexpr bool kUpdateCheck = false;
+// The update check asks GitHub for our own newest release (kReleaseApi), not GT3 Revisited's relay server about its releases.
+inline constexpr bool kUpdateCheck = true;
+inline constexpr const char* kReleaseApi = "https://api.github.com/repos/VeganPizza40/GT3-Race-Edition/releases/latest";
+inline constexpr const char* kReleasePages = "https://github.com/VeganPizza40/GT3-Race-Edition/releases/"; // (where a release's page must be)
 inline constexpr const char* kTitleBar = "GT3: RACE EDITION"; // the old home menu's title bar (Developer options)
 // The home menu is our own (app/screen_sport_home.cpp: tabs Race, Championship, Time Trial, Track Day, Settings,
 // Extras over a scene), not GT3 Revisited's grid of screens.

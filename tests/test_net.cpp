@@ -3594,6 +3594,24 @@ TEST(net_update_links) {
 
 // A downloaded body's images as our own encoding (formats/model/gltf.h reencode_glb_images): the same pictures and
 // geometry, the sender's image bytes gone; a JPEG or an image beside the file a 1x1 white PNG, as the loader draws it.
+TEST(github_release_answer) {
+    // Race Edition's update check: GitHub's newest release, only with a version and a page of ours.
+    const std::string pages = "https://github.com/VeganPizza40/GT3-Race-Edition/releases/";
+    auto parse = [&](const std::string& tag, const std::string& url) {
+        return net::parse_github_release("{\"html_url\":\"" + url + "\",\"tag_name\":\"" + tag + "\",\"draft\":false,\"assets\":[]}", pages);
+    };
+    net::VersionCheck::Result r = parse("v1.2.0", pages + "tag/v1.2.0");
+    CHECK(r.answered && r.error.empty() && r.latest.number() == "1.2.0" && !r.min_online.known() && r.url == pages + "tag/v1.2.0");
+    CHECK(net::update_links(r.url, "x.zip").download == r.url && net::update_links(r.url, "x.zip").notes == r.url);
+    CHECK(parse("1.3.1", pages + "tag/1.3.1").latest.number() == "1.3.1");
+    CHECK(!parse("newest", pages + "tag/newest").answered);
+    CHECK(!parse("v1.2.0", "https://example.org/v1.2.0").answered);
+    CHECK(!parse("", pages).answered);
+    CHECK(!net::parse_github_release("<html>", pages).answered);
+    CHECK(!net::parse_github_release("[]", pages).answered);
+    CHECK(!net::parse_github_release("", pages).error.empty());
+}
+
 TEST(net_glb_images_reencoded) {
     const Bytes glb = tiny_glb(4);
     const Bytes ours = reencode_glb_images(glb, 2048);

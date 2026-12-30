@@ -303,7 +303,7 @@ public:
 
     // (the pages are tapped directly; the pickers keep the pad)
     TouchLayout touch_layout() const override {
-        if (name_keyboard_.is_open()) return TouchLayout::None; // (its keys are tapped directly)
+        if (name_keyboard_.is_open() || car_picker_.keyboard_open()) return TouchLayout::None; // (its keys are tapped directly)
         return page_ == Page::Cars || page_ == Page::Courses ? TouchLayout::Menu : TouchLayout::None;
     }
 
@@ -313,7 +313,7 @@ public:
         return page_ == Page::Custom || page_ == Page::Tires || page_ == Page::Classes || page_ == Page::Mix || page_ == Page::Weekend || page_ == Page::Cars ||
                page_ == Page::Courses || page_ == Page::Champ || page_ == Page::ChampRound || page_ == Page::TimeTrial || page_ == Page::TrackDay || page_ == Page::Drivers;
     }
-    bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_; }
+    bool adaptive_ui() const override { return sport_page() && error_.empty() && !naming_ && !(page_ == Page::Cars && car_picker_.keyboard_open()); }
     bool clickable(float x, float y) const override {
         if (naming_) return name_keyboard_.is_open() && name_keyboard_.clickable(x, y);
         if (page_ == Page::Cars) return car_picker_.clickable(x, y);
@@ -331,7 +331,7 @@ public:
             return;
         }
         if (page_ == Page::Drivers) drivers_event(app, e);
-        if (page_ == Page::Cars) car_picker_.event(e); // the pickers' pointer (online_pickers.h)
+        if (page_ == Page::Cars) car_picker_.event(app, e); // the pickers' pointer (online_pickers.h)
         else if (page_ == Page::Courses) course_picker_.event(e);
         else pointer_.event(e);
     }
@@ -5812,7 +5812,7 @@ private:
             if (s.start && champ_at_ >= 0) start_champ_round(app);
             return;
         }
-        if (has_custom_ && (s.page == "custom" || s.page == "drivers" || s.page == "tires" || s.page == "weekend" || s.page == "classes" || s.page == "mix" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
+        if (has_custom_ && (s.page == "custom" || s.page == "drivers" || s.page == "tires" || s.page == "weekend" || s.page == "classes" || s.page == "mix" || s.page == "cars" || s.page == "courses" || s.page == "layouts" || !s.race.empty() || !s.grid.empty())) {
             run_custom_script(app, s);
             return;
         }
@@ -5894,6 +5894,10 @@ private:
         if (s.page == "mix") open_mix(app); // (tests: the Choose opponents page)
         if (!s.save.empty()) save_race(app, s.save);
         if (s.naming) via_pad_ = s.naming == 2, begin_naming(app); // (tests: the name box; 2 with the game's keys, as a pad's)
+        if (s.page == "cars") { // (tests, recordings: the car picker, on the player's car)
+            for (const CustomRow& row : custom_rows())
+                if (row.kind == CRow::MyCar) custom_action(app, row, 0, true);
+        }
         if (s.page == "tires") page_ = Page::Tires, tires_sel_ = 2; // (tests: the Tyres page, on Wear rate)
         if (s.page == "classes") page_ = Page::Classes, classes_sel_ = 1; // (tests: the Classes page)
         if (s.page == "weekend") page_ = Page::Weekend, weekend_sel_ = 0; // (tests: the Weekend page)

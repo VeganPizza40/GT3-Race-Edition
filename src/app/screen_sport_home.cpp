@@ -253,6 +253,7 @@ public:
     bool adaptive_ui() const override { return true; }
     TouchLayout touch_layout() const override { return TouchLayout::None; }
     bool update_prompts() const override { return true; }
+    bool update_notice() const override { return loaded_ && !intro_ && !ask_ && slash_ > 1.5f; }
     bool clickable(float x, float y) const override { return hit(x, y) >= 0; }
 
     void on_event(App& app, const SDL_Event& e) override {

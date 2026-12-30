@@ -520,7 +520,7 @@ layout = Dual Motor            ; display text
 [drivetrain]
 drive = AWD                    ; FF | FR | MR | RR | AWD
 front_torque_pct = 35          ; AWD: fixed front share (electric: one motor per axle)
-gears = 9.04                   ; electric: the single reduction; engine: up to 7 ratios
+gears = 9.04                   ; electric: the single reduction; engine: up to 7 ratios (more are spread over 7)
 ; final_drive = 4.1
 ; reverse = 3.2
 

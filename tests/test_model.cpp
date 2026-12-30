@@ -1542,6 +1542,21 @@ Bytes synthetic_car(ByteSpan wheel) {
 
 } // namespace
 
+// A fitted wheel that cannot be read (a mod's in Gran Turismo 4's own format): the car draws in its own rims.
+TEST(wheel_unreadable_falls_back) {
+    const Bytes car = synthetic_car(synthetic_wheel());
+    CarModelOptions opt;
+    opt.wheel_spec = WheelSpec{};
+    opt.body = false;
+    const scene::Model own = load_car_model(car, opt);
+    Bytes unreadable(0x80, 0);
+    std::memcpy(unreadable.data(), "MDLS", 4);
+    opt.wheel_override = unreadable;
+    const scene::Model m = load_car_model(car, opt);
+    CHECK(!m.meshes.empty() && m.meshes.size() == own.meshes.size());
+    CHECK(std::any_of(m.meshes.begin(), m.meshes.end(), [](const scene::Mesh& x) { return x.name == "wheel_fl"; }));
+}
+
 // Race spin effects follow the rim that drew, including a substitution across formats.
 TEST(wheel_stand_in_rim_format) {
     const Bytes model = make_gtm1();

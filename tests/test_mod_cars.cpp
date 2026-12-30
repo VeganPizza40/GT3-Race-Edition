@@ -125,6 +125,24 @@ TEST(modcar_long_curve) {
     CHECK(std::is_sorted(c.begin(), c.end()));
 }
 
+TEST(modcar_eight_gears) {
+    // More gears than the game's gearboxes have: first and top kept, the rest spread between them.
+    std::string err;
+    std::vector<std::string> warns;
+    auto car = [&](const std::string& gears) {
+        warns.clear();
+        return data::parse_mod_car("[car]\nname = Eight\nlabel = test_eight\ndonor = r_gt_00\n[drivetrain]\ngears = " + gears + "\n", &err, &warns);
+    };
+    auto d = car("4.89 3.17 2.15 1.56 1.18 0.94 0.76 0.61");
+    CHECK(d.has_value() && d->gears.size() == 7 && warns.size() == 1);
+    if (!d || d->gears.size() != 7) return;
+    CHECK(std::fabs(d->gears[0] - 4.89f) < 1e-4f && std::fabs(d->gears[6] - 0.61f) < 1e-4f);
+    for (size_t i = 1; i < 7; ++i) CHECK(d->gears[i] < d->gears[i - 1] * 0.86f);
+    d = car("3.2 2.1 1.5 1.15 0.95 0.8 0.7");
+    CHECK(d && d->gears.size() == 7 && warns.empty() && std::fabs(d->gears[3] - 1.15f) < 1e-4f);
+    CHECK(!car("9 8 7 6 5 4 3 2.9 2.8 2.7 2.6 2.5 2.4 2.3 2.2 2.1 2.0"));
+}
+
 TEST(modcar_parse) {
     std::string err;
     std::vector<std::string> warns;

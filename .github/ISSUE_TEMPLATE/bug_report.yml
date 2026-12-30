@@ -1,11 +1,11 @@
 name: Bug report
-description: Something doesn't work, crashes, or plays differently from GT3 on the PS2.
+description: Something doesn't work, looks wrong or crashes.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. One problem per issue, please. Questions and setup help go in [Q&A](https://github.com/matt-pulsipher/GT3-revisited/discussions/categories/q-a).
+        Thanks for the report. One problem per issue, please. For setup help, look at the [questions on the front page](https://github.com/VeganPizza40/GT3-Race-Edition#questions) first.
 
         Don't attach or link disc images or files taken from the game.
 
@@ -32,15 +32,15 @@ body:
     id: expected
     attributes:
       label: What should happen
-      description: If it's different on the PS2, say what GT3 does there. A screenshot or video from the PS2 game helps a lot.
+      description: A screenshot or video helps a lot.
     validations:
       required: false
 
   - type: input
     id: version
     attributes:
-      label: GT3 Revisited version
-      description: Shown at the top right of the GT3 Revisited menu (press Select on the title menu). For a build from source, the commit.
+      label: GT3 Race Edition version
+      description: Shown in Settings, under Updates. For a build from source, the commit.
       placeholder: v0.7.2
     validations:
       required: true

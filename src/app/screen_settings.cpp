@@ -2720,8 +2720,8 @@ private:
                    a->save_config();
                });
 
-        if (edition::kUpdateCheck) { // (base/edition.h: not in Race Edition)
-        // The update check (app/updates.h) and the relay server it asks.
+        if (edition::kUpdateCheck) { // (base/edition.h)
+        // The update check (app/updates.h): Race Edition asks GitHub for its own newest release.
         Updates& up = updates();
         heading("Updates");
         // Under a launcher that installs updates (RECOMPLAUNCHER=1) the check only says whether online play
@@ -2731,18 +2731,16 @@ private:
                launcher ? "Sends one small message with this game's version and platform to the relay server when the "
                           "game starts, to learn whether online play needs a newer version. Your launcher installs "
                           "updates. Off: only when you choose Check now."
-                        : "Sends one small message with this game's version and platform to the relay server when the "
-                          "game starts. Off: only when you choose Check now.",
+                        : "Asks GitHub for the newest version when the game starts, and tells you when there is one. Nothing is "
+                          "downloaded, and only this version's number is sent. Off: only when you choose Check now.",
                up.enabled(app), [a](bool v) { updates().set_enabled(*a, v); });
         action("Check now",
                launcher ? "Asks the relay server which version online play needs (a few seconds at most)."
-                        : "Asks the relay server for the latest release (a few seconds at most).",
+                        : "Asks GitHub for the newest version (a few seconds at most).",
                up.status_text(), [a] { updates().check_now(*a); });
         info("This version", net::this_game_version().to_string());
         info("Latest release", (up.latest().known() ? up.latest().number() : std::string("Unknown")) +
                                    (up.checked().empty() ? "" : "  (as of " + up.checked() + ")"));
-        // Sessions through the relay server need it; offline play and Host / Join by address never do.
-        info("Online play needs", up.min_online().known() ? "Version " + up.min_online().number() + " or later" : "Any version");
         if (!launcher) {
             net::UpdateLinks links = up.links();
             Row& dl = action("Download update",
@@ -2751,7 +2749,7 @@ private:
                              up.prompt() == net::UpdatePrompt::None ? "Up to date" : "Version " + up.latest().number(),
                              [] { updates().open_dialog(); });
             dl.enabled = up.prompt() != net::UpdatePrompt::None;
-            Row& notes = action("Release notes", links.notes.empty() ? "The relay server has not named a release page yet." : links.notes,
+            Row& notes = action("Release notes", links.notes.empty() ? "Known after the first check." : links.notes,
                                 links.notes.empty() ? "Unknown" : "", [] { updates().open_notes(); });
             notes.enabled = !links.notes.empty();
         }

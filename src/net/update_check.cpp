@@ -1,6 +1,8 @@
 #include "net/update_check.h"
 
+#include "formats/json.h"
 #include "net/socket.h"
+#include "net/web.h"
 
 #include <algorithm>
 #include <atomic>
@@ -187,6 +189,47 @@ void VersionCheck::start(const std::string& server, const GameVersion& ours, RvP
     // touches its own shared state.
     std::thread([st, server, ours, platform, timeout_ms, tag = std::move(tag)] {
         Result r = run(server, ours, platform, timeout_ms, tag, st->cancel);
+        std::lock_guard<std::mutex> lock(st->mu);
+        st->result = std::move(r);
+        st->done = true;
+    }).detach();
+}
+
+VersionCheck::Result parse_github_release(std::string_view text, const std::string& pages) {
+    VersionCheck::Result r;
+    try {
+        const json::Value v = json::Value::parse(text);
+        std::string tag = v["tag_name"].string();
+        if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
+        const std::optional<GameVersion> g = parse_game_version(tag);
+        const std::string url = v["html_url"].string();
+        if (!g || url.size() > kMaxReleaseUrl || url.rfind(pages, 0) != 0) {
+            r.error = "GitHub's answer was not understood";
+            return r;
+        }
+        r.latest = *g, r.url = url, r.answered = true;
+    } catch (const std::exception&) {
+        r = {};
+        r.error = "GitHub's answer was not understood";
+    }
+    return r;
+}
+
+void VersionCheck::start_github(const std::string& api, const std::string& pages) {
+    if (state_) state_->cancel = true;
+    auto st = std::make_shared<State>();
+    state_ = st;
+    std::thread([st, api, pages] {
+        Result r;
+        if (!WebClient::available()) {
+            r.error = "this build cannot reach the web";
+        } else {
+            WebClient web;
+            Bytes body;
+            const WebReply a = web.get(api, body, 1 << 20, &st->cancel);
+            if (a.ok()) r = parse_github_release({reinterpret_cast<const char*>(body.data()), body.size()}, pages);
+            else r.error = !a.error.empty() ? a.error : "GitHub answered " + std::to_string(a.status);
+        }
         std::lock_guard<std::mutex> lock(st->mu);
         st->result = std::move(r);
         st->done = true;

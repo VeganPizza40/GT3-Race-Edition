@@ -1,8 +1,8 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: Questions and help
-    url: https://github.com/matt-pulsipher/GT3-revisited/discussions/categories/q-a
-    about: Setting up, controls, mods, or how something works.
-  - name: Ideas and everything else
-    url: https://github.com/matt-pulsipher/GT3-revisited/discussions
-    about: Open-ended ideas, show and tell, and general talk.
+  - name: Installing, controls and other questions
+    url: https://github.com/VeganPizza40/GT3-Race-Edition#questions
+    about: The answers most people look for first.
+  - name: Problems with one mod
+    url: https://gtmods.site
+    about: Mods are made by players. Look for the mod's own page, or remove it in Mod Shop > Installed.

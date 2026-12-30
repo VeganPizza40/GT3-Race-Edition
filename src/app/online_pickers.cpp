@@ -27,6 +27,7 @@
 #include "menu/flow/menu_set.h"
 #include "menu/flow/menu_sound.h"
 #include "menu/flow/options.h"
+#include "net/mod_site.h"
 #include "race/backend.h"
 #include "race/custom_paints.h"
 #include "race/full_grid.h"
@@ -38,6 +39,7 @@
 #include "video/ipu.h"
 #include "vfs/vfs.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -1066,6 +1068,7 @@ void CarPicker::build_groups(App& app) {
 
 void CarPicker::regroup(App& app) {
     build_groups(app);
+    from_search_ = false, keys_.clear();
     bool found = false;
     for (const bool mods : {false, true}) // (a mod's road car: in its class or theme before its mod)
         for (size_t g = 0; g < groups_.size() && !found; ++g)
@@ -1093,6 +1096,8 @@ void CarPicker::open(App& app, PickerArt& art, const data::CarDatabase& db, cons
     paint_ = paint;
     from_groups_ = on_groups_button_ = false;
     pointer_.clear();
+    search_.clear(), found_.cars.clear(), typing_ = false, keyboard_.close();
+    if (const char* t = SDL_getenv("GT3R_CAR_SEARCH")) script_ = t, frame_ = 0;
     wheel_ = 0;
     has_classes_ = std::any_of(cars.begin(), cars.end(), [](const PickerCar& c) { return c.arcade_class > 0; });
     has_race_ = std::any_of(cars.begin(), cars.end(), [](const PickerCar& c) { return game::race_classes().car(c.label); });
@@ -1129,7 +1134,7 @@ void CarPicker::enter_group(int g, int pos) {
 }
 
 void CarPicker::set_pos(App& app, int pos) {
-    const Group& g = groups_[size_t(group_)];
+    const Group& g = group();
     int to = std::clamp(pos, 0, int(g.cars.size()) - 1);
     if (to == pos_) {
         picker_sound(app, "disable"); // the strip clamps at its ends
@@ -1170,12 +1175,16 @@ CarPicker::Result CarPicker::footer_action(App& app, int which) {
         break;
     case kBack:
         picker_sound(app, "cancel");
-        if (!in_group_ || groups_.empty() || !from_groups_) return Result::Cancelled;
-        in_group_ = false;
+        if (!in_group_ && !search_.empty()) { // (the results: the tiles again)
+            search_.clear(), found_.cars.clear();
+            break;
+        }
+        if (!in_group_ || (groups_.empty() && !from_search_) || !from_groups_) return Result::Cancelled;
+        in_group_ = from_search_ = false;
         break;
     case kGroups:
         picker_sound(app, "ok");
-        in_group_ = on_groups_button_ = false;
+        in_group_ = on_groups_button_ = from_search_ = false;
         break;
     case kToggleFilter:
         if (!allowed_ || !lock_label_.empty()) break;
@@ -1206,7 +1215,12 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             wheel_ += a.wheel;
             int steps = int(wheel_);
             wheel_ -= float(steps);
-            if (!steps || groups_.empty()) continue;
+            if (!in_group_ && !search_.empty()) {
+                if (const int to = std::clamp(found_sel_ - steps * 3, 0, std::max(0, int(found_.cars.size()) - 1)); steps && to != found_sel_)
+                    found_sel_ = to, picker_sound(app, "cursor");
+                continue;
+            }
+            if (!steps || (groups_.empty() && !in_group_)) continue;
             if (!in_group_) { // a row of tiles per step (wheel down: the next row)
                 const Grid& gr = view_grid(view_);
                 int to = std::clamp(group_ - steps * gr.cols, 0, int(groups_.size()) - 1);
@@ -1229,13 +1243,18 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
             if (drag_pos_ < 0) drag_pos_ = pos_;
             const float step = sport_ && sport_step_ > 0 ? sport_step_ : kStripStep;
             int to = std::clamp(drag_pos_ - int(std::lround((a.x - a.sx) / step)), 0,
-                                int(groups_[size_t(group_)].cars.size()) - 1);
+                                int(group().cars.size()) - 1);
             if (to != pos_) set_pos(app, to);
             if (a.kind == K::DragEnd) drag_pos_ = -1;
             continue;
         }
         const HitArea* h = hits_.at(a.x, a.y);
+        if (typing_ && a.kind == K::Click && (!h || h->id != kSearch)) { // (a click elsewhere: the text stays as typed)
+            end_search(app, true);
+            if (!h) continue;
+        }
         if (!h) continue;
+        if (a.kind == K::Hover && h->id == kFound && h->arg != found_sel_) found_sel_ = h->arg, picker_sound(app, "cursor");
         if (a.kind == K::Hover) { // fixed tiles follow a hovering pointer; the strip does not
             if (h->id == kTile && !in_group_ && h->arg != group_) group_ = h->arg, picker_sound(app, "cursor");
             continue;
@@ -1262,6 +1281,19 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
                 regroup(app);
                 in_group_ = false;
             }
+            pointer_.clear();
+            return Result::None;
+        case kSearch:
+            begin_search(app);
+            pointer_.clear();
+            return Result::None;
+        case kFound:
+            if (a.finger && h->arg != found_sel_) { // a finger: the first tap focuses
+                found_sel_ = h->arg;
+                picker_sound(app, "cursor");
+                break;
+            }
+            open_found(app, h->arg);
             pointer_.clear();
             return Result::None;
         case kFilter: footer_action(app, kToggleFilter); return Result::None;
@@ -1293,12 +1325,29 @@ CarPicker::Result CarPicker::pointer_actions(App& app) {
 
 CarPicker::Result CarPicker::update(App& app) {
     const MenuInput& m = app.menu();
-    ++pulse_;
+    ++pulse_, ++frame_;
+    if (!script_.empty() && can_search() && frame_ >= 60 && frame_ % 8 == 0) { // (tests, recordings)
+        const char c = script_[0];
+        script_.erase(0, 1);
+        in_group_ = false;
+        if (c == '#') via_pad_ = true, begin_search(app); // (as with a controller: the game's keys)
+        else search_ += c, find_cars();
+    }
+    if (keyboard_.is_open()) {
+        const std::string was = search_;
+        const TextKeyboard::Result r = keyboard_.update(m, key_pointer_.take(), search_);
+        if (search_ != was) find_cars();
+        if (r != TextKeyboard::Result::None) end_search(app, r == TextKeyboard::Result::Done);
+        return Result::None;
+    }
     if (Result r = pointer_actions(app); r != Result::None) return r;
+    if (typing_) return Result::None;
+    if (can_search() && m.pressed(PadButton::Square)) return begin_search(app), Result::None;
+    if (!in_group_ && !search_.empty()) return update_found(app);
     if (allowed_ && m.pressed(PadButton::Square)) footer_action(app, kToggleFilter);
     if (!in_group_ && m.pressed(PadButton::L1)) footer_action(app, kSwitchViewBack);
     if (!in_group_ && m.pressed(PadButton::R1)) footer_action(app, kSwitchView);
-    if (groups_.empty()) {
+    if (groups_.empty() && !in_group_) {
         if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return footer_action(app, kBack);
         return Result::None;
     }
@@ -1341,8 +1390,9 @@ void CarPicker::render(App& app, Ui& ui) {
         return;
     }
     if (sport_) {
-        if (in_group_ && !groups_.empty()) render_sport_cars(app, ui);
+        if (in_group_ && (from_search_ || !groups_.empty())) render_sport_cars(app, ui);
         else render_sport_groups(app, ui);
+        if (keyboard_.is_open()) keyboard_.draw_sport(ui, "SEARCH CARS", "Part of a name, a maker, a class or a mod", search_, "Done");
         return;
     }
     if (in_group_ && !groups_.empty()) render_cars(app, ui);
@@ -2097,6 +2147,9 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     const sport::View v = sport_begin(app, ui, sport_tick_, &sx, &sy);
     SDL_Renderer* r = ui.renderer();
     heading(ui, v, "CHOOSE A CAR", sport_context_, 1);
+    const float box_w = can_search() ? 546 : 0;
+    if (can_search()) render_search_box(ui, v, 1876 + sx - box_w, 222, box_w);
+    if (!search_.empty()) return render_found(app, ui, v, sx, sy);
 
     // The pages: Makers, Race classes, Themes (L1 / R1).
     const float ty = 262;
@@ -2121,7 +2174,7 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     if (!lock_label_.empty()) {
         const std::string f = "ONLY " + upper_ascii(lock_label_) + " CARS";
         const float w = ui_font::width(FontFace::Wide, v.s(12), f);
-        ui.text_face(FontFace::Wide, v.s(12), v.x(1876 + sx) - w, v.y(ty - 6), f, kAmber);
+        ui.text_face(FontFace::Wide, v.s(12), v.x(1876 + sx - (box_w > 0 ? box_w + 24 : 0)) - w, v.y(ty - 6), f, kAmber);
     } else if (allowed_) {
         const std::string f = std::string("{Square} ONLY CARS THIS LOBBY ALLOWS: ") + (allowed_only_ ? "ON" : "OFF");
         const float w = ui_font::width(FontFace::Wide, v.s(12), Ui::expand_prompts(f));
@@ -2132,6 +2185,7 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     std::string left = groups_.empty() ? "" : "{Cross} Its cars    ";
     left += "{Triangle} Back";
     if (has_classes_ || has_race_) left += "    {L1} {R1} Makers \xc2\xb7 Race classes \xc2\xb7 Themes";
+    if (can_search()) left += "    {Square} Search";
     if (groups_.empty()) {
         const std::string msg = !lock_label_.empty() ? "No " + lock_label_ + " cars on this page: try another ({L1} {R1})."
                                 : filtering() ? "No car on this page meets this lobby's rules." : "No cars here.";
@@ -2249,14 +2303,194 @@ void CarPicker::render_sport_groups(App& app, Ui& ui) {
     sport_prompts(ui, v, sy, left);
 }
 
+void CarPicker::event(App& app, const SDL_Event& e) {
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) via_pad_ = true;
+    else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) via_pad_ = false;
+    if (keyboard_.is_open()) {
+        key_pointer_.event(e);
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.key != SDLK_UP && e.key.key != SDLK_DOWN && e.key.key != SDLK_LEFT && e.key.key != SDLK_RIGHT)
+            app.menu().suppress();
+    } else {
+        pointer_.event(e);
+    }
+    if (!typing_) return;
+    if (e.type == SDL_EVENT_KEY_DOWN && !keyboard_.is_open()) app.menu().suppress(); // the keys typed are no menu input
+    const std::string was = search_;
+    const TextKeyboard::Result r = text_field_event(e, search_, false);
+    if (search_ != was) find_cars();
+    if (r != TextKeyboard::Result::None) end_search(app, r == TextKeyboard::Result::Done);
+}
+
+void CarPicker::begin_search(App& app) {
+    if (typing_) return;
+    picker_sound(app, "ok");
+    in_group_ = from_search_ = on_groups_button_ = false; // (the results take the tiles' page)
+    from_groups_ = true;
+    typing_ = true;
+    const bool ours = use_game_keyboard(app, via_pad_);
+    start_text_input(app.window(), ours);
+    if (ours) keyboard_.open("Search cars", "Done", false);
+}
+
+void CarPicker::end_search(App& app, bool keep) {
+    if (!keep) search_.clear(), found_.cars.clear();
+    typing_ = false;
+    keyboard_.close(), key_pointer_.clear();
+    stop_text_input(app.window());
+    app.menu().suppress();
+}
+
+void CarPicker::find_cars() {
+    const game::RaceClasses& rc = game::race_classes();
+    if (keys_.size() != cars_->size()) {
+        keys_.assign(cars_->size(), "");
+        for (size_t i = 0; i < cars_->size(); ++i) {
+            const PickerCar& c = (*cars_)[i];
+            if (!c.arcade.empty() || (filtering() && !allowed_(int(i)))) continue;
+            std::string k = c.name + " " + net::plain_name(c.name) + " " + ascii(c.maker);
+            if (const game::CarClassEntry* e = rc.car(c.label))
+                for (const std::string& id : {e->class_id, std::string(e->theme_id), e->pack})
+                    if (!id.empty()) k += " " + game::group_name(id);
+            keys_[i] = to_lower(k);
+        }
+    }
+    std::vector<std::string> words;
+    const std::string search = to_lower(search_);
+    for (std::string_view w : split(search, ' '))
+        if (!w.empty()) words.emplace_back(w);
+    found_ = {};
+    found_.title = "\"" + search_ + "\"";
+    found_sel_ = 0;
+    if (words.empty()) return;
+    std::vector<int> rest; // (a car whose class or mod has the words, after those whose own name does)
+    for (size_t i = 0; i < keys_.size(); ++i) {
+        const auto has = [&](const std::string& in) {
+            return std::all_of(words.begin(), words.end(), [&](const std::string& w) { return in.find(w) != std::string::npos; });
+        };
+        if (keys_[i].empty() || !has(keys_[i])) continue;
+        const PickerCar& c = (*cars_)[i];
+        (has(to_lower(ascii(c.maker) + " " + c.name + " " + net::plain_name(c.name))) ? found_.cars : rest).push_back(int(i));
+    }
+    found_.cars.insert(found_.cars.end(), rest.begin(), rest.end());
+}
+
+void CarPicker::open_found(App& app, int i) {
+    if (i < 0 || i >= int(found_.cars.size())) return;
+    picker_sound(app, "ok");
+    const int car = found_.cars[size_t(i)], keep = car == car_ ? paint_ : 0;
+    found_sel_ = i;
+    from_search_ = from_groups_ = in_group_ = true;
+    pos_ = i, car_ = car, paint_ = keep, paint_y_ = float(keep), pulse_ = 0;
+    strip_x_ = strip_target(int(found_.cars.size()), i, kStripStep, kStripIconW);
+}
+
+CarPicker::Result CarPicker::update_found(App& app) {
+    const MenuInput& m = app.menu();
+    const int n = int(found_.cars.size());
+    if (const int d = m.horizontal() + m.vertical() * 3; d && n) {
+        int to = found_sel_ + d;
+        if (to >= n && d >= 3 && found_sel_ / 3 < (n - 1) / 3) to = n - 1; // (down into a shorter last row)
+        if (to < 0 || to >= n) picker_sound(app, "disable");
+        else picker_sound(app, "cursor"), found_sel_ = to;
+    }
+    if (m.pressed(PadButton::Cross)) open_found(app, found_sel_);
+    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) return footer_action(app, kBack);
+    return Result::None;
+}
+
+// The search box, as the Mod Shop's.
+void CarPicker::render_search_box(Ui& ui, const sport::View& v, float x, float y, float w) {
+    using namespace sport;
+    const float h = 48, t = typing_ || !search_.empty() ? 2 : 1;
+    ui.fill(v.x(x), v.y(y), v.s(w), v.s(h), kSportGlass);
+    const Color line = typing_ || !search_.empty() ? kRedHi : Color{255, 255, 255, 70};
+    ui.fill(v.x(x), v.y(y), v.s(w), v.s(t), line), ui.fill(v.x(x), v.y(y + h - t), v.s(w), v.s(t), line);
+    ui.fill(v.x(x), v.y(y), v.s(t), v.s(h), line), ui.fill(v.x(x + w - t), v.y(y), v.s(t), v.s(h), line);
+    std::string s = search_;
+    while (s.size() > 1 && ui_font::width(FontFace::Title, v.s(21), s) > v.s(w - 170)) s.erase(0, 1); // (its end stays in view)
+    float tw = 0;
+    if (!s.empty()) tw = ui_font::width(FontFace::Title, v.s(21), s), ui.text_face(FontFace::Title, v.s(21), v.x(x + 20), v.y(y + 32), s, kInk);
+    else if (!typing_) ui.text_face(FontFace::Title, v.s(21), v.x(x + 20), v.y(y + 32), "Search all cars", kFaint);
+    if (typing_ && frame_ / 30 % 2 == 0) ui.fill(v.x(x + 21) + tw, v.y(y + 12), v.s(2), v.s(24), kInk);
+    if (!typing_) {
+        const std::string p = Ui::expand_prompts("{Square}");
+        ui.text_face(FontFace::Wide, v.s(13), v.x(x + w - 16) - ui_font::width(FontFace::Wide, v.s(13), p), v.y(y + 30), p, kDim);
+    }
+    hits_.add({v.x(x), v.y(y), v.s(w), v.s(h)}, kSearch);
+}
+
+// The results: a card a car, three across, with its picture, name, maker and class.
+void CarPicker::render_found(App& app, Ui& ui, const sport::View& v, float sx, float sy) {
+    using namespace sport;
+    SDL_Renderer* r = ui.renderer();
+    const Color white{255, 255, 255};
+    const int n = int(found_.cars.size());
+    Style hs;
+    hs.em = v.s(28), hs.color = white;
+    label(ui, v.x(64), v.y(262), "SEARCH RESULTS", hs);
+    ui.text_face(FontFace::Wide, v.s(12), v.x(64) + text_w(hs, "SEARCH RESULTS") + v.s(28), v.y(256), std::to_string(n) + (n == 1 ? " CAR" : " CARS"), kDim);
+    const float X0 = 44, X1 = 1876 + sx, top = 296, bottom = 984 + sy, gap = 16, th = 158, tw = (X1 - X0 - gap * 2) / 3, view_h = bottom - top;
+    if (!n) {
+        ui.fill(v.x(X0), v.y(top), v.s(X1 - X0), v.s(150), kSportGlass);
+        Style ns;
+        ns.em = v.s(36), ns.color = kCream;
+        label(ui, v.x(X0 + 40), v.y(top + 66), "No cars found", ns);
+        ui.text_face(FontFace::Body, v.s(21), v.x(X0 + 40), v.y(top + 108),
+                     lock_label_.empty() ? "Try part of a name, a maker, a class or a mod." : "Only " + lock_label_ + " cars are looked in here.", kInk);
+    }
+    const float content = float((n + 2) / 3) * (th + gap) - gap, fy = float(found_sel_ / 3) * (th + gap);
+    const float target = std::clamp(std::clamp(found_scroll_, fy + th - view_h, fy), 0.0f, std::max(0.0f, content - view_h));
+    found_scroll_ += (target - found_scroll_) * 0.3f;
+    if (std::abs(target - found_scroll_) < 0.5f) found_scroll_ = target;
+    const SDL_Rect clip{int(v.x(X0 - 20)), int(v.y(top - 8)), int(std::ceil(v.s(X1 - X0 + 40))), int(std::ceil(v.s(view_h + 8)))};
+    SDL_SetRenderClipRect(r, &clip);
+    for (int i = 0; i < n; ++i) {
+        const float x = X0 + float(i % 3) * (tw + gap), y = top + float(i / 3) * (th + gap) - found_scroll_;
+        if (y + th < top - 8 || y > bottom) continue;
+        const PickerCar& c = (*cars_)[size_t(found_.cars[size_t(i)])];
+        const bool f = i == found_sel_;
+        const float X = v.x(x), Y = v.y(y), W = v.s(tw), H = v.s(th);
+        ui.fill(X, Y, W, H, kSportGlass);
+        if (f) focus_bar(r, v, X, Y, W, H);
+        const SDL_FRect pic{X + v.s(18), Y + v.s(22), v.s(210), v.s(114)};
+        ui.fill(pic.x, pic.y, pic.w, pic.h, Color{0, 0, 0, 90});
+        if (!art_->car_icon(app, car_icon_name(c), pic)) art_->car_icon(app, c.label, pic);
+        // (its tag, "(GT4)" after its name in the lists, in the corner)
+        std::string name = c.name.rfind("Garage: ", 0) == 0 ? c.name.substr(8) : c.name, tag = c.garage >= 0 ? "GARAGE" : "";
+        if (const size_t p = name.rfind(" ("); c.mod && p != std::string::npos && name.back() == ')') tag = upper_ascii(name.substr(p + 2, name.size() - p - 3)), name.resize(p);
+        const float tx = X + v.s(250), room = W - v.s(268);
+        if (!tag.empty()) ui.text_face(FontFace::Wide, v.s(11), X + W - v.s(18) - ui_font::width(FontFace::Wide, v.s(11), tag), Y + v.s(28), tag, f ? white : kDim);
+        Style ns;
+        ns.em = v.s(30), ns.color = f ? white : kCream;
+        label(ui, tx, Y + v.s(66), fit(ns, name, room), ns);
+        std::string maker = ascii(c.maker);
+        if (maker == upper_ascii(maker)) maker = title_case(maker); // (the database's are in capitals; a mod's as it writes it)
+        ui.text_face(FontFace::Body, v.s(18), tx, Y + v.s(94), maker, f ? white : kInk);
+        std::string cls;
+        if (const game::CarClassEntry* e = game::race_classes().car(c.label)) cls = game::group_name(e->pack.empty() ? e->class_id : e->pack);
+        cls = upper_ascii(cls);
+        while (cls.size() > 4 && ui_font::width(FontFace::Wide, v.s(11), cls) > room) cls.pop_back();
+        ui.text_face(FontFace::Wide, v.s(11), tx, Y + v.s(124), cls, f ? white : kAmber);
+        const float y0 = std::max(Y, v.y(top)), y1 = std::min(Y + H, v.y(bottom));
+        if (y1 > y0) hits_.add({X, y0, W, y1 - y0}, kFound, i);
+    }
+    SDL_SetRenderClipRect(r, nullptr);
+    if (content > view_h) { // a thin scrollbar
+        const float bh = view_h * view_h / content, by = top + (view_h - bh) * found_scroll_ / (content - view_h);
+        ui.fill(v.x(X1 + 14), v.y(by), v.s(3), v.s(bh), Color{255, 255, 255, 70});
+    }
+    sport_prompts(ui, v, sy, typing_ ? "Type a name, a maker, a class or a mod" : (n ? "{Cross} See the car    " : "") + std::string("{Square} Type again    {Triangle} Clear the search"));
+}
+
 void CarPicker::render_sport_cars(App& app, Ui& ui) {
     using namespace sport;
     float sx = 0, sy = 0;
     const sport::View v = sport_begin(app, ui, sport_tick_, &sx, &sy);
     SDL_Renderer* r = ui.renderer();
-    const Group& g = groups_[size_t(group_)];
+    const Group& g = group();
     const PickerCar& c = (*cars_)[size_t(car_)];
     const int n = int(g.cars.size());
+    if (can_search()) render_search_box(ui, v, 1876 + sx - 546, 154, 546);
     const Color white{255, 255, 255};
     heading(ui, v, "CHOOSE A CAR",
             sport_context_ + (sport_context_.empty() ? "" : " \xc2\xb7 ") + g.title + " \xc2\xb7 " + std::to_string(n) + (n == 1 ? " car" : " cars"), 1);
@@ -2287,7 +2521,7 @@ void CarPicker::render_sport_cars(App& app, Ui& ui) {
         const float cw = ui_font::width(FontFace::Wide, v.s(11), cnt);
         ui.text_face(FontFace::Wide, v.s(11), X + W - cw - v.s(24), Y + v.s(40), cnt, kFaint);
         // The way to the maker / class page (also Up from the first colour).
-        const std::string go = "{Circle} ALL " + upper_ascii(kViewLower[view_]) + " \xe2\x80\xba";
+        const std::string go = "{Circle} " + (from_search_ ? std::string("SEARCH RESULTS") : "ALL " + upper_ascii(kViewLower[view_])) + " \xe2\x80\xba";
         const float gw = ui_font::width(FontFace::Wide, v.s(11), Ui::expand_prompts(go));
         const float gx = X + v.s(30), gy = Y + H - v.s(52);
         ui.fill(gx, gy, gw + v.s(20), v.s(30), on_groups_button_ ? kRed : Color{0, 0, 0, 140});
@@ -2395,8 +2629,9 @@ void CarPicker::render_sport_cars(App& app, Ui& ui) {
             hits_.add({v.x(X1 - 50), v.y(sy0), v.s(50), v.s(sh)}, kStripArrow, 1);
         }
     }
-    std::string left = "{Cross} Choose    {Triangle} Back    {Circle} All " + std::string(kViewLower[view_]) +
+    std::string left = "{Cross} Choose    {Triangle} Back    {Circle} " + (from_search_ ? std::string("Search results") : "All " + std::string(kViewLower[view_])) +
                        "    {Left/Right} Car    {Up/Down} Colour";
+    if (can_search()) left += "    {Square} Search";
     if (allowed_ && lock_label_.empty()) left += allowed_only_ ? "    {Square} All cars" : "    {Square} Allowed only";
     sport_prompts(ui, v, sy, left, "{L1} {R1} \xc3\x97" "10");
 }

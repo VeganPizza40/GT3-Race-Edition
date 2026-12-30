@@ -5,9 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        GT3 Revisited aims to play exactly like GT3 on the PS2: where GT3 has its own way of doing something (physics, AI, rules, GT Mode), that comes first. New options and features around the game are welcome.
-
-        Open-ended ideas can start in [Ideas](https://github.com/matt-pulsipher/GT3-revisited/discussions/categories/ideas).
+        GT3: Race Edition is a racing sim built on Gran Turismo 3. Ideas for racing, the AI, cars, tracks and the menus are welcome.
 
   - type: textarea
     id: request

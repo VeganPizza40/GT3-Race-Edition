@@ -148,6 +148,7 @@ void RaceScreen::update(App& app, double dt) {
     }
     if (auto_practice_ && prerace_ && quick_ && !free_run_) {
         auto_practice_ = false;
+        stop_backdrop(app, false); // (as the menu's own items do: left on, the session's clock and flag stand still)
         start_free_run(app);
         return;
     }

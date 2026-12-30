@@ -13,7 +13,7 @@ echo "===== $(date -u +%FT%TZ) launch $(cat "$APP/VERSION" 2>/dev/null)" >> "$LO
 export SDL_VIDEO_DRIVER=wayland SDL_AUDIO_DRIVER=pulseaudio
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/var/run/0-runtime-dir}"
 export GT3R_DATA_DIR="$APP/data"
-# Adreno (Turnip): draw without tiled rendering, which now and then hung an Adreno 650 with MSAA on; it is also faster there.
+# Adreno (Turnip): draw without tiled rendering, about 13% faster on an Adreno 650. (It does not stop the GPU hangs seen there.)
 export TU_DEBUG="${TU_DEBUG:+$TU_DEBUG,}sysmem"
 
 if [ -z "$GT3_DISC" ]; then

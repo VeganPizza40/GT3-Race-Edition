@@ -801,6 +801,20 @@ private:
         detail.enabled = scale.enabled;
         if (!detail.enabled) detail.desc = msaa.desc;
 
+        // [video] opponent_detail (App::opponent_detail)
+        static const std::vector<std::string> kDetails = {"full", "balanced", "performance"};
+        const int now = int(std::find(kDetails.begin(), kDetails.end(), app.opponent_detail()) - kDetails.begin());
+        Row& mods = choice("Opponent detail (mod cars)",
+                           "How detailed other cars from mods are. Full: every car as its maker built it; slow with a big "
+                           "grid. Balanced: simpler in the distance, where it hardly shows. Performance: simpler sooner; may help a slower computer. "
+                           "Your own car always keeps its detail. Takes effect from the next race.",
+                           {"Full", "Balanced", "Performance"}, now, [a](int i) {
+                               a->config().set("video", "opponent_detail", kDetails[size_t(i)]);
+                               a->save_config();
+                           });
+        mods.enabled = scale.enabled;
+        if (!mods.enabled) mods.desc = msaa.desc;
+
         Row& rims = toggle("Showroom wheels in races",
                            "Cars up close get the detailed rims and tires of the car menus. Off: GT3's race "
                            "wheels, flat rims with painted spokes.",

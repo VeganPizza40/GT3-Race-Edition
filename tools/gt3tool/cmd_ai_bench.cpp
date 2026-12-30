@@ -89,7 +89,7 @@ int ai_bench(Disc& disc, const Args& a) {
 
     Volume& vol = disc.volume();
     Vfs vfs(&vol);
-    if (opt.count("mods")) vfs.scan_mods(opt["mods"], nullptr), gt4::attach(vfs, "", opt["mods"] + "/../gt4_cache"); // (mod cars and courses: a mods folder)
+    if (opt.count("mods")) vfs.scan_mods(opt["mods"], nullptr), gt4::attach(vfs, opt.count("gt4") ? opt["gt4"] : "", opt["mods"] + "/../gt4_cache"); // (mod cars and courses: a mods folder)
     data::CarDatabase db;
     if (!db.load(vfs)) {
         std::fprintf(stderr, "no car database\n");

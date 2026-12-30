@@ -100,10 +100,11 @@ bool drivable(const CourseQuery& road, F x, F y, s32& seg, F& h, u8* material = 
 // car's centre may take (see racing_line; a point narrower than the car: -reach .. reach, `free` set).
 template <class Gaps>
 void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const CourseQuery& road, F edge, F clear, Gaps&& wall_gaps,
-              std::vector<F>& nx, std::vector<F>& ny, std::vector<F>& lo, std::vector<F>& hi, std::vector<u8>& free) {
+              std::vector<F>& nx, std::vector<F>& ny, std::vector<F>& lo, std::vector<F>& hi, std::vector<u8>& free,
+              std::vector<F>* walls_l = nullptr, std::vector<F>* walls_r = nullptr) {
     const size_t m = xs.size();
     nx.assign(m, kZero), ny.assign(m, kZero), lo.assign(m, kZero), hi.assign(m, kZero), free.assign(m, 0);
-    std::vector<F> el(m), er(m), gl(m), gr(m);
+    std::vector<F> el(m), er(m), gl(m, F(24.0f)), gr(m, F(24.0f));
     const F step = F(0.25f), reach = F(24.0f);
     s32 seg = -1;
     F h = kZero;
@@ -151,6 +152,7 @@ void corridor(const std::vector<F>& xs, const std::vector<F>& ys, const CourseQu
         lo[i] = -ee::min(ext[1], wr - clear);
         if (hi[i] < lo[i]) lo[i] = -reach, hi[i] = reach, free[i] = 1; // (narrower than the car: a pit lane's split, a gap)
     }
+    if (walls_l) *walls_l = gl, *walls_r = gr; // (the walls either side of the line's points)
     // smooth the bounds a little (a probe that slips through a gap between triangles reads as a notch)
     for (int it = 0; it < 2; ++it) {
         std::vector<F> a = lo, c = hi;
@@ -464,9 +466,9 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
     // The room beside the line for racing side by side: the road's width as for the line, walls kept 1.6 m off (a point
     // narrower than the car, as at a pit lane's split: none), the least of the 3 points either side.
     if (road) {
-        std::vector<F> nx, ny, lo, hi;
+        std::vector<F> nx, ny, lo, hi, wl, wr;
         std::vector<u8> free;
-        corridor(xs, ys, *road, edge, F(1.6f), wall_gaps, nx, ny, lo, hi, free);
+        corridor(xs, ys, *road, edge, F(1.6f), wall_gaps, nx, ny, lo, hi, free, &wl, &wr);
         std::vector<F> rl(m), rr(m);
         for (size_t i = 0; i < m; ++i)
             rl[i] = free[i] ? kZero : ee::max(kZero, hi[i]), rr[i] = free[i] ? kZero : ee::max(kZero, -lo[i]);
@@ -480,6 +482,7 @@ PacePath pace_path(const AiCourse& k, const std::vector<std::vector<course::Vec3
             // track is wide)
             if (passes == 0) a = ee::min(a, kGivenRoom), b = ee::min(b, kGivenRoom);
             out.p[i].room_l = a, out.p[i].room_r = b;
+            out.p[i].wall_l = wl[i], out.p[i].wall_r = wr[i];
         }
     }
     return out;
@@ -585,6 +588,12 @@ void room_ahead(const PacePath& path, size_t i, s32 count, F& left, F& right) {
         const PacePoint& p = path.p[path.wrap(s64(i) + k)];
         left = ee::min(left, p.room_l), right = ee::min(right, p.room_r);
     }
+}
+
+// How much nearer the wall on a side than it runs there alone a car may come at path point q (m): to 2 m from it.
+F wall_slack(const PacePath& path, const PaceProfile& prof, F crowd, size_t q, bool left) {
+    const F keep = F(2.0f), ran = prof.ran[q] + (prof.room.empty() ? kZero : prof.room[q] * crowd);
+    return ee::max(kZero, left ? path.p[q].wall_l - ran - keep : path.p[q].wall_r + ran - keep);
 }
 
 // The room either side of the path around point i, as the road runs: the median over 60 m each way (a pit lane's mouth or a
@@ -801,6 +810,16 @@ void racecraft(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> c
     // (the road's edges before the cars beside: a car squeezed against the edge holds its line, the other gives way)
     if (lo <= hi) goal = clampf(goal, lo, hi);
     else goal = st.off; // (between two: hold the line it has)
+    // (from pace_rev 5: beside a wall, no more than is left there from where the car runs alone)
+    if (const PaceProfile& prof = *sh.cars[me]; sh.wall_guard && st.seen.empty() && prof.ran.size() == path.p.size()) {
+        F at = kZero;
+        for (s32 k = 0; k < 120 && at < vv * F(3.0f); ++k) {
+            const size_t q = path.wrap(s64(i0) + k);
+            const F give = F(1.8f) * ee::max(kZero, at / vv - F(1.4f)); // (time to move back)
+            rl = ee::min(rl, wall_slack(path, prof, st.crowd, q, true) + give), rr = ee::min(rr, wall_slack(path, prof, st.crowd, q, false) + give);
+            at = at + path.p[q].len;
+        }
+    }
     rl = ee::max(rl, kZero), rr = ee::max(rr, kZero);
     goal = clampf(goal, -rr, rl);
     const F cap = st.rejoin != 0 || st.launch == 1 ? F(12.0f) : F(6.0f);
@@ -946,9 +965,38 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         if (dj < 0) dj += s64(n);
         if (s64(n) / 2 < dj) st.launch = 0; // (there)
     }
+    if (sh.wall_guard && st.seen.empty()) {
+        bool near = false;
+        for (const Car& o : cars) {
+            if (&o == &c) continue;
+            const F dx = o.pos.x - c.pos.x, dy = o.pos.y - c.pos.y;
+            if (dx * dx + dy * dy < F(900.0f)) near = true;
+        }
+        st.crowd = clampf(st.crowd + (near ? c.dt : -c.dt * F(0.5f)), kZero, kOne);
+    }
     racecraft(c, st, sh, cars, all, i0, e, av);
-    const F aim = prof.aim.empty() ? kZero : prof.aim[i0];
-    const F e_r = e - st.off - aim; // the offset from the line the car is driving
+    const F room = prof.room.empty() ? kZero : prof.room[i0] * st.crowd;
+    const F aim = (prof.aim.empty() ? kZero : prof.aim[i0]) + room;
+    // Off a wall coming up: traffic moves a car a metre or two off the way it drives alone, and that passes some walls with
+    // little to spare. Where the car would come nearer than 2 m to a wall (or than it came alone) within the next 1.3 s, were
+    // it to stay as far off that way as it is now, it steers for the offset that clears it.
+    F guard = kZero, near_wall = kZero;
+    if (kZero < st.crowd && F(10.0f) < av && prof.ran.size() == n) {
+        const F by = e - prof.ran[i0] - room, horizon = av * F(1.3f);
+        F need_l = kZero, need_r = kZero, dist = kZero;
+        for (s32 k = 0; k < 60 && dist < horizon; ++k) {
+            const size_t q = path.wrap(s64(i0) + k);
+            need_l = ee::max(need_l, by - wall_slack(path, prof, st.crowd, q, true)), need_r = ee::max(need_r, -by - wall_slack(path, prof, st.crowd, q, false));
+            dist = dist + path.p[q].len;
+        }
+        if (kZero < need_l && need_r <= kZero) guard = -need_l;
+        else if (kZero < need_r && need_l <= kZero) guard = need_r;
+        near_wall = ee::max(need_l, need_r);
+    }
+    F want_off = st.off + aim;
+    if (guard < kZero) want_off = ee::min(want_off, e + guard);
+    else if (kZero < guard) want_off = ee::max(want_off, e + guard);
+    const F e_r = e - want_off; // the offset from the line the car is driving
 
     // The car's direction: its velocity's when moving, else its heading's.
     F fx = c.fwd.x, fy = c.fwd.y;
@@ -1010,6 +1058,8 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
     F vref = prof.v[ia] * sh.skill * atk * give;
     if (vref < F(80.0f)) vref = vref * wear_v; // (not a straight's top speed)
     if (st.slip == 1 && vref < F(80.0f)) vref = vref * F(0.9f); // (a slip: braking early, slow through the corner)
+    // (heading too near a wall, as above: off the throttle a little, which leaves the tyres the grip to clear it)
+    if (kZero < near_wall) vref = ee::min(vref, prof.v[ia] * sh.skill * wear_v * (kOne - F(0.15f) * ee::min(near_wall, kOne)));
     // Onto a long straight (no braking zone in the next 400 m of the plan) with road to spare on the corner's outside (3 m and
     // more over the next 60 m): 10 % over the plan, running wide flat out rather than braking for the line (as a driver
     // would: nothing to set up for). Not while the plan is learned (it is learned on the line).
@@ -1103,6 +1153,7 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         st.seen[i0] |= f;
         const F u = fs < rs ? rs : fs;
         if (st.used[i0] < u) st.used[i0] = u;
+        if (!st.ran.empty()) st.ran[i0] = e;
         if (!st.hit.empty()) {
             // A kerb struck the car (1 on its left, -1 on its right): far more speed lost in the step than its brakes can
             // take off. Or wheels of one side off the road (2, -2).
@@ -1118,6 +1169,34 @@ bool pace_drive(Car& c, PaceCar& st, const PaceShared& sh, std::span<const Car> 
         }
     }
     return true;
+}
+
+void pace_wall_room(const PacePath& path, PaceProfile& prof) {
+    const size_t n = path.p.size();
+    if (prof.ran.size() != n) return;
+    // Alone a car takes a corner's inside wall as near as the lap time likes; in a race it is easily half a metre off that.
+    // So it leaves 2.4 m (from its centre) where the other side has the room: from 0.6 s before the place to 8 m past it,
+    // eased in and out over 24 m.
+    const F keep = F(2.4f);
+    std::vector<F> out(n), in(n);
+    for (size_t i = 0; i < n; ++i) {
+        const F l = path.p[i].wall_l - prof.ran[i], r = path.p[i].wall_r + prof.ran[i];
+        const bool left = l < r;
+        F by = keep - (left ? l : r);
+        const F most = (left ? r : l) - keep; // (between two walls: no nearer the other)
+        if (most < by) by = most;
+        if (!(kZero < by)) continue;
+        if (F(1.0f) < by) by = F(1.0f);
+        const s64 before = 2 + ee::to_int(prof.v[i] * F(0.6f) / kStep), after = 4;
+        for (s64 k = -before - 12; k <= after + 12; ++k) {
+            const s64 past = k < -before ? -before - k : after < k ? k - after : 0;
+            const F w = by * (kOne - ee::int_to_f(s32(past)) / F(12.0f));
+            F& o = (left ? in : out)[path.wrap(s64(i) + k)];
+            if (o < w) o = w;
+        }
+    }
+    prof.room.assign(n, kZero);
+    for (size_t i = 0; i < n; ++i) prof.room[i] = out[i] - in[i];
 }
 
 void pace_keep_off(const PacePath& path, PaceProfile& prof, PaceCar& st) {

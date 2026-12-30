@@ -27,6 +27,7 @@ struct PacePoint {
     F tx, ty;    // unit tangent
     F len;       // path length to the next point (m)
     F kappa;     // curvature (1/m, left positive), smoothed
+    F wall_l = F(24.0f), wall_r = F(24.0f); // the nearest wall along the road on its left / right (m from the line's point; 24: none)
     F room_l, room_r; // how far left / right of it the car's centre may go when it races beside another (m; 0: no room)
 };
 
@@ -71,6 +72,12 @@ struct PaceProfile {
     // The offset from the line the car steers for (m, left positive; empty: none): practice moves it out where a kerb struck
     // the car or its wheels left the road.
     std::vector<F> aim;
+    // Where the car ran on this plan, alone (m from the line, left positive, by path point; empty: not known): it takes corners
+    // up to a metre inside its line. What a car in traffic is off by is measured from here (PaceShared::wall_guard).
+    std::vector<F> ran;
+    // How much further off a near wall than it runs there alone it keeps with other cars about (m, left positive, by path
+    // point; empty: none; pace_wall_room).
+    std::vector<F> room;
     // Over the plan onto a long straight (pace_drive): 0 never, 1 in practice too (its trials found it quicker), 2 in the race
     // only, untried (before pace_rev 1).
     u8 wide_exit = 2;
@@ -88,6 +95,7 @@ struct PaceShared {
     std::vector<std::shared_ptr<const PaceProfile>> cars;
     std::vector<u8> level; // each car's level (StartEntry::pace_level)
     bool full_grid = false; // the cars start on places of their own (StartEntry::place)
+    bool wall_guard = false; // (from pace_rev 5) cars steer off a wall coming up on where they are, not on their line's distance from it
     F skill = F(1.0f); // the race's speeds as a share of the learned limit
 };
 
@@ -131,6 +139,8 @@ struct PaceCar {
     // driven), and the most grip used there.
     std::vector<u8> seen;
     std::vector<F> used;
+    std::vector<F> ran;  // the offset from the line there
+    F crowd; // with another car within 30 m: up to 1 over a second, and back to 0 over two (PaceProfile::room's share)
     std::vector<s8> hit; // a kerb struck it there (1 on its left, -1 on its right), or that side's wheels left the road (2, -2)
     F last_v;
     std::array<s32, 6> why{}; // (dev) the steps over the limit by reason: wide, off, rear, front, wall, braking
@@ -148,6 +158,9 @@ PaceModel pace_model_guess(const Car& c);
 // Whether a car's tyres may suit the sharper steering (PaceProfile::sharp): a formula car's, their grip at its most at a smaller
 // slip angle (0.175 rad) than the others' (0.209).
 bool pace_sharp(const Car& c);
+
+// For the race: the plan's `room`, where the car, alone, passed a wall nearer than a race leaves room for (its `ran`).
+void pace_wall_room(const PacePath& path, PaceProfile& prof);
 
 // Practice: after a lap, each point's scale up where the car had grip to spare, down before where it went over.
 // Returns the points that went over.

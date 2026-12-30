@@ -350,7 +350,7 @@ void RaceScreen::collect_items(const render::Vec3& eye, const sim::Vec3& right, 
                                 : view == ItemsView::SplitMirror ? SceneryView::SplitMirror
                                                                  : SceneryView::Main;
     // (smoke_v.proj_x: one over the tangent of half the view's width)
-    car_pixels_ = std::max(200.0f, (smoke_v.proj_x > 0 ? smoke_v.proj_x : 1.0f) * 0.5f * (view_px_ > 0 ? view_px_ : 2560.0f));
+    car_pixels_ = car_pixel_scale_ * std::max(200.0f, (smoke_v.proj_x > 0 ? smoke_v.proj_x : 1.0f) * 0.5f * (view_px_ > 0 ? view_px_ : 2560.0f));
     item_lights_.clear();
     if (tod_.active() && shadows_on_) { // (ours: the headlamp pools fade in with the time of day, rebuilt in eighths)
         const int level = int(std::lround(std::clamp(tod_look().lamps, 0.0f, 1.0f) * 8.0f));

@@ -141,6 +141,10 @@ public:
     // full-detail model and textures at any distance; off: GT3's simpler models in the distance
     // (race::car_lod). Read when a race starts.
     bool full_car_detail() const;
+    // [video] opponent_detail = full | balanced | performance (default balanced): how soon the other cars that are heavy mod
+    // cars are drawn with their lighter copies (race::body_level): never, once the copy is off by less than a pixel, or by
+    // less than two and a half. The disc's cars are light and not touched. Read when a race starts.
+    std::string opponent_detail() const;
     // [video] showroom_wheels = on | off (default on, off on phones and tablets): close cars'
     // rims and tyres as the menus draw them (CarModelOptions::showroom_car); off: GT3's race
     // wheels. Read when a race starts.

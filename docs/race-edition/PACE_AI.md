@@ -70,6 +70,18 @@ Config: `[race] ai = pace` (the default) or `gt3` for GT3's own driver. Steps 1 
     32 cars, median and furthest distance from the given line: Yas Marina 3.9 / 14.7 -> 0.65 / 5.2 m, Spa 0.8 / 18.6 -> 0.45 / 5.5,
     Interlagos 1.8 / 8.1 -> 0.7 / 5.3, Bathurst 0.6 / 6.3 -> 0.45 / 6.3. A Corvette alone: Yas Marina 111.1 -> 114.3 s, Spa 135.9 -> 140.5,
     Bathurst 127.7 -> 127.7, Interlagos 97.3 -> 95.3. The disc's courses and our own mods' (Spa 2013, Interlagos, Adelaide) are as before.
+- **Rules 5** (2026-12-30): *walls in traffic.* Alone no car touches Seattle's walls, but it takes the inside of some corners a
+    metre inside its line and passes the wall with 0.4 m to spare; in a field of 32 a nudge or a pass put it in (61 of 79 hits at
+    three places). Practice now keeps where the car ran alone (`PaceProfile::ran`) and all is measured from there. With another car
+    within 30 m (`PaceCar::crowd`, in over 1 s, out over 2): the car keeps 2.4 m from such walls (`pace_wall_room`: centre to
+    wall, 1 m of change at most, from 0.6 s before to 8 m past); one that would come nearer than 2 m within 1.3 s steers off it
+    and lifts up to 15 %; a pass does not start where the wall leaves no room for it (`wall_slack`, 3 s ahead less 1.4 s to
+    move back). Alone the car drives as before, and so does one on formula tyres, always: with the room kept it lost 2 to 3 s a
+    lap and hit no less. GT Pack, 32 cars, 4 laps, wall hits a race / passes: Seattle 74 -> 14 / 101 -> 85 (4 grids), reverse
+    70 -> 24 / 118 -> 113, Akasaka 18 -> 2 / 251 -> 226, Rome 13 -> 7 / 198 -> 148, GT500 at Seattle 38 -> 3 / 87 -> 72. Three laps, one
+    run each: Hong Kong 6 -> 0, Seoul 6 -> 0 (passes 113 -> 57), New York 10 -> 7, Yas Marina 0 -> 1, Bathurst 0 -> 4. Mean laps within
+    0.5 % (New York 1 % slower). Tried and dropped: the room kept alone too (1 % a lap slower), all passes held tighter (3 to 6 hits at
+    Seattle, but half the passes). `ai-bench gt4=<iso>` with `mods=` races the GT4 disc's courses.
 - **Steering.** The curvature 0.15 s ahead less the offset and heading error seen from a look-ahead of 0.9 s of travel gives
   a wanted yaw rate; the front tyres are asked for a slip angle towards it (a feed-forward share of their peak for the
   corner's lateral acceleration, a slow integral of the yaw error, a little proportional yaw feedback), never more than 95 %

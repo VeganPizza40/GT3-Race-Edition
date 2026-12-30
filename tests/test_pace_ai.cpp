@@ -9,6 +9,7 @@
 #include "game/data/car_database.h"
 #include "race/backend.h"
 #include "race/exact_field.h"
+#include "sim/exact/pace_ai.h"
 #include "sim/exact/race.h"
 #include "sim/exact/race_record.h"
 #include "vfs/vfs.h"
@@ -321,4 +322,23 @@ TEST(pace_ai_record_keeps_rules) {
     CHECK(now[4] == 16);
     const ex::RaceRecord back = ex::RaceRecord::parse(now);
     CHECK(back.entries[1].pace_rev == 1 && back.entries[2].pace_rev == 0);
+}
+
+// Rules 5: where a car alone passed a wall closer than a race leaves room for, its aim moves out, before the wall and past it;
+// nowhere else, and never nearer the other wall.
+TEST(pace_ai_wall_room) {
+    ex::PacePath path;
+    path.p.resize(400);
+    ex::PaceProfile prof;
+    prof.v.assign(400, ex::F(35.0f));
+    prof.ran.assign(400, ex::F(0.0f));
+    path.p[200].wall_l = ex::F(1.4f); // one near wall, on the left
+    path.p[300].wall_l = path.p[300].wall_r = ex::F(1.4f); // a gap with none to spare
+    ex::pace_wall_room(path, prof);
+    CHECK(prof.room.size() == 400 && prof.aim.empty());
+    auto aim = [&](size_t i) { return ee::to_int(prof.room[i] * ex::F(1000.0f)); };
+    CHECK(aim(200) < -900 || aim(200) > 900);
+    CHECK((aim(200) < 0) == (aim(195) < 0) && aim(195) != 0);
+    CHECK(aim(100) == 0 && aim(260) == 0);
+    CHECK(aim(300) == 0);
 }

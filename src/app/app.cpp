@@ -863,6 +863,11 @@ bool App::full_car_detail() const {
     return to_lower(config_.get("video", "full_car_detail").value_or(platform::is_mobile() ? "off" : "on")) == "on";
 }
 
+std::string App::opponent_detail() const {
+    const std::string v = to_lower(config_.get("video", "opponent_detail").value_or("balanced"));
+    return v == "full" || v == "performance" ? v : "balanced";
+}
+
 std::string App::depth_of_field() const {
     return to_lower(config_.get("video", "depth_of_field").value_or(platform::is_mobile() ? "off" : "high"));
 }

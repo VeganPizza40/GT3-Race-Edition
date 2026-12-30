@@ -754,7 +754,8 @@ Heavy models are fine: a body of 12,000 triangles or more, and its rims, get
 lighter copies as a race loads (`src/formats/model/simplify.*`), and each car
 is drawn with the lightest one that is off by less than a pixel at its size on
 screen. The car the camera follows, cars close by and photo mode use the model
-as it is. A mod needs nothing for this, and its files are not changed.
+as it is. A mod needs nothing for this, and its files are not changed. Players
+can turn it off or have the copies sooner: Settings → Display → Opponent detail.
 
 The glTF loader is `src/formats/model/gltf.*`. Use glTF's own conventions:
 metres, +Y up, the car facing +Z. Put the origin at the wheelbase midpoint on

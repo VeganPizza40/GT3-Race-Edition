@@ -97,6 +97,8 @@ void RaceScreen::start(App& app, const Replay* replay) {
     if (SDL_getenv("GT3R_NO_ENV")) env_cube_on_ = false;
     shadows_on_ = app.config().get("video", "car_shadows").value_or("on") != "off";
     full_car_detail_ = app.full_car_detail();
+    const std::string detail = app.opponent_detail();
+    car_pixel_scale_ = detail == "full" ? 1e6f : detail == "performance" ? 0.4f : 1.0f;
     showroom_wheels_ = app.showroom_wheels();
     heat_haze_ = to_lower(app.config().get("video", "heat_haze").value_or("off")) == "on";
     vignette_ = to_lower(app.config().get("video", "replay_vignette").value_or("on")) != "off";

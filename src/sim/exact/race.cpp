@@ -511,7 +511,7 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
     PaceCar* st = pr.pace_car(0);
     if (!st) return prof;
     const size_t n = path.p.size();
-    st->seen.assign(n, 0), st->used.assign(n, F());
+    st->seen.assign(n, 0), st->used.assign(n, F()), st->ran.assign(n, F());
     if (s.entries[i].pace_rev != 0) st->hit.assign(n, 0), prof->wide_exit = 0;
     pr.start_countdown();
     const std::vector<PadFrame> pads(1);
@@ -558,7 +558,7 @@ std::shared_ptr<const PaceProfile> pace_practice_one(const RaceSetup& s, size_t 
             lap_start = k, ++done;
             if (log) std::fprintf(stderr, "pace practice car %zu trial %zu: %.2f s, %d points over\n", i, trial, secs, over);
             if (++trial_laps < 2) continue;
-            if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second;
+            if (trial_score < trial_best) trial_best = trial_score, best = tops[trial].second, best.ran = st->ran;
             if (++trial == tops.size()) {
                 if (best.wide_exit != 0 || trial > 4) break;
                 tops.push_back({0.0, best}); // (last, the best of them running wide onto the long straights)
@@ -632,6 +632,7 @@ void ExactRace::pace_setup(const RaceSetup& s) {
     if (!any || category_ == 2) return; // (dirt: GT3's driver, which lets the car slide)
     auto sh = std::make_shared<PaceShared>();
     sh->full_grid = full_grid_;
+    sh->wall_guard = std::any_of(s.entries.begin(), s.entries.end(), [](const StartEntry& e) { return e.pace_rev >= 5; });
     {
         const char* clear = std::getenv("GT3R_PACE_CLEAR");
         const char* edge = std::getenv("GT3R_PACE_EDGE");
@@ -763,11 +764,20 @@ void ExactRace::pace_setup(const RaceSetup& s) {
                 break;
             }
         if (sh->cars[i]) continue;
-        if (pm == 1000) {
+        if (pm == 1000 && !sh->wall_guard) {
             sh->cars[i] = limit[i];
             continue;
         }
         auto p = std::make_shared<PaceProfile>(*limit[i]);
+        if (sh->wall_guard) {
+            // (a car on formula tyres loses more by it than it saves: as before)
+            if (pace_sharp(cars_[i])) p->ran.clear();
+            else pace_wall_room(sh->path, *p);
+        }
+        if (pm == 1000) {
+            sh->cars[i] = p;
+            continue;
+        }
         const F share = ee::int_to_f(pm) / F(1000.0f);
         for (F& v : p->scale) v = v * share;
         p->brake_scale = p->brake_scale * share;

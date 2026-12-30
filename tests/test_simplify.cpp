@@ -110,6 +110,12 @@ TEST(simplify_level_by_size) {
     }
     CHECK(last == simplify::kLevels);
     CHECK(race::body_level(30, 20000) < race::body_level(30, 2000)); // zoomed in: finer
+    // [video] opponent_detail: RaceScreen scales the pixels by 0.4 (performance) or a million (full)
+    for (float d = 1; d < 300; d += 1) {
+        CHECK(race::body_level(d, 0.4f * 2000) >= race::body_level(d, 2000));
+        CHECK(race::body_level(d, 1e6f * 2000) == 0);
+    }
+    CHECK(race::body_level(40, 0.4f * 2000) > race::body_level(40, 2000));
 }
 
 // GT3R_SIMPLIFY_GLB=<file>[:<file>...]: what a mod's models come down to, and how long it takes.

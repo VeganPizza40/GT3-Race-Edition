@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # Race Edition's own version (built on GT3 Revisited 0.9.5).
-project(GT3Revisited VERSION 1.2.1 LANGUAGES C CXX)
+project(GT3Revisited VERSION 1.2.2 LANGUAGES C CXX)
 
 # GT3 Revisited: an open reimplementation of the Gran Turismo 3 engine.
 # No game data is part of this project; everything is read at runtime from

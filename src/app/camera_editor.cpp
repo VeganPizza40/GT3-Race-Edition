@@ -228,6 +228,10 @@ void CameraEditor::build_rows() {
         });
         if (!seat_mount()) {
             choice("Rotate", {"Around the car", "In place"}, around_ ? 0 : 1, [this](int i) { around_ = i == 0; });
+            // The camera's height over the driver's eye, its aim kept: raised, it sees over the car.
+            // (a camera dragged past the slider's ends stretches them, so a step never jumps back)
+            const float lo = std::min(-0.8f, c.offset.y), hi = std::max(6.0f, c.offset.y);
+            slider("Height", c.offset.y, lo, hi, 0.05f, metres(c.offset.y), [&c](float v) { c.offset.y = v; });
         } else {
             // A seat's nudge (the hood's and the roof's from the car's own shape, race/hood_camera.h;
             // the driver's seat's from the driver's eye): drags only aim, these are the moves.

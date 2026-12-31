@@ -396,7 +396,7 @@ car** (trails its turns, level, like the chase view), **Fixed to the car**
 (pitches and rolls with it), **Hood** (a seat on the hood that comes from the
 car body's own shape, so it lands on the bodywork of any car), **Roof** (a seat
 just over the roof behind the windshield, found the same way) or **Driver's
-seat** (at the driver's eye). On the Hood, the Roof and the Driver's seat, the Fore/aft,
+seat** (at the driver's eye). A **Height** slider raises or lowers the camera on every anchor. On the Hood, the Roof and the Driver's seat, the Fore/aft,
 Sideways and Height sliders nudge the seat (Sideways at 0 is dead center) and
 drags on the picture only aim the view. **Body roll** is how much the view
 rolls with the car's body roll in corners, 0% keeping the horizon level; while

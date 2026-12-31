@@ -81,7 +81,8 @@ std::optional<CustomPaint> parse_custom_paint(std::string_view ini_text, std::st
     const bool mod = p.model.rfind(prefix, 0) == 0;
     const std::string body = mod ? p.model.substr(prefix.size()) : p.model;
     if (body.empty()) return fail("[livery] model: missing");
-    if (body.size() > (mod ? 40u : 16u)) return fail("model: not a model name: " + p.model);
+    // (a plain name may be a mod car's label too: CustomPaints::add)
+    if (body.size() > 40u) return fail("model: not a model name: " + p.model);
     for (char c : body)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return fail("model: not a model name: " + p.model);
     p.colour = has_rgb;
@@ -116,11 +117,16 @@ int CustomPaints::disc_count(const std::string& model) const {
 }
 
 bool CustomPaints::add(CustomPaint p, std::string* error, int* index) {
-    const std::vector<u32> rgb = paint_rgb(p.model);
+    std::vector<u32> rgb = paint_rgb(p.model);
+    // Many mods name their car by its label alone. The disc's own model of that name comes first.
+    if (rgb.empty() && p.model.rfind(kModPaintKey, 0) != 0) {
+        const std::string key = kModPaintKey + p.model;
+        if (std::vector<u32> own = paint_rgb(key); !own.empty()) p.model = key, rgb = std::move(own);
+    }
     if (rgb.empty()) {
         if (error)
             *error = p.model.rfind(kModPaintKey, 0) == 0 ? "mod car " + p.model.substr(std::string(kModPaintKey).size()) + ": not installed"
-                                                         : "model " + p.model + ": no paints on this disc";
+                                                         : "model " + p.model + ": no car of this disc or of an installed mod has this name";
         return false;
     }
     if (p.finish >= int(rgb.size())) {

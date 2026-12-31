@@ -1515,7 +1515,7 @@ can be added later without touching the car.
 [livery]
 name = Team Blue #7
 author = you
-model = mod:my_car     ; mod: and the car's label
+model = mod:my_car     ; mod: and the car's label (the label alone works too)
 paint = 0              ; one of the car's [paints] (0 = the first): what shows where nothing is painted
 ```
 

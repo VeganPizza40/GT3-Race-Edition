@@ -639,6 +639,10 @@ TEST(livery_mod_car_names) {
     CHECK(!race::parse_custom_paint("[livery]\nmodel = mod:a/../b\npaint = 0\n", &err));
     CHECK(!race::parse_custom_paint("[livery]\nmodel = mod:" + std::string(41, 'a') + "\npaint = 0\n", &err));
     CHECK(!race::parse_custom_paint("[livery]\nmodel = not:a_mod\npaint = 0\n", &err));
+    // Without "mod:": read as written; add() finds the car.
+    std::optional<race::CustomPaint> plain = race::parse_custom_paint("[livery]\nmodel = hyundai_excel_x3_11_red\npaint = 0\n", &err);
+    CHECK(plain && plain->model == "hyundai_excel_x3_11_red");
+    CHECK(!race::parse_custom_paint("[livery]\nmodel = " + std::string(41, 'a') + "\npaint = 0\n", &err));
     // Not installed: refused, by its name.
     race::CustomPaints none;
     CHECK(!none.add(*p, &err) && err == "mod car my_wtcc_car_2007: not installed");
@@ -708,6 +712,12 @@ TEST(livery_mod_car_disc) {
     paint(key, 0, "a_team", rgb(255, 230, 0));
     paint(key, 1, "b_team", rgb(220, 0, 120));
     paint(shell, 0, "c_team", rgb(255, 230, 0));
+    // One livery names its car without "mod:", as many shared mods do.
+    const std::optional<Bytes> b_file = read_host_file((mods / "team_liveries/liveries/b_team/livery.ini").string());
+    std::string b_ini = b_file ? std::string(b_file->begin(), b_file->end()) : std::string();
+    const size_t at = b_ini.find("mod:livery_car");
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos) CHECK(write_text(mods / "team_liveries/liveries/b_team/livery.ini", b_ini.erase(at, 4)));
     vfs.scan_mods(mods.string(), nullptr);
     std::shared_ptr<race::CustomPaints> paints = race::load_custom_paints(vfs);
     CHECK(paints->errors().empty());

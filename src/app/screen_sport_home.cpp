@@ -1069,7 +1069,7 @@ private:
             std::array<std::string, 4> slot{};
             for (int k = 0; k < 4; ++k) {
                 const std::string g = cfg.get(section, (themes ? "theme" : "class") + std::to_string(k + 1)).value_or("");
-                const bool known = themes ? game::is_theme_key(g) && !game::is_dropped_group(g) : game::race_classes().find_class(g) != nullptr;
+                const bool known = themes ? game::is_theme_key(g) && !game::is_dropped_group(g) : game::is_known_group(g);
                 if (known && std::find(slot.begin(), slot.end(), g) == slot.end()) slot[size_t(k)] = g;
             }
             if (std::find(slot.begin(), slot.end(), mine) == slot.end())

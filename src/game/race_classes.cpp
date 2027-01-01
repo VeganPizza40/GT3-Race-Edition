@@ -91,12 +91,76 @@ std::string group_key(std::string_view label, bool themes) {
     return e ? group_key(*e, themes) : std::string();
 }
 
-std::string group_key_in(const CarClassEntry& e, const std::vector<std::string>& groups, bool themes) {
-    if (!e.pack.empty()) {
-        std::string mod = themes ? std::string(kThemeKey) + e.pack : e.pack;
-        if (std::find(groups.begin(), groups.end(), mod) != groups.end()) return mod;
+bool is_mix_key(std::string_view key) {
+    if (is_theme_key(key)) key.remove_prefix(kThemeKey.size());
+    return key.starts_with(kMixKey) || key.starts_with(kEvenMixKey);
+}
+
+GroupMix mix_of(std::string_view key) {
+    GroupMix m;
+    if (!is_mix_key(key)) {
+        if (!key.empty()) m.groups.emplace_back(key);
+        return m;
     }
-    return group_key(e, themes);
+    const std::string theme(is_theme_key(key) ? kThemeKey : std::string_view());
+    key.remove_prefix(theme.size());
+    m.even = key.starts_with(kEvenMixKey);
+    key.remove_prefix(m.even ? kEvenMixKey.size() : kMixKey.size());
+    while (!key.empty()) {
+        const size_t e = std::min(key.find('|'), key.size());
+        if (e) m.groups.push_back(theme + std::string(key.substr(0, e)));
+        key.remove_prefix(std::min(e + 1, key.size()));
+    }
+    return m;
+}
+
+std::string mix_key(const GroupMix& m) {
+    if (m.groups.size() < 2) return m.groups.empty() ? std::string() : m.groups.front();
+    const bool themes = is_theme_key(m.groups.front());
+    std::string key = std::string(themes ? kThemeKey : std::string_view()) + std::string(m.even ? kEvenMixKey : kMixKey);
+    for (size_t k = 0; k < m.groups.size(); ++k)
+        key += (k ? "|" : "") + (themes ? m.groups[k].substr(kThemeKey.size()) : m.groups[k]);
+    return key;
+}
+
+bool is_known_group(std::string_view key) {
+    for (const std::string& g : mix_of(key).groups) {
+        const std::string_view id = std::string_view(g).substr(is_theme_key(g) ? kThemeKey.size() : 0);
+        if (race_classes().find_class(id) || (is_theme_key(g) && race_classes().find_theme(id))) return true;
+    }
+    return false;
+}
+
+// Whether `key` is one of a mix's groups: as mix_of has them, without its strings (asked for every car on a page's frame).
+static bool mix_has(std::string_view mix, std::string_view key) {
+    if (is_theme_key(mix) != is_theme_key(key)) return false;
+    if (is_theme_key(mix)) mix.remove_prefix(kThemeKey.size()), key.remove_prefix(kThemeKey.size());
+    mix.remove_prefix(mix.starts_with(kEvenMixKey) ? kEvenMixKey.size() : kMixKey.size());
+    while (!mix.empty()) {
+        const size_t e = std::min(mix.find('|'), mix.size());
+        if (e && mix.substr(0, e) == key) return true;
+        mix.remove_prefix(std::min(e + 1, mix.size()));
+    }
+    return false;
+}
+
+std::string group_key_in(const CarClassEntry& e, const std::vector<std::string>& groups, bool themes) {
+    // The group itself, else a mix with it (two mixes of one group: the same one whatever the groups' order).
+    const auto with = [&](const std::string& key) {
+        std::string best;
+        for (const std::string& g : groups) {
+            if (g == key) return g;
+            if (!is_mix_key(g) || (!best.empty() && best <= g)) continue;
+            if (mix_has(g, key)) best = g;
+        }
+        return best;
+    };
+    if (!e.pack.empty())
+        if (std::string mod = with(themes ? std::string(kThemeKey) + e.pack : e.pack); !mod.empty()) return mod;
+    const std::string own = group_key(e, themes);
+    if (own.empty()) return own;
+    const std::string in = with(own);
+    return in.empty() ? own : in;
 }
 
 std::string group_key_in(std::string_view label, const std::vector<std::string>& groups, bool themes) {
@@ -105,6 +169,11 @@ std::string group_key_in(std::string_view label, const std::vector<std::string>&
 }
 
 bool in_group(const CarClassEntry& e, std::string_view key) {
+    if (is_mix_key(key)) {
+        for (const std::string& g : mix_of(key).groups)
+            if (in_group(e, g)) return true;
+        return false;
+    }
     const bool themes = is_theme_key(key);
     if (themes) key.remove_prefix(kThemeKey.size());
     return !key.empty() && (key == e.pack || key == (themes ? e.theme_id : e.class_id));
@@ -117,7 +186,49 @@ bool is_dropped_group(std::string_view key) {
     return false;
 }
 
+// A mix's name: see group_name.
+static std::string mix_name(std::string_view key) {
+    std::vector<std::string> names;
+    for (const std::string& g : mix_of(key).groups) {
+        if (!is_known_group(g)) continue; // (a mod taken away)
+        names.push_back(group_name(g));
+        if (const size_t p = names.back().find(" ("); p != std::string::npos && p) names.back().resize(p);
+    }
+    if (names.empty()) return "Custom";
+    if (names.size() == 1) return names.front();
+    const auto words = [](const std::string& s) {
+        std::vector<std::string> out{""};
+        for (const char c : s) {
+            if (std::isalnum(u8(c)) || u8(c) >= 0x80 || (c == '-' && !out.back().empty())) out.back() += c;
+            else if (!out.back().empty()) out.emplace_back();
+        }
+        if (out.back().empty()) out.pop_back();
+        return out;
+    };
+    const auto low = [](std::string s) {
+        for (char& c : s) c = char(std::tolower(u8(c)));
+        return s;
+    };
+    std::string shared;
+    for (const std::string& w : words(names.front())) {
+        const std::string l = low(w);
+        if (l.size() < 3 || std::isdigit(u8(l[0]))) continue;
+        if (l == "mod" || l == "mods" || l == "car" || l == "cars" || l == "pack" || l == "the" || l == "and" || l == "for" || l == "gt4" || l == "gt4r" || l == "gt3r") continue;
+        const bool all = std::all_of(names.begin() + 1, names.end(), [&](const std::string& n) {
+            const std::vector<std::string> ws = words(n);
+            return std::any_of(ws.begin(), ws.end(), [&](const std::string& x) { return low(x) == l; });
+        });
+        if (all) shared += (shared.empty() ? "" : " ") + w;
+    }
+    if (!shared.empty()) return shared;
+    if (names.size() == 2 && names[0].size() + names[1].size() <= 24) return names[0] + " + " + names[1];
+    std::string first = names.front(); // (its first words)
+    while (first.size() > 16 && first.find(' ') != std::string::npos) first.resize(first.rfind(' '));
+    return first + " + " + std::to_string(names.size() - 1) + " more";
+}
+
 std::string group_name(std::string_view key) {
+    if (is_mix_key(key)) return mix_name(key);
     const RaceClasses& rc = race_classes();
     if (is_theme_key(key)) {
         const std::string_view id = key.substr(kThemeKey.size());

@@ -62,17 +62,32 @@ inline bool is_mod_key(std::string_view key) {
     if (is_theme_key(key)) key.remove_prefix(kThemeKey.size());
     return key.substr(0, kModKey.size()) == kModKey;
 }
+// A class of a multiclass race made of several groups: "mix:" ("evenmix:": its places shared evenly between them) and the
+// groups' keys joined by '|'; of themes, "theme:" before it and the keys without theirs.
+inline constexpr std::string_view kMixKey = "mix:", kEvenMixKey = "evenmix:";
+struct GroupMix {
+    std::vector<std::string> groups; // whole keys ("theme:..." of a race by themes)
+    bool even = false;
+};
+bool is_mix_key(std::string_view key);
+// A key's groups: a mix's, else the key itself ("": none).
+GroupMix mix_of(std::string_view key);
+// The key of these groups together (one: its own).
+std::string mix_key(const GroupMix& m);
+// Whether a group of the key is there now.
+bool is_known_group(std::string_view key);
 // A car's group key in a race by classes or by themes; "" none.
 std::string group_key(const CarClassEntry& e, bool themes);
 std::string group_key(std::string_view label, bool themes);
-// The same in a race between `groups`: its mod's when that is one of them, whatever road class it has.
+// The same in a race between `groups` (mixes among them): its mod's when that is one of them, whatever road class it has.
 std::string group_key_in(const CarClassEntry& e, const std::vector<std::string>& groups, bool themes);
 std::string group_key_in(std::string_view label, const std::vector<std::string>& groups, bool themes);
 // Whether a car is one of a group's: its class, its theme or its mod.
 bool in_group(const CarClassEntry& e, std::string_view key);
 // The classes that were for mod cars before each mod had its own ("gt3", "nascar" ...), in races saved then.
 bool is_dropped_group(std::string_view key);
-// A group's name (a class's or a theme's; a race series theme: its class's name), the key itself when unknown.
+// A group's name (a class's or a theme's; a race series theme: its class's name), the key itself when unknown. A mix's:
+// the words its groups' names share ("IMSA GTO"), else their names.
 std::string group_name(std::string_view key);
 
 // The game's classes: `user_file` (the data folder's classes.ini) when it exists and reads, else the built-in file.

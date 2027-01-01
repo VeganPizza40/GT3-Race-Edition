@@ -121,6 +121,24 @@ TEST(race_classes_added_car) {
     CHECK(game::group_key_in("a_mod_car", {"theme:mod:p"}, true) == "theme:mod:p");
     CHECK(game::in_group(*all.car("a_mod_car"), "mod:p") && game::in_group(*all.car("a_mod_car"), "road_a"));
     CHECK(!game::in_group(*all.car("a_mod_racer"), "gt500"));
+    // A class of several groups: its key, its cars, its name.
+    const std::string mix = game::mix_key({{"mod:p", "gt500"}, false}), even = game::mix_key({{"theme:mod:p", "theme:tuner"}, true});
+    CHECK(mix == "mix:mod:p|gt500" && even == "theme:evenmix:mod:p|tuner" && game::mix_key({{"gt500"}, true}) == "gt500" && game::mix_key({}).empty());
+    CHECK(game::is_mix_key(mix) && game::is_mix_key(even) && game::is_theme_key(even) && !game::is_mix_key("mod:p") && !game::is_mod_key(mix));
+    CHECK((game::mix_of(mix).groups == std::vector<std::string>{"mod:p", "gt500"}) && !game::mix_of(mix).even);
+    CHECK((game::mix_of(even).groups == std::vector<std::string>{"theme:mod:p", "theme:tuner"}) && game::mix_of(even).even);
+    CHECK(game::mix_of("gt500").groups.size() == 1 && game::mix_of("").groups.empty() && game::mix_of("mix:").groups.empty());
+    CHECK(game::in_group(*all.car("a_mod_racer"), mix) && game::in_group(*all.car("arta_nsx_00"), mix) && !game::in_group(*all.car("rx7_rz_00"), mix));
+    CHECK(game::group_key_in("a_mod_racer", {"gt300", mix}, false) == mix && game::group_key_in("arta_nsx_00", {"gt300", mix}, false) == mix);
+    CHECK(game::group_key_in("a_mod_car", {"road_a", mix}, false) == mix && game::group_key_in("rx7_rz_00", {"gt300", mix}, false) == "road_s");
+    CHECK(game::group_key_in("a_mod_racer", {even}, true) == even && game::group_key_in("a_mod_racer", {mix, "mod:p"}, false) == "mod:p");
+    CHECK(game::group_key_in("a_mod_racer", {"mix:mod:p|gt300", mix}, false) == game::group_key_in("a_mod_racer", {mix, "mix:mod:p|gt300"}, false));
+    CHECK(game::is_known_group(mix) && game::is_known_group("mix:mod:gone|gt500") && !game::is_known_group("mix:mod:gone|mod:lost") && !game::is_known_group(""));
+    CHECK(game::group_name(mix) == "My Pack + " + game::group_name("gt500") && game::group_name("mix:mod:gone|gt500") == game::group_name("gt500"));
+    game::set_mod_titles({{"p", "Audi 90 IMSA GTO '89"}, {"q", "Mazda RX-7 imsa gto (GT4)"}, {"r", "Ford"}});
+    game::set_added_cars({{"a", {.donor = "arta_nsx_00", .pack = "p", .category = 1}}, {"b", {.donor = "arta_nsx_00", .pack = "q", .category = 1}},
+                          {"c", {.donor = "arta_nsx_00", .pack = "r", .category = 1}}});
+    CHECK(game::group_name("mix:mod:p|mod:q") == "IMSA GTO" && game::group_name("mix:mod:p|mod:q|mod:r") == "Audi 90 IMSA GTO + 2 more");
     // The classes mod cars shared before.
     CHECK(game::is_dropped_group("gt3") && game::is_dropped_group("theme:nascar") && !game::is_dropped_group("gt500"));
     game::set_added_cars({});

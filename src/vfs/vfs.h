@@ -191,6 +191,9 @@ std::string disc_key_of(const std::function<std::optional<Bytes>(const std::stri
 // not exclude it ("!SCES-50858": every disc but that one; an exported car's mod stays off on the
 // disc it came from).
 bool mod_for_disc(const std::vector<std::string>& discs, std::string_view key, std::string_view serial);
+// A discs list names a Gran Turismo 4 disc, and does not exclude this one. Such a mod's cars, courses, wheels and
+// liveries work here too; its files/ and events/ are for that disc's own (Vfs::scan_mods leaves them out).
+bool mod_for_gt4_disc(const std::vector<std::string>& discs, std::string_view key, std::string_view serial);
 
 // A course file's path: the one the game reads (RegionData::course_path in the language),
 // else another folder's that has it; "" when none does.

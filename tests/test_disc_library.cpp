@@ -68,6 +68,28 @@ TEST(disc_library_mod_discs) {
     CHECK(mod_for_disc({"us", "!PBPX-95503"}, "us", "SCUS_971.02"));
 }
 
+// A mod for a Gran Turismo 4 disc: in, with its cars and liveries, without what replaces that disc's own files.
+TEST(disc_library_gt4_mods) {
+    CHECK(mod_for_gt4_disc({"SCUS-97436"}, "us", "PBPX_955.03") && mod_for_gt4_disc({" scus_973.28 "}, "eu", "SCES_502.94"));
+    CHECK(mod_for_gt4_disc({"SCUS-97436SpecII"}, "us", "") && mod_for_gt4_disc({"SCEF-50294", "SCES-51719"}, "us", ""));
+    CHECK(!mod_for_gt4_disc({}, "us", "") && !mod_for_gt4_disc({"eu"}, "us", "") && !mod_for_gt4_disc({"SCEF-50294"}, "us", ""));
+    CHECK(!mod_for_gt4_disc({"!SCUS-97436"}, "us", "") && !mod_for_gt4_disc({"SCUS-97436", "!us"}, "us", ""));
+    const fs::path mods = test::temp_dir("disc-library-gt4-mods");
+    write_text(mods / "gt4" / "mod.ini", "[mod]\ndiscs = SCUS-97436\n");
+    write_text(mods / "gt4" / "files" / "a.txt", "a");
+    write_text(mods / "gt4" / "cars" / "c.ini", "[car]\n");
+    write_text(mods / "gt4" / "liveries" / "l" / "livery.ini", "[livery]\n");
+    write_text(mods / "gt3eu" / "mod.ini", "[mod]\ndiscs = SCEF-50294\n");
+    write_text(mods / "gt3eu" / "files" / "b.txt", "b");
+    Vfs vfs(nullptr);
+    vfs.scan_mods(mods.string(), nullptr);
+    for (const ModInfo& m : vfs.mods()) {
+        if (m.id == "gt4") CHECK(m.active() && m.files.empty() && m.cars.size() == 1 && m.liveries.size() == 1);
+        else CHECK(!m.active());
+    }
+    CHECK(vfs.mods().size() == 2 && !vfs.exists("a.txt"));
+}
+
 // Without a disc the key is "us": [mods.us] holds the choices, [mods] (before discs had their
 // own) is the starting point, and a mod for other discs stays out whatever the choice.
 TEST(disc_library_mod_choices) {

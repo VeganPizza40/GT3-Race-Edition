@@ -120,6 +120,24 @@ bool mod_for_disc(const std::vector<std::string>& discs, std::string_view key, s
     return !any_listed || listed;
 }
 
+bool mod_for_gt4_disc(const std::vector<std::string>& discs, std::string_view key, std::string_view serial) {
+    // GT4's releases: US, US online test (and Spec II, which adds to its name), Europe, Japan, Korea, China, Asia.
+    static constexpr std::string_view kGt4[] = {"scus97328", "scus97436", "sces51719", "scps17001", "scka30001",
+                                                "sccs60002", "scaj30006", "scaj30007", "scaj30008"};
+    std::vector<std::string> excluded;
+    bool gt4 = false;
+    for (const std::string& d : discs) {
+        std::string n = to_lower(trim(d));
+        if (!n.empty() && n[0] == '!') {
+            excluded.push_back(d);
+            continue;
+        }
+        std::erase_if(n, [](char c) { return c == '_' || c == '-' || c == '.' || c == ' '; });
+        for (std::string_view s : kGt4) gt4 = gt4 || n.rfind(s, 0) == 0;
+    }
+    return gt4 && mod_for_disc(excluded, key, serial);
+}
+
 void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
     mods_.clear();
     const std::string key = disc_key(), section = mods_section(), serial = base_ ? base_->serial() : std::string();
@@ -157,6 +175,8 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
                 if (!trim(d).empty()) mod.discs.emplace_back(trim(d));
         }
         mod.for_disc = mod_for_disc(mod.discs, key, serial);
+        const bool from_gt4 = !mod.for_disc && mod_for_gt4_disc(mod.discs, key, serial);
+        if (from_gt4) mod.for_disc = true;
         if (config && !mod.made) {
             std::optional<std::string> on = config->get(section, mod.id);
             if (!on) on = config->get("mods", mod.id);
@@ -184,6 +204,11 @@ void Vfs::scan_mods(const std::string& mods_dir, const IniDocument* config) {
         if (mod.shaders.empty() && !shader_list) // (every shaders/*.glsl by name)
             for (const std::string& name : list_host_dir(root + "/shaders"))
                 if (name.size() > 5 && to_lower(name.substr(name.size() - 5)) == ".glsl") mod.shaders.push_back(root + "/shaders/" + name);
+        if (from_gt4 && (!mod.files.empty() || !mod.events.empty())) {
+            LOG_INFO("Mod %s: made for a Gran Turismo 4 disc; its %zu files and %zu events left out", mod.id.c_str(),
+                     mod.files.size(), mod.events.size());
+            mod.files.clear(), mod.events.clear();
+        }
         mod.textures = texture_pack::pictures_in(root + "/textures");
         mod.pcsx2_pictures = texture_pack::pcsx2_pictures_in(mod.pcsx2_folder);
         LOG_INFO("Mod '%s' (%s): %zu files, %zu cars, %zu events, %zu wheels, %zu textures, priority %d, %s",

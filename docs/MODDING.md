@@ -106,7 +106,8 @@ earlier versions kept them.
 `eu`, `jp`, or a serial of its own such as `SCEF-50294`) or serials, written
 either way (`SCES_502.94` or `SCES-50294`). A serial names one release (`PBPX-95503`
 is NTSC-U 1.10, not 1.00); `eu` means the PAL releases only, not a modified disc
-under a serial of its own. A `!` leaves a disc out: `discs = !SCES-50858` is every disc but that one. On other discs the mod stays off, and the Mods screen
+under a serial of its own. A mod for a Gran Turismo 4 disc (its serial, such as
+`SCUS-97436`) loads too, without its `files/` and `events/`. A `!` leaves a disc out: `discs = !SCES-50858` is every disc but that one. On other discs the mod stays off, and the Mods screen
 says which discs it is for. Give `files/` mods a `discs` line: a file replaced
 for one release can break another disc (a PAL car list on a modified PAL disc
 with cars of its own). Texture packs and mod cars rarely need one: a texture is
